@@ -284,6 +284,8 @@ func cosmwasmPoolWeight(info types.CosmwasmPoolInfo, pool poolmanagertypes.PoolI
 	codeId := codeIdPool.GetCodeId()
 	for _, codeIdWeight := range info.CodeIdWeights {
 		if codeIdWeight.CodeId == codeId {
+			// Validate rejects a code-id weight of 0, so a match always counts. Unlike a WeightMaps
+			// entry, a code-id weight cannot exclude pools; the != 0 check is defense in depth.
 			return codeIdWeight.Weight, codeIdWeight.Weight != 0
 		}
 	}
