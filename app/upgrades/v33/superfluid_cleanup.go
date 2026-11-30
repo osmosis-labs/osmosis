@@ -17,9 +17,12 @@ import (
 // superfluidCleanupResult counts what cleanupSuperfluid changed, for the upgrade log.
 type superfluidCleanupResult struct {
 	undelegatedAccounts int
-	burned              osmomath.Int
-	unlockedLocks       int
-	deletedKeys         int
+	// missingValidators counts delegations skipped because their validator does not exist (see
+	// undelegateIntermediaryAccounts).
+	missingValidators int
+	burned            osmomath.Int
+	unlockedLocks     int
+	deletedKeys       int
 }
 
 // cleanupSuperfluid exits every remaining superfluid position and deletes all superfluid state.
@@ -43,7 +46,7 @@ func cleanupSuperfluid(ctx sdk.Context, keepers *keepers.AppKeepers) (superfluid
 	result := superfluidCleanupResult{}
 	var err error
 
-	result.undelegatedAccounts, result.burned, err = undelegateIntermediaryAccounts(ctx, keepers)
+	result.undelegatedAccounts, result.missingValidators, result.burned, err = undelegateIntermediaryAccounts(ctx, keepers)
 	if err != nil {
 		return result, fmt.Errorf("undelegating intermediary accounts: %w", err)
 	}
@@ -61,21 +64,26 @@ func cleanupSuperfluid(ctx sdk.Context, keepers *keepers.AppKeepers) (superfluid
 }
 
 // undelegateIntermediaryAccounts instantly undelegates the whole delegation of every intermediary
-// account and burns the returned OSMO. It returns the number of accounts undelegated and the amount
-// burned. Accounts without a delegation are skipped.
-func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers) (int, osmomath.Int, error) {
+// account and burns the returned OSMO. It returns the number of accounts undelegated, the number of
+// delegations skipped because their validator does not exist, and the amount burned. Accounts without
+// a delegation are skipped.
+//
+// On mainnet a validator with delegations always exists. A testnet made with in-place-testnet deletes
+// every validator but its own while keeping their delegations, which cannot be undelegated; they are
+// skipped there so that the rest of the cleanup can still be tested.
+func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers) (int, int, osmomath.Int, error) {
 	bondDenom, err := keepers.StakingKeeper.BondDenom(ctx)
 	if err != nil {
-		return 0, osmomath.Int{}, err
+		return 0, 0, osmomath.Int{}, err
 	}
 
-	undelegated := 0
+	undelegated, missingValidators := 0, 0
 	burned := osmomath.ZeroInt()
 	for _, acc := range keepers.SuperfluidKeeper.GetAllIntermediaryAccounts(ctx) {
 		accAddr := acc.GetAccAddress()
 		valAddr, err := sdk.ValAddressFromBech32(acc.ValAddr)
 		if err != nil {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
 
 		delegation, err := keepers.StakingKeeper.GetDelegation(ctx, accAddr, valAddr)
@@ -83,27 +91,34 @@ func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers
 			continue
 		}
 		if err != nil {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+		}
+
+		if _, err := keepers.StakingKeeper.GetValidator(ctx, valAddr); errors.Is(err, stakingtypes.ErrNoValidatorFound) {
+			missingValidators++
+			continue
+		} else if err != nil {
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
 
 		// Undelegating all shares, rather than an amount of tokens, leaves no dust delegation behind.
 		coins, err := keepers.StakingKeeper.InstantUndelegate(ctx, accAddr, valAddr, delegation.Shares)
 		if err != nil {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
 		undelegated++
 		if coins.IsZero() {
 			continue
 		}
 		if len(coins) != 1 || coins[0].Denom != bondDenom {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s undelegated %s, expected only %s", accAddr, coins, bondDenom)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s undelegated %s, expected only %s", accAddr, coins, bondDenom)
 		}
 
 		if err := keepers.BankKeeper.SendCoinsFromAccountToModule(ctx, accAddr, superfluidtypes.ModuleName, coins); err != nil {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
 		if err := keepers.BankKeeper.BurnCoins(ctx, superfluidtypes.ModuleName, coins); err != nil {
-			return 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
+			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
 		// Superfluid lowered the supply offset when it minted this OSMO, so total supply with offsets
 		// is unchanged by the burn.
@@ -112,9 +127,9 @@ func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers
 	}
 
 	if burned.GT(MaxSuperfluidBurnAmount) {
-		return 0, osmomath.Int{}, fmt.Errorf("burned %s%s, more than the expected maximum of %s", burned, bondDenom, MaxSuperfluidBurnAmount)
+		return 0, 0, osmomath.Int{}, fmt.Errorf("burned %s%s, more than the expected maximum of %s", burned, bondDenom, MaxSuperfluidBurnAmount)
 	}
-	return undelegated, burned, nil
+	return undelegated, missingValidators, burned, nil
 }
 
 // forceUnlockSuperfluidLocks force unlocks every lock that has an intermediary account connection

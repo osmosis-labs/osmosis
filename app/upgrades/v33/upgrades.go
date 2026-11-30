@@ -90,6 +90,7 @@ func CreateUpgradeHandler(
 			write()
 			sdkCtx.Logger().Info("v33 upgrade: superfluid state removed",
 				"intermediary_accounts_undelegated", cleaned.undelegatedAccounts,
+				"delegations_skipped_missing_validator", cleaned.missingValidators,
 				"burned_uosmo", cleaned.burned.String(),
 				"locks_unlocked", cleaned.unlockedLocks,
 				"store_keys_deleted", cleaned.deletedKeys)
