@@ -81,6 +81,14 @@ var HuahuaStuckGauges = []struct {
 // proposal 1066 (https://www.mintscan.io/osmosis/proposals/1066).
 var MinCommissionRate = osmomath.MustNewDecFromStr("0.10")
 
+// MaxSuperfluidBurnAmount is the most uosmo the superfluid cleanup may burn from intermediary account
+// delegations (see cleanupSuperfluid). It is the mainnet total of superfluid delegations on
+// 2026-11-30 (/osmosis/superfluid/v1beta1/all_superfluid_delegations), with no superfluid asset
+// enabled. No new superfluid delegation can be made, so the total can only fall. The query rounds
+// each delegation to the nearest uosmo, while undelegating truncates, so the burn cannot exceed it.
+// A larger amount means the state is not what the cleanup expects, and the cleanup is skipped.
+var MaxSuperfluidBurnAmount = osmomath.NewInt(87_789_340)
+
 // Event emitted for each validator whose commission the upgrade raises.
 const (
 	EventTypeMinCommissionRaised = "v33_min_commission_raised"
