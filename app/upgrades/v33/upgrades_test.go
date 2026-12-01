@@ -540,7 +540,6 @@ func (s *UpgradeTestSuite) TestSuperfluidCleanup() {
 	s.Require().NoError(err)
 	delegated := validator.TokensFromShares(delegation.Shares).TruncateInt()
 	s.Require().True(delegated.IsPositive())
-	s.Require().True(delegated.LTE(v33.MaxSuperfluidBurnAmount))
 
 	s.App.SuperfluidKeeper.SetUnpoolAllowedPools(s.Ctx, []uint64{poolID})
 

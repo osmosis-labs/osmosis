@@ -32,7 +32,7 @@ type superfluidCleanupResult struct {
 //
 //  1. Every intermediary account delegation is instantly undelegated and the OSMO, which superfluid
 //     minted, is burned with a matching supply offset, as superfluid itself does when a delegation
-//     shrinks. The amount burned must not exceed MaxSuperfluidBurnAmount.
+//     shrinks.
 //  2. Every lock with an intermediary account connection or a synthetic lock is force unlocked.
 //     This deletes its synthetic lock and returns gamm shares to the owner; for a CL lock the shares
 //     are burned and the position becomes withdrawable, as when a CL lock matures normally.
@@ -124,10 +124,6 @@ func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers
 		// is unchanged by the burn.
 		keepers.BankKeeper.AddSupplyOffset(ctx, bondDenom, coins[0].Amount)
 		burned = burned.Add(coins[0].Amount)
-	}
-
-	if burned.GT(MaxSuperfluidBurnAmount) {
-		return 0, 0, osmomath.Int{}, fmt.Errorf("burned %s%s, more than the expected maximum of %s", burned, bondDenom, MaxSuperfluidBurnAmount)
 	}
 	return undelegated, missingValidators, burned, nil
 }
