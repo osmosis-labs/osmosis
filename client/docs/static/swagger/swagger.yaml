@@ -17262,10 +17262,10 @@ paths:
                       developer_rewards:
                         type: string
                         description: >-
-                          developer_rewards defines the proportion of the minted
-                          mint_denom that is
+                          developer_rewards is deprecated and must be zero.
+                          Developer vesting is no
 
-                          to be allocated to developer rewards address.
+                          longer part of mint distribution.
                       community_pool:
                         type: string
                         description: >-
@@ -17291,16 +17291,10 @@ paths:
 
                         tokens to be minted to the address.
                     description: >-
-                      weighted_developer_rewards_receivers is the address to
-                      receive developer
+                      weighted_developer_rewards_receivers is deprecated and
+                      unused. Developer
 
-                      rewards with weights assignedt to each address. The final
-                      amount that each
-
-                      address receives is: epoch_provisions *
-
-                      distribution_proportions.developer_rewards * Address's
-                      Weight.
+                      vesting is no longer part of mint distribution.
                   minting_rewards_distribution_start_epoch:
                     type: string
                     format: int64
@@ -89915,10 +89909,10 @@ definitions:
       developer_rewards:
         type: string
         description: >-
-          developer_rewards defines the proportion of the minted mint_denom that
-          is
+          developer_rewards is deprecated and must be zero. Developer vesting is
+          no
 
-          to be allocated to developer rewards address.
+          longer part of mint distribution.
       community_pool:
         type: string
         description: |-
@@ -89979,10 +89973,10 @@ definitions:
           developer_rewards:
             type: string
             description: >-
-              developer_rewards defines the proportion of the minted mint_denom
-              that is
+              developer_rewards is deprecated and must be zero. Developer
+              vesting is no
 
-              to be allocated to developer rewards address.
+              longer part of mint distribution.
           community_pool:
             type: string
             description: >-
@@ -90004,15 +89998,10 @@ definitions:
             The weight is used to determine the proportion of the total minted
             tokens to be minted to the address.
         description: >-
-          weighted_developer_rewards_receivers is the address to receive
-          developer
+          weighted_developer_rewards_receivers is deprecated and unused.
+          Developer
 
-          rewards with weights assignedt to each address. The final amount that
-          each
-
-          address receives is: epoch_provisions *
-
-          distribution_proportions.developer_rewards * Address's Weight.
+          vesting is no longer part of mint distribution.
       minting_rewards_distribution_start_epoch:
         type: string
         format: int64
@@ -90119,10 +90108,10 @@ definitions:
               developer_rewards:
                 type: string
                 description: >-
-                  developer_rewards defines the proportion of the minted
-                  mint_denom that is
+                  developer_rewards is deprecated and must be zero. Developer
+                  vesting is no
 
-                  to be allocated to developer rewards address.
+                  longer part of mint distribution.
               community_pool:
                 type: string
                 description: >-
@@ -90148,15 +90137,10 @@ definitions:
 
                 tokens to be minted to the address.
             description: >-
-              weighted_developer_rewards_receivers is the address to receive
-              developer
+              weighted_developer_rewards_receivers is deprecated and unused.
+              Developer
 
-              rewards with weights assignedt to each address. The final amount
-              that each
-
-              address receives is: epoch_provisions *
-
-              distribution_proportions.developer_rewards * Address's Weight.
+              vesting is no longer part of mint distribution.
           minting_rewards_distribution_start_epoch:
             type: string
             format: int64
