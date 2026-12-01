@@ -26,6 +26,9 @@ var (
 
 	ZeroDec = osmomath.ZeroDec()
 	OneDec  = osmomath.OneDec()
+
+	// MaxDenomPairTakerFee is the highest taker fee a single denom pair can be set to.
+	MaxDenomPairTakerFee = osmomath.MustNewDecFromStr("0.05")
 )
 
 const (
@@ -293,8 +296,8 @@ func validateDenomPairTakerFees(pairs []DenomPairTakerFee) error {
 		}
 
 		takerFee := record.TakerFee
-		if takerFee.IsNegative() || takerFee.GTE(OneDec) {
-			return fmt.Errorf("taker fee must be between 0 and 1: %s", takerFee.String())
+		if takerFee.IsNegative() || takerFee.GT(MaxDenomPairTakerFee) {
+			return fmt.Errorf("taker fee must be between 0 and %s: %s", MaxDenomPairTakerFee, takerFee.String())
 		}
 	}
 	return nil
