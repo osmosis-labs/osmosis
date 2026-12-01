@@ -15,6 +15,8 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/cosmos/gogoproto/proto"
 
@@ -628,4 +630,40 @@ func gaugeIDSet(gauges []incentivestypes.Gauge) []uint64 {
 		ids[i] = g.Id
 	}
 	return ids
+}
+
+// TestUpgradeKeepsValidClawbackVestingAccounts checks that the upgrade leaves valid clawback vesting
+// accounts unchanged.
+func (s *UpgradeTestSuite) TestUpgradeKeepsValidClawbackVestingAccounts() {
+	funder := s.TestAccs[0]
+	s.FundAcc(funder, sdk.NewCoins(sdk.NewInt64Coin("uosmo", 10_000)))
+
+	// Created with the vesting msg server directly, as the app no longer routes this message.
+	msgServer := vesting.NewMsgServerImpl(*s.App.AccountKeeper, s.App.BankKeeper)
+	start := s.Ctx.BlockTime().Unix() - 10
+	schedules := map[string][]vestingtypes.Period{
+		sdk.AccAddress([]byte("valid_schedule______")).String(): {
+			{Length: 1_000_000_000, Amount: sdk.NewCoins(sdk.NewInt64Coin("uosmo", 1_000))},
+		},
+		sdk.AccAddress([]byte("zero_period_________")).String(): {
+			{Length: 1, Amount: sdk.Coins{sdk.NewInt64Coin("uosmo", 0)}},
+			{Length: 1_000_000_000, Amount: sdk.NewCoins(sdk.NewInt64Coin("uosmo", 1_000))},
+		},
+	}
+	before := map[string]sdk.AccountI{}
+	for addr, periods := range schedules {
+		_, err := msgServer.CreateClawbackVestingAccount(s.Ctx, &vestingtypes.MsgCreateClawbackVestingAccount{
+			FromAddress: funder.String(), ToAddress: addr, StartTime: start, LockupPeriods: periods, VestingPeriods: periods,
+		})
+		s.Require().NoError(err)
+		acc := s.App.AccountKeeper.GetAccount(s.Ctx, sdk.MustAccAddressFromBech32(addr))
+		s.Require().IsType(&vestingtypes.ClawbackVestingAccount{}, acc)
+		before[addr] = acc
+	}
+
+	s.runUpgrade()
+
+	for addr, acc := range before {
+		s.Require().Equal(acc, s.App.AccountKeeper.GetAccount(s.Ctx, sdk.MustAccAddressFromBech32(addr)), addr)
+	}
 }

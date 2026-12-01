@@ -79,6 +79,17 @@ func CreateUpgradeHandler(
 			sdkCtx.Logger().Info("v33 upgrade: minimum commission raised", "min_commission_rate", MinCommissionRate.String(), "validators_modified", raised)
 		}
 
+		// Clawback vesting account creation is disabled from v33; accounts with invalid vesting
+		// schedules are converted to base accounts. A failure is logged and nothing is changed.
+		cacheCtx, write = sdkCtx.CacheContext()
+		convertedAccounts, err := convertInvalidClawbackVestingAccounts(cacheCtx, keepers.AccountKeeper)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: invalid clawback vesting account conversion skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: invalid clawback vesting accounts converted to base accounts", "count", len(convertedAccounts), "addresses", convertedAccounts)
+		}
+
 		return migrations, nil
 	}
 }
