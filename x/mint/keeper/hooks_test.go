@@ -34,9 +34,9 @@ var (
 	defaultReductionFactor         = osmomath.NewDec(2).Quo(osmomath.NewDec(3))
 	defaultDistributionProportions = types.DistributionProportions{
 		Staking:          osmomath.NewDecWithPrec(25, 2),
-		PoolIncentives:   osmomath.NewDecWithPrec(45, 2),
+		PoolIncentives:   osmomath.ZeroDec(),
 		DeveloperRewards: osmomath.ZeroDec(),
-		CommunityPool:    osmomath.NewDecWithPrec(30, 2),
+		CommunityPool:    osmomath.NewDecWithPrec(75, 2),
 	}
 )
 
@@ -290,9 +290,9 @@ func (s *KeeperTestSuite) TestAfterEpochEnd() {
 			reductionFactor:         defaultReductionFactor,
 			distributionProportions: types.DistributionProportions{
 				Staking:          osmomath.NewDecWithPrec(11, 2),
-				PoolIncentives:   osmomath.NewDecWithPrec(22, 2),
+				PoolIncentives:   osmomath.ZeroDec(),
 				DeveloperRewards: osmomath.ZeroDec(),
-				CommunityPool:    osmomath.NewDecWithPrec(67, 2),
+				CommunityPool:    osmomath.NewDecWithPrec(89, 2),
 			},
 			weightedAddresses: testWeightedAddresses,
 			mintStartEpoch:    defaultMintingRewardsDistributionStartEpoch,

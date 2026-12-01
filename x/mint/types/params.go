@@ -61,9 +61,9 @@ func DefaultParams() Params {
 		ReductionFactor:         osmomath.NewDecWithPrec(5, 1), // 0.5
 		DistributionProportions: DistributionProportions{
 			Staking:          osmomath.NewDecWithPrec(4, 1), // 0.4
-			PoolIncentives:   osmomath.NewDecWithPrec(3, 1), // 0.3
+			PoolIncentives:   osmomath.ZeroDec(),            // deprecated, must be 0
 			DeveloperRewards: osmomath.ZeroDec(),            // deprecated, must be 0
-			CommunityPool:    osmomath.NewDecWithPrec(3, 1), // 0.3
+			CommunityPool:    osmomath.NewDecWithPrec(6, 1), // 0.6
 		},
 		WeightedDeveloperRewardsReceivers:    []WeightedAddress{},
 		MintingRewardsDistributionStartEpoch: 0,
@@ -190,8 +190,9 @@ func validateDistributionProportions(i any) error {
 		return errors.New("staking distribution ratio should not be negative")
 	}
 
-	if v.PoolIncentives.IsNegative() {
-		return errors.New("pool incentives distribution ratio should not be negative")
+	// Minted coins are no longer allocated to pool incentives.
+	if !v.PoolIncentives.IsZero() {
+		return errors.New("pool incentives distribution ratio must be zero")
 	}
 
 	// Developer vesting is no longer part of mint distribution.

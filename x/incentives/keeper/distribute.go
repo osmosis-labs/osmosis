@@ -320,10 +320,12 @@ func (k Keeper) FilteredLocksDistributionEst(ctx sdk.Context, gauge types.Gauge,
 
 // distributionInfo stores all of the information for pent up sends for rewards distributions.
 // This enables us to lower the number of events and calls to back.
+//
+// Rewards are grouped by the address that receives them. A lock's reward receiver can differ from its owner,
+// and an owner can have several locks with different receivers, so the owner does not identify the recipient.
 type distributionInfo struct {
 	nextID                        int
-	lockOwnerAddrToID             map[string]int
-	lockOwnerAddrToRewardReceiver map[string]string
+	rewardReceiverAddrToID        map[string]int
 	idToBech32Addr                []string
 	idToDecodedRewardReceiverAddr []sdk.AccAddress
 	idToDistrCoins                []sdk.Coins
@@ -333,25 +335,24 @@ type distributionInfo struct {
 func newDistributionInfo() distributionInfo {
 	return distributionInfo{
 		nextID:                        0,
-		lockOwnerAddrToID:             make(map[string]int),
-		lockOwnerAddrToRewardReceiver: make(map[string]string),
+		rewardReceiverAddrToID:        make(map[string]int),
 		idToBech32Addr:                []string{},
 		idToDecodedRewardReceiverAddr: []sdk.AccAddress{},
 		idToDistrCoins:                []sdk.Coins{},
 	}
 }
 
-// addLockRewards adds the provided rewards to the lockID mapped to the provided owner address.
-func (d *distributionInfo) addLockRewards(owner, rewardReceiver string, rewards sdk.Coins) error {
-	// if we have already added current lock owner's info to distribution Info, simply add reward.
-	if id, ok := d.lockOwnerAddrToID[owner]; ok {
+// addLockRewards adds the provided rewards of a lock to the pending send for the lock's reward receiver address.
+func (d *distributionInfo) addLockRewards(rewardReceiver string, rewards sdk.Coins) error {
+	// if we have already added this reward receiver to distribution Info, simply add reward.
+	if id, ok := d.rewardReceiverAddrToID[rewardReceiver]; ok {
 		oldDistrCoins := d.idToDistrCoins[id]
 		d.idToDistrCoins[id] = rewards.Add(oldDistrCoins...)
-	} else { // if this is a new owner that we have not added to distributionInfo yet,
+	} else { // if this is a new reward receiver that we have not added to distributionInfo yet,
 		// add according information to the distributionInfo maps.
 		id := d.nextID
 		d.nextID += 1
-		d.lockOwnerAddrToID[owner] = id
+		d.rewardReceiverAddrToID[rewardReceiver] = id
 		decodedRewardReceiverAddr, err := sdk.AccAddressFromBech32(rewardReceiver)
 		if err != nil {
 			return err
@@ -803,7 +804,7 @@ func (k Keeper) distributeInternal(
 			if rewardReceiver == "" {
 				rewardReceiver = lock.Owner
 			}
-			err := distrInfo.addLockRewards(lock.Owner, rewardReceiver, distrCoins)
+			err := distrInfo.addLockRewards(rewardReceiver, distrCoins)
 			if err != nil {
 				return nil, err
 			}
@@ -829,13 +830,38 @@ func (k Keeper) skipSpamGaugeDistribute(ctx sdk.Context, locks []*lockuptypes.Pe
 		return true, totalDistrCoins, err
 	}
 
-	// Remove some spam gauges that are not worth distributing. (We ignore the denom stake because of tests.)
-	if remainCoins.Len() == 1 && remainCoins[0].Amount.LTE(osmomath.NewInt(100)) && remainCoins[0].Denom != "stake" {
+	// Remove some spam gauges that are not worth distributing.
+	if isSpamRemainder(remainCoins) {
 		ctx.Logger().Debug(fmt.Sprintf("gauge debug, this gauge is perceived spam, skipping %d", gauge.Id))
 		err := k.updateGaugePostDistribute(ctx, gauge, totalDistrCoins)
 		return true, totalDistrCoins, err
 	}
 	return false, totalDistrCoins, nil
+}
+
+// isSpamRemainder returns true if the remaining coins of a gauge are a single coin of at most 100 units,
+// which is not worth distributing. (We ignore the denom stake because of tests.)
+func isSpamRemainder(remainCoins sdk.Coins) bool {
+	return remainCoins.Len() == 1 && remainCoins[0].Amount.LTE(osmomath.NewInt(100)) && remainCoins[0].Denom != "stake"
+}
+
+// isIdlePerpetualGauge returns true if the gauge is perpetual and distributing it this epoch would
+// only increment its filled epochs: it has no coins left, or, for lock gauges, only a spam remainder.
+// Filled epochs carry no meaning for perpetual gauges, so such gauges are skipped entirely, which saves
+// the lock lookups and the gauge write.
+func isIdlePerpetualGauge(gauge types.Gauge) bool {
+	if !gauge.IsPerpetual {
+		return false
+	}
+	// A gauge that distributed more than its coins is left to the distribution logic, as before.
+	remainCoins, hasNeg := gauge.Coins.SafeSub(gauge.DistributedCoins...)
+	if hasNeg {
+		return false
+	}
+	if remainCoins.Empty() {
+		return true
+	}
+	return gauge.DistributeTo.LockQueryType == lockuptypes.ByDuration && isSpamRemainder(remainCoins)
 }
 
 // faster coins.AmountOf if we know that coins must contain the denom.

@@ -384,8 +384,8 @@ func MainnetGenesisParams() GenesisParams {
 	genParams.MintParams.DistributionProportions = minttypes.DistributionProportions{
 		Staking:          osmomath.MustNewDecFromStr("0.25"), // 25%
 		DeveloperRewards: osmomath.ZeroDec(),                 // deprecated, must be 0
-		PoolIncentives:   osmomath.MustNewDecFromStr("0.45"), // 45%
-		CommunityPool:    osmomath.MustNewDecFromStr("0.30"), // 30%
+		PoolIncentives:   osmomath.ZeroDec(),                 // deprecated, must be 0
+		CommunityPool:    osmomath.MustNewDecFromStr("0.75"), // 75%
 	}
 	genParams.MintParams.MintingRewardsDistributionStartEpoch = 1
 

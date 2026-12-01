@@ -12,6 +12,8 @@ import (
 
 var IntMaxValue = intMaxValue
 
+var CalculatePriceDeviation = calculatePriceDeviation
+
 func (k Keeper) GetNextPoolIdAndIncrement(ctx sdk.Context) uint64 {
 	return k.getNextPoolIdAndIncrement(ctx)
 }
@@ -91,7 +93,7 @@ func (k Keeper) CreateNormalizationFactorsMap(assetConfigs []alloyedpooltypes.As
 }
 
 func (k Keeper) CalculateTakerFeeShareAgreements(ctx sdk.Context, totalPoolLiquidity []sdk.Coin, normalizationFactors map[string]osmomath.Dec) ([]types.TakerFeeShareAgreement, error) {
-	return k.calculateTakerFeeShareAgreements(totalPoolLiquidity, normalizationFactors)
+	return k.calculateTakerFeeShareAgreements(ctx, totalPoolLiquidity, normalizationFactors)
 }
 
 func (k *Keeper) SetRegisteredAlloyedPool(ctx sdk.Context, poolId uint64) error {

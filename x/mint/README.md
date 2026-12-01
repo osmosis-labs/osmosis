@@ -1,7 +1,7 @@
 # Mint
 
 The `mint` module is responsible for creating tokens in a flexible way to reward
-validators, incentivize providing pool liquidity and fund the community pool.
+validators and fund the community pool.
 
 The module is also responsible for reducing the token creation and distribution by a set period
 until it reaches its maximum supply (see `reduction_factor` and `reduction_period_in_epochs`)
@@ -97,9 +97,9 @@ The minting module contains the following parameters:
 | reduction_period_in_epochs                 | int64        | 156                                    |
 | reduction_factor                           | string (dec) | "0.6666666666666"                      |
 | distribution_proportions.staking           | string (dec) | "0.4"                                  |
-| distribution_proportions.pool_incentives   | string (dec) | "0.3"                                  |
-| distribution_proportions.developer_rewards | string (dec) | "0" (deprecated)                       |
-| distribution_proportions.community_pool    | string (dec) | "0.3"                                  |
+| distribution_proportions.pool_incentives   | string (dec) | "0" (deprecated, must be zero)         |
+| distribution_proportions.developer_rewards | string (dec) | "0" (deprecated, must be zero)         |
+| distribution_proportions.community_pool    | string (dec) | "0.6"                                  |
 | weighted_developer_rewards_receivers       | array        | [] (deprecated)                        |
 | minting_rewards_distribution_start_epoch   | int64        | 10                                     |
 
@@ -112,7 +112,7 @@ Below are all the network parameters for the `mint` module:
 - **`reduction_factor`** - What the total token issuance factor will reduce by after the reduction period passes (if set to 66.66%, token issuance will reduce by 1/3)
 - **`distribution_proportions`** - Categories in which the specified proportion of newly released tokens are distributed to
   - **`staking`** - Proportion of minted funds to incentivize staking OSMO
-  - **`pool_incentives`** - Proportion of minted funds to incentivize pools on Osmosis
+  - **`pool_incentives`** - Deprecated. Minted funds are no longer allocated to pool incentives, and this proportion must be zero
   - **`developer_rewards`** - Deprecated, must be `0`. Developer vesting is not part of mint distribution
   - **`community_pool`** - Proportion of minted funds to be set aside for the community pool
 - **`weighted_developer_rewards_receivers`** - Deprecated and unused
@@ -126,7 +126,8 @@ Below are all the network parameters for the `mint` module:
 4. `reduction_period_in_epochs` defines the number of epochs to pass to reduce the mint amount
 5. `reduction_factor` defines the reduction factor of tokens at every `reduction_period_in_epochs`
 6. `distribution_proportions` defines distribution rules for minted tokens. The community pool
-   receives the remainder after rounding. `developer_rewards` is deprecated and must be `0`.
+   receives the remainder after rounding. `pool_incentives` and `developer_rewards` are deprecated
+   and must be `0`.
 7. `weighted_developer_rewards_receivers` is deprecated and unused. Developer vesting is not
    part of mint distribution.
 8. `minting_rewards_distribution_start_epoch` defines the start epoch of minting to make sure
@@ -175,13 +176,13 @@ An example of the output:
   "reduction_period_in_epochs": "365",
   "reduction_factor": "0.666666666666666666",
   "distribution_proportions": {
-    "staking": "0.250000000000000000",
-    "pool_incentives": "0.450000000000000000",
+    "staking": "0.000000000000000000",
+    "pool_incentives": "0.000000000000000000",
     "developer_rewards": "0.000000000000000000",
-    "community_pool": "0.300000000000000000"
+    "community_pool": "1.000000000000000000"
   },
   "weighted_developer_rewards_receivers": [],
-  "minting_rewards_distribution_start_epoch": "1"
+  "minting_rewards_distribution_start_epoch": "100000000"
 }
 ```
 
@@ -286,7 +287,7 @@ The following tables show overall effects on different configurations of the `mi
 <tr><td>Current configuration</td> 
 <td><code>365</code> (epochs)</td> 
 <td><code>0.666666666666666666</code> (66.66%)</td> 
-<td><code>0.250000000000000000</code> (25%)</td></tr>
+<td><code>0</code> (0%)</td></tr>
 </tbody></table>
 
 <table><thead><tr><th></th> 
@@ -298,19 +299,19 @@ The following tables show overall effects on different configurations of the `mi
 <td>string (dec)</td> 
 <td>string (dec)</td></tr> 
 <tr><td>Higher</td> 
-<td>More epoch provisions go to pool incentives than other categories</td> 
+<td>Deprecated. Must be <code>0</code></td> 
 <td>Deprecated. Must be <code>0</code></td> 
 <td>More epoch provisions go to community pool than other categories</td></tr> 
 <tr><td>Lower</td> 
-<td>Less epoch provisions go to pool incentives than other categories</td> 
+<td>Deprecated. Must be <code>0</code></td> 
 <td>Deprecated. Must be <code>0</code></td> 
 <td>Less epoch provisions go to community pool than other categories</td></tr> 
 <tr><td>Constraints</td> 
-<td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td> 
+<td>Must be <code>0</code></td> 
 <td>Must be <code>0</code></td>
 <td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td></tr> 
 <tr><td>Current configuration</td> 
-<td><code>0.450000000000000000</code> (45%)</td> 
+<td><code>0</code> (deprecated)</td> 
 <td><code>0</code> (deprecated)</td>
-<td><code>0.050000000000000000</code> (5%)</td></tr>
+<td><code>1.000000000000000000</code> (100%)</td></tr>
 </tbody></table>

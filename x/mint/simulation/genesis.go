@@ -26,11 +26,13 @@ const (
 
 var (
 	// Taken from: // https://github.com/osmosis-labs/networks/raw/main/osmosis-1/genesis.json
+	// with the pool incentives and developer rewards proportions, which must now be zero, moved to the
+	// community pool.
 	distributionProportions = types.DistributionProportions{
 		Staking:          osmomath.NewDecWithPrec(25, 2),
-		PoolIncentives:   osmomath.NewDecWithPrec(45, 2),
+		PoolIncentives:   osmomath.ZeroDec(), // deprecated, must be 0
 		DeveloperRewards: osmomath.ZeroDec(), // deprecated, must be 0
-		CommunityPool:    osmomath.NewDecWithPrec(30, 2),
+		CommunityPool:    osmomath.NewDecWithPrec(75, 2),
 	}
 	weightedDevRewardReceivers = []types.WeightedAddress{}
 )

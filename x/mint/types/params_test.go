@@ -9,8 +9,8 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
 )
 
-// TestValidateDistributionProportions checks that the proportions must sum to one
-// and that the deprecated developer rewards proportion must be zero.
+// TestValidateDistributionProportions checks that the proportions must sum to one and that the
+// deprecated pool incentives and developer rewards proportions must be zero.
 func TestValidateDistributionProportions(t *testing.T) {
 	tests := map[string]struct {
 		proportions types.DistributionProportions
@@ -19,35 +19,44 @@ func TestValidateDistributionProportions(t *testing.T) {
 		"valid": {
 			proportions: types.DistributionProportions{
 				Staking:          osmomath.NewDecWithPrec(4, 1),
+				PoolIncentives:   osmomath.ZeroDec(),
+				DeveloperRewards: osmomath.ZeroDec(),
+				CommunityPool:    osmomath.NewDecWithPrec(6, 1),
+			},
+		},
+		"non-zero pool incentives": {
+			proportions: types.DistributionProportions{
+				Staking:          osmomath.NewDecWithPrec(4, 1),
 				PoolIncentives:   osmomath.NewDecWithPrec(3, 1),
 				DeveloperRewards: osmomath.ZeroDec(),
 				CommunityPool:    osmomath.NewDecWithPrec(3, 1),
 			},
+			expectErr: true,
 		},
 		"non-zero developer rewards": {
 			proportions: types.DistributionProportions{
 				Staking:          osmomath.NewDecWithPrec(4, 1),
-				PoolIncentives:   osmomath.NewDecWithPrec(3, 1),
+				PoolIncentives:   osmomath.ZeroDec(),
 				DeveloperRewards: osmomath.NewDecWithPrec(2, 1),
-				CommunityPool:    osmomath.NewDecWithPrec(1, 1),
+				CommunityPool:    osmomath.NewDecWithPrec(4, 1),
 			},
 			expectErr: true,
 		},
 		"sum not one": {
 			proportions: types.DistributionProportions{
 				Staking:          osmomath.NewDecWithPrec(4, 1),
-				PoolIncentives:   osmomath.NewDecWithPrec(3, 1),
+				PoolIncentives:   osmomath.ZeroDec(),
 				DeveloperRewards: osmomath.ZeroDec(),
-				CommunityPool:    osmomath.NewDecWithPrec(2, 1),
+				CommunityPool:    osmomath.NewDecWithPrec(5, 1),
 			},
 			expectErr: true,
 		},
 		"negative staking": {
 			proportions: types.DistributionProportions{
 				Staking:          osmomath.NewDecWithPrec(-1, 1),
-				PoolIncentives:   osmomath.NewDecWithPrec(8, 1),
+				PoolIncentives:   osmomath.ZeroDec(),
 				DeveloperRewards: osmomath.ZeroDec(),
-				CommunityPool:    osmomath.NewDecWithPrec(3, 1),
+				CommunityPool:    osmomath.NewDecWithPrec(11, 1),
 			},
 			expectErr: true,
 		},

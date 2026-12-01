@@ -3,6 +3,7 @@ package v33
 import (
 	"context"
 	"fmt"
+	"time"
 
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -14,14 +15,20 @@ import (
 	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
 	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
 	incentiveskeeper "github.com/osmosis-labs/osmosis/v32/x/incentives/keeper"
+	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
 	mintkeeper "github.com/osmosis-labs/osmosis/v32/x/mint/keeper"
 	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
 )
 
-// CreateUpgradeHandler returns the v33 upgrade handler. After the module migrations it removes the
-// developer rewards share from mint distribution, recovers the HUAHUA held by gauges 1954-1959
-// (see HuahuaStuckGauges), moves OSMO to the burn address and raises every validator's commission to
-// MinCommissionRate.
+// CreateUpgradeHandler returns the v33 upgrade handler. After the module migrations it:
+//   - leaves staking and the community pool as the only mint recipients and clears the deprecated
+//     developer rewards receivers (first, before anything else touches the mint parameters; see
+//     simplifyMintDistribution),
+//   - moves the OSMO balances of OsmoBurnSourceAddresses to the burn address on mainnet,
+//   - recovers the HUAHUA held by gauges 1954-1959 (see HuahuaStuckGauges),
+//   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
+//     (see pruneStaleGauges),
+//   - raises every validator's commission to MinCommissionRate (see raiseMinCommission).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
@@ -37,17 +44,21 @@ func CreateUpgradeHandler(
 		}
 
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
+
+		// Must run before any other step that reads or validates the mint parameters: the mint
+		// parameters now require zero pool incentives and developer rewards proportions, so validating
+		// them before this step fails on chains where either is non-zero (osmo-test-5). It changes the
+		// mint schedule, so a failure halts the upgrade.
+		if err := simplifyMintDistribution(sdkCtx, keepers.MintKeeper); err != nil {
+			return nil, err
+		}
+
 		if sdkCtx.ChainID() == MainnetChainID {
 			if err := moveOsmoToBurnAddress(sdkCtx, keepers); err != nil {
 				return nil, err
 			}
 		} else {
 			sdkCtx.Logger().Info("skipping v33 OSMO burn transfer on non-mainnet chain", "chain_id", sdkCtx.ChainID())
-		}
-
-		// Removing the developer rewards share changes the mint schedule, so a failure halts the upgrade.
-		if err := removeDeveloperRewardsFromMint(sdkCtx, keepers.MintKeeper); err != nil {
-			return nil, err
 		}
 
 		// The recovery is not critical to the chain, so a failure is logged instead of halting the upgrade.
@@ -60,6 +71,8 @@ func CreateUpgradeHandler(
 			write()
 			sdkCtx.Logger().Info("v33 upgrade: HUAHUA recovered", "amount", recovered.String(), "recipient", HuahuaRecoveryAddress)
 		}
+
+		pruneStaleGaugesOnMainnet(sdkCtx, keepers.IncentivesKeeper)
 
 		// Like the HUAHUA recovery, a failure is logged and the commission change is applied entirely or not at all.
 		cacheCtx, write = sdkCtx.CacheContext()
@@ -134,22 +147,24 @@ func recoverHuahuaFromStuckGauges(ctx sdk.Context, incentivesKeeper *incentivesk
 	return recovered, nil
 }
 
-// removeDeveloperRewardsFromMint takes the developer rewards share out of mint distribution without
-// changing the amount of OSMO that enters circulation each epoch.
+// simplifyMintDistribution leaves staking and the community pool as the only mint recipients, since
+// minted coins are no longer allocated to pool incentives or developer rewards. It always clears the
+// deprecated developer rewards receivers.
 //
-// Previously the full epoch provisions were minted, the developer rewards share was burned and the same
-// amount was paid out of the developer vesting module account. Only (1 - developer_rewards) of the
-// provisions was new supply. The epoch provisions are scaled by that factor and the remaining
-// proportions are rescaled by its inverse, so every recipient keeps its per-epoch amount. The
-// community pool takes the remainder so the proportions sum to exactly one.
+// Developer rewards used to be paid by over-minting the full epoch provisions, burning the developer
+// share and paying the same amount out of the developer vesting module account, so only
+// (1 - developer_rewards) of the provisions was new supply. If that share is non-zero (osmo-test-5),
+// the epoch provisions are scaled by that factor and the staking proportion is rescaled by its inverse,
+// so the amount of OSMO entering circulation and the staking amount per epoch are unchanged. The
+// community pool takes the remainder, which absorbs the pool incentives share, so the proportions sum
+// to exactly one.
 //
-// The developer vesting module account and its balance are left untouched.
-func removeDeveloperRewardsFromMint(ctx sdk.Context, mintKeeper *mintkeeper.Keeper) error {
+// On mainnet, where proposal 1053 already set the proportions to 0 / 0 / 0 / 1, only the receivers
+// change. The developer vesting module account and its balance are left untouched.
+func simplifyMintDistribution(ctx sdk.Context, mintKeeper *mintkeeper.Keeper) error {
 	params := mintKeeper.GetParams(ctx)
 	old := params.DistributionProportions
-	if old.DeveloperRewards.IsZero() {
-		return nil
-	}
+	oldReceivers := len(params.WeightedDeveloperRewardsReceivers)
 
 	inflationFactor := osmomath.OneDec().Sub(old.DeveloperRewards)
 	if !inflationFactor.IsPositive() {
@@ -157,32 +172,94 @@ func removeDeveloperRewardsFromMint(ctx sdk.Context, mintKeeper *mintkeeper.Keep
 	}
 
 	staking := old.Staking.Quo(inflationFactor)
-	poolIncentives := old.PoolIncentives.Quo(inflationFactor)
 	params.DistributionProportions = minttypes.DistributionProportions{
 		Staking:          staking,
-		PoolIncentives:   poolIncentives,
+		PoolIncentives:   osmomath.ZeroDec(),
 		DeveloperRewards: osmomath.ZeroDec(),
-		CommunityPool:    osmomath.OneDec().Sub(staking).Sub(poolIncentives),
+		CommunityPool:    osmomath.OneDec().Sub(staking),
 	}
 	params.WeightedDeveloperRewardsReceivers = []minttypes.WeightedAddress{}
 	if err := params.Validate(); err != nil {
-		return fmt.Errorf("rescaled mint params are invalid: %w", err)
+		return fmt.Errorf("v33 mint params are invalid: %w", err)
 	}
 
 	minter := mintKeeper.GetMinter(ctx)
 	oldEpochProvisions := minter.EpochProvisions
-	minter.EpochProvisions = oldEpochProvisions.Mul(inflationFactor)
-	if err := minter.Validate(); err != nil {
-		return fmt.Errorf("rescaled minter is invalid: %w", err)
+	if !old.DeveloperRewards.IsZero() {
+		minter.EpochProvisions = oldEpochProvisions.Mul(inflationFactor)
+		if err := minter.Validate(); err != nil {
+			return fmt.Errorf("rescaled minter is invalid: %w", err)
+		}
+		mintKeeper.SetMinter(ctx, minter)
 	}
-
 	mintKeeper.SetParams(ctx, params)
-	mintKeeper.SetMinter(ctx, minter)
 
-	ctx.Logger().Info("v33 upgrade: removed developer rewards from mint distribution",
+	ctx.Logger().Info("v33 upgrade: simplified mint distribution",
 		"old_proportions", old.String(), "new_proportions", params.DistributionProportions.String(),
+		"cleared_developer_rewards_receivers", oldReceivers,
 		"old_epoch_provisions", oldEpochProvisions.String(), "new_epoch_provisions", minter.EpochProvisions.String())
 	return nil
+}
+
+// pruneStaleGaugesOnMainnet runs pruneStaleGauges on mainnet only: the stale gauge set, and
+// StaleGaugeMaxID in particular, was audited against mainnet state and means nothing on other chains.
+//
+// Like the HUAHUA recovery, pruning is not critical to the chain, so a failure is logged instead of
+// halting the upgrade, and it runs in a cache context so that it is applied entirely or not at all.
+// It must run after the recovery, so that the HUAHUA gauges are never pruned, even if the recovery failed.
+func pruneStaleGaugesOnMainnet(ctx sdk.Context, incentivesKeeper *incentiveskeeper.Keeper) {
+	if ctx.ChainID() != MainnetChainID {
+		ctx.Logger().Info("skipping v33 stale gauge pruning on non-mainnet chain", "chain_id", ctx.ChainID())
+		return
+	}
+
+	cacheCtx, write := ctx.CacheContext()
+	pruned, prunedCoins, err := pruneStaleGauges(cacheCtx, incentivesKeeper)
+	if err != nil {
+		ctx.Logger().Error("v33 upgrade: stale gauge pruning skipped", "error", err)
+		return
+	}
+	write()
+	ctx.Logger().Info("v33 upgrade: stale gauges pruned", "count", pruned, "community_pool_amount", prunedCoins.String())
+}
+
+// pruneStaleGauges finishes every stale gauge and sends their undistributed coins to the community pool.
+// It returns the number of gauges finished and the coins sent.
+//
+// A gauge is stale if it is an active, non-perpetual lock gauge with an ID of at most StaleGaugeMaxID
+// that started before StaleGaugeStartCutoff and never completed a single distribution. Such a gauge only
+// progresses when locks qualify for it, so these gauges have been skipped every epoch for years while
+// still being loaded and checked each epoch.
+// On mainnet this matches 14,539 gauges, almost all created in 2022 and funded with LP shares.
+func pruneStaleGauges(ctx sdk.Context, incentivesKeeper *incentiveskeeper.Keeper) (int, sdk.Coins, error) {
+	excluded := make(map[uint64]struct{}, len(HuahuaStuckGauges))
+	for _, stuck := range HuahuaStuckGauges {
+		excluded[stuck.GaugeID] = struct{}{}
+	}
+
+	staleGaugeIDs := []uint64{}
+	for _, gauge := range incentivesKeeper.GetActiveGauges(ctx) {
+		if _, ok := excluded[gauge.Id]; ok {
+			continue
+		}
+		if gauge.Id <= StaleGaugeMaxID &&
+			isStaleGauge(gauge.IsPerpetual, gauge.DistributeTo.LockQueryType, gauge.FilledEpochs, gauge.StartTime) {
+			staleGaugeIDs = append(staleGaugeIDs, gauge.Id)
+		}
+	}
+
+	coins, err := incentivesKeeper.ForceFinishGaugesToCommunityPool(ctx, staleGaugeIDs)
+	if err != nil {
+		return 0, nil, err
+	}
+	return len(staleGaugeIDs), coins, nil
+}
+
+func isStaleGauge(isPerpetual bool, lockQueryType lockuptypes.LockQueryType, filledEpochs uint64, startTime time.Time) bool {
+	return !isPerpetual &&
+		lockQueryType == lockuptypes.ByDuration &&
+		filledEpochs == 0 &&
+		startTime.Before(StaleGaugeStartCutoff)
 }
 
 // raiseMinCommission sets the staking MinCommissionRate to the v33 minimum and raises every validator
