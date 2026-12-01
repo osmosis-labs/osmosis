@@ -99,6 +99,17 @@ func (s zeroForOneStrategy) ComputeSwapWithinBucketOutGivenIn(sqrtPriceCurrent, 
 	// Round up to charge user more in pool's favor.
 	amountZeroInFinal := amountZeroIn.DecRoundUp()
 
+	// Amount in is rounded up to a whole unit. If the step ends inside the tick and that exceeds a fractional amount
+	// remaining, move the price only as far as the whole units of the amount remaining pay for. Amount in stays a whole
+	// unit, so the pool's principal is fully backed, and the fraction left over is charged as spread reward.
+	if !hasReachedTarget && amountZeroInFinal.GT(amountZeroInRemaining) && s.spreadFactor.IsPositive() {
+		wholeAmountZeroInRemainingLessSpreadReward := osmomath.NewBigDecFromDecMulDec(amountZeroInRemaining.TruncateDec(), oneMinusTakerFee)
+		sqrtPriceNext = math.GetNextSqrtPriceFromAmount0InRoundingUp(sqrtPriceCurrent, liquidityBigDec, wholeAmountZeroInRemainingLessSpreadReward)
+		amountZeroIn = math.CalcAmount0Delta(liquidity, sqrtPriceNext, sqrtPriceCurrent, true)
+		amountOneOut = math.CalcAmount1Delta(liquidity, sqrtPriceNext, sqrtPriceCurrent, false)
+		amountZeroInFinal = amountZeroIn.DecRoundUp()
+	}
+
 	// Handle spread rewards.
 	// Note that spread reward is always charged on the amount in.
 	spreadRewardChargeTotal := computeSpreadRewardChargePerSwapStepOutGivenIn(hasReachedTarget, amountZeroInFinal, amountZeroInRemaining, s.spreadFactor, s.getSpfOverOneMinusSpf)
