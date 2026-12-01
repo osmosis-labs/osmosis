@@ -79,6 +79,15 @@ func CreateUpgradeHandler(
 			sdkCtx.Logger().Info("v33 upgrade: minimum commission raised", "min_commission_rate", MinCommissionRate.String(), "validators_modified", raised)
 		}
 
+		cacheCtx, write = sdkCtx.CacheContext()
+		resetLocks, err := resetBlockedRewardReceivers(cacheCtx, keepers)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: blocked reward receiver reset skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: blocked reward receivers reset to lock owners", "count", len(resetLocks), "lock_ids", fmt.Sprint(resetLocks))
+		}
+
 		return migrations, nil
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 )
 
 func (s *KeeperTestSuite) TestMsgLockTokens() {
@@ -464,6 +465,7 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 		isOwner                      bool
 		isRewardReceiverAddressOwner bool
 		isLockOwner                  bool
+		isRewardReceiverBlocked      bool
 	}
 
 	tests := []struct {
@@ -498,6 +500,15 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 			},
 			expectPass: false,
 		},
+		{
+			name: "error: reward receiver is a module account",
+			param: param{
+				isOwner:                 true,
+				isLockOwner:             true,
+				isRewardReceiverBlocked: true,
+			},
+			expectPass: false,
+		},
 	}
 
 	for _, test := range tests {
@@ -524,6 +535,9 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 		if !test.param.isRewardReceiverAddressOwner {
 			rewardReceiver = s.TestAccs[1]
 		}
+		if test.param.isRewardReceiverBlocked {
+			rewardReceiver = s.App.AccountKeeper.GetModuleAddress(distrtypes.ModuleName)
+		}
 
 		lockId := lock.ID
 		if !test.param.isLockOwner {
@@ -534,8 +548,11 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 		resp, err := msgServer.SetRewardReceiverAddress(c, msg)
 		if !test.expectPass {
 			s.Require().Error(err)
+			if test.param.isRewardReceiverBlocked {
+				s.Require().ErrorIs(err, types.ErrRewardReceiverBlocked)
+			}
 			s.Require().Equal(resp.Success, false)
-			return
+			continue
 		}
 
 		s.Require().NoError(err)
