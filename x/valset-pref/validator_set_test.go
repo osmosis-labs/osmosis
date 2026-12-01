@@ -492,7 +492,8 @@ func (s *KeeperTestSuite) TestGetValsetRatios() {
 }
 
 func (s *KeeperTestSuite) TestIsPreferenceValid() {
-	valAddrs := s.SetupMultipleValidators(4)
+	valAddrs := s.SetupMultipleValidators(5)
+	s.setValidatorStatus(valAddrs[4], true, stakingtypes.Unbonded)
 
 	tests := []struct {
 		name             string
@@ -533,6 +534,20 @@ func (s *KeeperTestSuite) TestIsPreferenceValid() {
 				{
 					ValOperAddress: valAddrs[0],
 					Weight:         osmomath.MustNewDecFromStr("0.000"),
+				},
+			},
+			expectPass: false,
+		},
+		{
+			name: "Invalid preference, jailed validator",
+			valSetPreference: []types.ValidatorPreference{
+				{
+					ValOperAddress: valAddrs[0],
+					Weight:         osmomath.MustNewDecFromStr("0.5"),
+				},
+				{
+					ValOperAddress: valAddrs[4],
+					Weight:         osmomath.MustNewDecFromStr("0.5"),
 				},
 			},
 			expectPass: false,
@@ -679,4 +694,225 @@ func (s *KeeperTestSuite) TestUndelegateFromValSetErrorCase1() {
 
 	err = s.App.ValidatorSetPreferenceKeeper.UndelegateFromValidatorSet(s.Ctx, delegator.String(), coinToUnStake)
 	s.Require().NoError(err)
+}
+
+// setValidatorStatus sets a validator's jailed flag and bond status directly, to simulate a
+// validator that was jailed or left the active set after a preference was stored.
+func (s *KeeperTestSuite) setValidatorStatus(valAddrStr string, jailed bool, status stakingtypes.BondStatus) {
+	valAddr, err := sdk.ValAddressFromBech32(valAddrStr)
+	s.Require().NoError(err)
+	validator, err := s.App.StakingKeeper.GetValidator(s.Ctx, valAddr)
+	s.Require().NoError(err)
+	validator.Jailed = jailed
+	validator = validator.UpdateStatus(status)
+	s.Require().NoError(s.App.StakingKeeper.SetValidator(s.Ctx, validator))
+}
+
+// A stored preference can point at validators that were jailed or left the active set after it was set.
+// New stake skips them, the remaining weights are renormalised and the amounts sum exactly to the request.
+func (s *KeeperTestSuite) TestDelegateToValidatorSetSkipsJailedAndUnbonded() {
+	s.SetupTest()
+	valAddrs := s.SetupMultipleValidators(4)
+	s.setValidatorStatus(valAddrs[1], true, stakingtypes.Unbonded)  // jailed
+	s.setValidatorStatus(valAddrs[3], false, stakingtypes.Unbonded) // left the active set
+	delegator := s.TestAccs[0]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+
+	s.App.ValidatorSetPreferenceKeeper.SetValidatorSetPreferences(s.Ctx, delegator.String(), types.ValidatorSetPreferences{
+		Preferences: []types.ValidatorPreference{
+			{ValOperAddress: valAddrs[0], Weight: osmomath.NewDecWithPrec(2, 1)},
+			{ValOperAddress: valAddrs[1], Weight: osmomath.NewDecWithPrec(3, 1)},
+			{ValOperAddress: valAddrs[2], Weight: osmomath.NewDecWithPrec(3, 1)},
+			{ValOperAddress: valAddrs[3], Weight: osmomath.NewDecWithPrec(2, 1)},
+		},
+	})
+
+	amount := osmomath.NewInt(10_000_001)
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewCoin(bondDenom, amount)))
+	balanceBefore := s.App.BankKeeper.GetBalance(s.Ctx, delegator, bondDenom).Amount
+
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewCoin(bondDenom, amount))
+	s.Require().NoError(err)
+
+	// 0.2 and 0.3 renormalise to 0.4 and 0.6; the last eligible validator takes the remainder.
+	expected := []osmomath.Int{osmomath.NewInt(4_000_000), osmomath.ZeroInt(), osmomath.NewInt(6_000_001), osmomath.ZeroInt()}
+	total := osmomath.ZeroInt()
+	for i, valAddrStr := range valAddrs {
+		valAddr, err := sdk.ValAddressFromBech32(valAddrStr)
+		s.Require().NoError(err)
+		del, err := s.App.StakingKeeper.GetDelegation(s.Ctx, delegator, valAddr)
+		if expected[i].IsZero() {
+			s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
+			continue
+		}
+		s.Require().NoError(err)
+		s.Require().Equal(expected[i].ToLegacyDec(), del.Shares)
+		total = total.Add(del.Shares.TruncateInt())
+	}
+	s.Require().Equal(amount.String(), total.String())
+	s.Require().Equal(balanceBefore.Sub(amount).String(), s.App.BankKeeper.GetBalance(s.Ctx, delegator, bondDenom).Amount.String())
+
+	// With no bonded, non-jailed validator left, delegation fails and no funds move.
+	s.setValidatorStatus(valAddrs[0], true, stakingtypes.Unbonding)
+	s.setValidatorStatus(valAddrs[2], false, stakingtypes.Unbonding)
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewCoin(bondDenom, amount)))
+	balanceBefore = s.App.BankKeeper.GetBalance(s.Ctx, delegator, bondDenom).Amount
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewCoin(bondDenom, amount))
+	s.Require().ErrorIs(err, types.NoBondedValidatorInSetError{DelegatorAddr: delegator.String()})
+	s.Require().Equal(balanceBefore.String(), s.App.BankKeeper.GetBalance(s.Ctx, delegator, bondDenom).Amount.String())
+}
+
+// A weight that truncates to zero must not create a zero-share delegation, and the rebalanced
+// undelegate must tolerate zero-share delegations that already exist.
+func (s *KeeperTestSuite) TestUndelegateFromRebalancedValidatorSetZeroShareDelegation() {
+	s.SetupTest()
+	valAddrs := s.SetupMultipleValidators(2)
+	delegator := s.TestAccs[0]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+	val0, err := sdk.ValAddressFromBech32(valAddrs[0])
+	s.Require().NoError(err)
+	val1, err := sdk.ValAddressFromBech32(valAddrs[1])
+	s.Require().NoError(err)
+
+	s.App.ValidatorSetPreferenceKeeper.SetValidatorSetPreferences(s.Ctx, delegator.String(), types.ValidatorSetPreferences{
+		Preferences: []types.ValidatorPreference{
+			{ValOperAddress: valAddrs[0], Weight: osmomath.NewDecWithPrec(5, 1)},
+			{ValOperAddress: valAddrs[1], Weight: osmomath.NewDecWithPrec(5, 1)},
+		},
+	})
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewInt64Coin(bondDenom, 1)))
+
+	// 0.5 * 1 truncates to 0 for the first validator, the last one takes the remaining 1.
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewInt64Coin(bondDenom, 1))
+	s.Require().NoError(err)
+	_, err = s.App.StakingKeeper.GetDelegation(s.Ctx, delegator, val0)
+	s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
+
+	// Zero-share delegations can already exist in state; recreate one.
+	err = s.App.StakingKeeper.SetDelegation(s.Ctx, stakingtypes.NewDelegation(delegator.String(), valAddrs[0], osmomath.ZeroDec()))
+	s.Require().NoError(err)
+
+	err = s.App.ValidatorSetPreferenceKeeper.UndelegateFromRebalancedValidatorSet(s.Ctx, delegator.String(), sdk.NewInt64Coin(bondDenom, 1))
+	s.Require().NoError(err)
+	ubd, err := s.App.StakingKeeper.GetUnbondingDelegation(s.Ctx, delegator, val1)
+	s.Require().NoError(err)
+	s.Require().Equal(osmomath.OneInt(), ubd.Entries[0].Balance)
+}
+
+// A validator whose share of the undelegation truncates to zero gets no unbonding entry,
+// since each entry counts towards the max entries limit for the whole unbonding period.
+func (s *KeeperTestSuite) TestUndelegateFromRebalancedValidatorSetSkipsZeroShares() {
+	s.SetupTest()
+	valAddrs := s.SetupMultipleValidators(3)
+	delegator := s.TestAccs[0]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+
+	s.App.ValidatorSetPreferenceKeeper.SetValidatorSetPreferences(s.Ctx, delegator.String(), types.ValidatorSetPreferences{
+		Preferences: []types.ValidatorPreference{
+			{ValOperAddress: valAddrs[0], Weight: osmomath.NewDecWithPrec(98, 2)},
+			{ValOperAddress: valAddrs[1], Weight: osmomath.NewDecWithPrec(1, 2)},
+			{ValOperAddress: valAddrs[2], Weight: osmomath.NewDecWithPrec(1, 2)},
+		},
+	})
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewInt64Coin(bondDenom, 100)))
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewInt64Coin(bondDenom, 100))
+	s.Require().NoError(err)
+
+	// 98/1/1 delegated; undelegating 50 gives 49 for the 98 validator and 0 for each 1-uosmo validator, except
+	// that the validator iterated last takes the remainder. Which one is last follows the delegation store order,
+	// which depends on the randomly generated validator addresses, so check the property rather than the split:
+	// at least one validator gets no unbonding entry, every entry is non-empty, and the entries sum to 50.
+	err = s.App.ValidatorSetPreferenceKeeper.UndelegateFromRebalancedValidatorSet(s.Ctx, delegator.String(), sdk.NewInt64Coin(bondDenom, 50))
+	s.Require().NoError(err)
+
+	total := osmomath.ZeroInt()
+	emptyCount := 0
+	for _, valAddrStr := range valAddrs {
+		valAddr, err := sdk.ValAddressFromBech32(valAddrStr)
+		s.Require().NoError(err)
+		ubd, err := s.App.StakingKeeper.GetUnbondingDelegation(s.Ctx, delegator, valAddr)
+		if err != nil {
+			s.Require().ErrorIs(err, stakingtypes.ErrNoUnbondingDelegation)
+			emptyCount++
+			continue
+		}
+		s.Require().Len(ubd.Entries, 1)
+		s.Require().True(ubd.Entries[0].Balance.IsPositive())
+		total = total.Add(ubd.Entries[0].Balance)
+	}
+	s.Require().GreaterOrEqual(emptyCount, 1)
+	s.Require().Equal(osmomath.NewInt(50).String(), total.String())
+}
+
+// After a slash a validator's tokens per share fall below 1. Redelegating off it moves the whole
+// position to the new set.
+func (s *KeeperTestSuite) TestRedelegateFromSlashedValidatorLeavesNoResidual() {
+	s.SetupTest()
+	valAddrs := s.SetupMultipleValidators(2)
+	delegator := s.TestAccs[0]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+	val0, err := sdk.ValAddressFromBech32(valAddrs[0])
+	s.Require().NoError(err)
+	val1, err := sdk.ValAddressFromBech32(valAddrs[1])
+	s.Require().NoError(err)
+
+	s.App.ValidatorSetPreferenceKeeper.SetValidatorSetPreferences(s.Ctx, delegator.String(), types.ValidatorSetPreferences{
+		Preferences: []types.ValidatorPreference{{ValOperAddress: valAddrs[0], Weight: osmomath.OneDec()}},
+	})
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewInt64Coin(bondDenom, 100_000_000)))
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewInt64Coin(bondDenom, 100_000_000))
+	s.Require().NoError(err)
+
+	// Slash the first validator by 5%: the delegator's 100M shares are now worth 95M tokens.
+	validator, err := s.App.StakingKeeper.GetValidator(s.Ctx, val0)
+	s.Require().NoError(err)
+	validator.Tokens = validator.Tokens.MulRaw(95).QuoRaw(100)
+	s.Require().NoError(s.App.StakingKeeper.SetValidator(s.Ctx, validator))
+
+	msgServer := valPref.NewMsgServerImpl(s.App.ValidatorSetPreferenceKeeper)
+	_, err = msgServer.RedelegateValidatorSet(s.Ctx, types.NewMsgRedelegateValidatorSet(delegator, []types.ValidatorPreference{
+		{ValOperAddress: valAddrs[1], Weight: osmomath.OneDec()},
+	}))
+	s.Require().NoError(err)
+
+	_, err = s.App.StakingKeeper.GetDelegation(s.Ctx, delegator, val0)
+	s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
+	del, err := s.App.StakingKeeper.GetDelegation(s.Ctx, delegator, val1)
+	s.Require().NoError(err)
+	s.Require().Equal(osmomath.NewDec(95_000_000), del.Shares)
+}
+
+// The same validator can appear twice in a preference. Each Delegate must see the validator as
+// updated by the previous one, so its tokens and shares grow by the full amount.
+func (s *KeeperTestSuite) TestDelegateToValidatorSetSameValidatorTwice() {
+	s.SetupTest()
+	valAddrs := s.SetupMultipleValidators(1)
+	delegator := s.TestAccs[0]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+	val0, err := sdk.ValAddressFromBech32(valAddrs[0])
+	s.Require().NoError(err)
+
+	s.App.ValidatorSetPreferenceKeeper.SetValidatorSetPreferences(s.Ctx, delegator.String(), types.ValidatorSetPreferences{
+		Preferences: []types.ValidatorPreference{
+			{ValOperAddress: valAddrs[0], Weight: osmomath.NewDecWithPrec(5, 1)},
+			{ValOperAddress: valAddrs[0], Weight: osmomath.NewDecWithPrec(5, 1)},
+		},
+	})
+	before, err := s.App.StakingKeeper.GetValidator(s.Ctx, val0)
+	s.Require().NoError(err)
+
+	amount := osmomath.NewInt(1_000_000)
+	s.FundAcc(delegator, sdk.NewCoins(sdk.NewCoin(bondDenom, amount)))
+	err = s.App.ValidatorSetPreferenceKeeper.DelegateToValidatorSet(s.Ctx, delegator.String(), sdk.NewCoin(bondDenom, amount))
+	s.Require().NoError(err)
+
+	after, err := s.App.StakingKeeper.GetValidator(s.Ctx, val0)
+	s.Require().NoError(err)
+	s.Require().Equal(before.Tokens.Add(amount).String(), after.Tokens.String())
+	s.Require().Equal(before.DelegatorShares.Add(amount.ToLegacyDec()).String(), after.DelegatorShares.String())
 }
