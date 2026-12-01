@@ -38,7 +38,7 @@ func (k Keeper) DistributeProfit(ctx sdk.Context, arbProfits sdk.Coins) error {
 	// Calculate the developer fee from all arb profits
 	for _, arbProfit := range arbProfits {
 		devProfitAmount := arbProfit.Amount.MulRaw(profitSplit).QuoRaw(100)
-		// Skip a zero developer share (a dust balance), since a zero coin makes the send below fail
+		// Skip a developer coin that rounds to zero
 		if devProfitAmount.IsPositive() {
 			devProfit = append(devProfit, sdk.NewCoin(arbProfit.Denom, devProfitAmount))
 		}

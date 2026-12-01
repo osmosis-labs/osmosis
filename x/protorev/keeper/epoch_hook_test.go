@@ -303,8 +303,8 @@ func (s *KeeperTestSuite) TestAfterEpochEnd() {
 	}
 }
 
-// TestAfterEpochEndSkipsUnrankablePool tests that the day hook skips a pool it can't rank (here a CL pool whose
-// balance product does not fit in an osmomath.Int), still ranks the other pools, and still distributes profits.
+// TestAfterEpochEndSkipsUnrankablePool tests that the day hook skips a pool whose liquidity can't be ranked,
+// still ranks the other pools, and still distributes profits.
 func (s *KeeperTestSuite) TestAfterEpochEndSkipsUnrankablePool() {
 	s.SetupPoolsTest()
 

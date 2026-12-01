@@ -174,8 +174,8 @@ func (suite *KeeperTestSuite) pseudoExecuteTrade(denom string, profit osmomath.I
 	return nil
 }
 
-// TestDistributeProfitWithDustBalance tests that a base denom balance too small to give the developer a
-// non-zero share does not block distribution of the other profits.
+// TestDistributeProfitWithDustBalance tests distribution when one base denom balance has a developer share
+// that rounds to zero.
 func (suite *KeeperTestSuite) TestDistributeProfitWithDustBalance() {
 	suite.SetupNoPools()
 
