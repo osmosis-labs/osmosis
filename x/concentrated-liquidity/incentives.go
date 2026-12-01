@@ -217,7 +217,7 @@ func (k Keeper) updateGivenPoolUptimeAccumulatorsToNow(ctx sdk.Context, pool typ
 			// Get relevant uptime-level values
 			curUptimeDuration := types.SupportedUptimes[uptimeIndex]
 			incentivesToAddToCurAccum, updatedPoolRecords, err := calcAccruedIncentivesForAccum(
-				ctx, curUptimeDuration, qualifyingLiquidity, timeElapsedSec, poolIncentiveRecords, poolId, incentiveScalingFactorForPool)
+				ctx, curUptimeDuration, qualifyingLiquidity, timeElapsedSec, poolIncentiveRecords, poolId, incentiveScalingFactorForPool, uptimeAccums[uptimeIndex].GetValue())
 			if err != nil {
 				return err
 			}
@@ -249,6 +249,8 @@ func (k Keeper) updateGivenPoolUptimeAccumulatorsToNow(ctx sdk.Context, pool typ
 // This function is non-mutative. It operates on and returns an updated _copy_ of the passed in incentives records.
 // Returns the IncentivesPerLiquidity value and an updated list of IncentiveRecords that
 // reflect emitted incentives
+// accumValue is the accumulator's current value. A record whose emission would overflow it is skipped
+// for this update and keeps its remaining coins, so the returned increment can always be added to the accumulator.
 // Returns error if the qualifying liquidity/time elapsed are zero.
 func calcAccruedIncentivesForAccum(
 	ctx sdk.Context,
@@ -258,6 +260,7 @@ func calcAccruedIncentivesForAccum(
 	poolIncentiveRecords []types.IncentiveRecord,
 	poolID uint64,
 	incentiveScalingFactorForPool osmomath.Dec,
+	accumValue sdk.DecCoins,
 ) (sdk.DecCoins, []types.IncentiveRecord, error) {
 	if !liquidityInAccum.IsPositive() || !timeElapsed.IsPositive() {
 		return sdk.DecCoins{}, []types.IncentiveRecord{}, types.QualifyingLiquidityOrTimeElapsedNotPositiveError{QualifyingLiquidity: liquidityInAccum, TimeElapsed: timeElapsed}
@@ -304,6 +307,14 @@ func calcAccruedIncentivesForAccum(
 
 		// if total amount emitted does not exceed remaining rewards,
 		if totalEmittedAmount.LTE(remainingRewards) {
+			newAccumValue, err := accum.SafeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
+			if err != nil {
+				emitIncentiveOverflowTelemetry(poolID, incentiveRecord.IncentiveId, timeElapsed, incentiveRecordBody.EmissionRate, err)
+				// Skip records whose emission does not fit in the accumulator.
+				continue
+			}
+			accumValue = newAccumValue
+
 			// Emit telemetry for accumulator updates
 			emitAccumulatorUpdateTelemetry(types.IncentiveTruncationTelemetryName, incentivesPerLiquidity, totalEmittedAmount, poolID, liquidityInAccum)
 
@@ -330,6 +341,14 @@ func calcAccruedIncentivesForAccum(
 			remainingIncentivesPerLiquidity := remainingRewardsScaled.QuoTruncateMut(liquidityInAccum)
 
 			emittedIncentivesPerLiquidity = sdk.NewDecCoinFromDec(incentiveRecordBody.RemainingCoin.Denom, remainingIncentivesPerLiquidity)
+
+			newAccumValue, err := accum.SafeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
+			if err != nil {
+				emitIncentiveOverflowTelemetry(poolID, incentiveRecord.IncentiveId, timeElapsed, incentiveRecordBody.EmissionRate, err)
+				// Skip records whose emission does not fit in the accumulator.
+				continue
+			}
+			accumValue = newAccumValue
 
 			// Emit telemetry for accumulator updates
 			emitAccumulatorUpdateTelemetry(types.IncentiveTruncationTelemetryName, remainingIncentivesPerLiquidity, remainingRewards, poolID, liquidityInAccum)
@@ -858,43 +877,65 @@ func (k Keeper) prepareClaimAllIncentivesForPosition(ctx sdk.Context, positionId
 }
 
 // redepositForfeitedIncentives handles logic for redepositing forfeited incentives for a given pool.
-// Specifically, it implements the following flows:
-//   - If there is no remaining active liquidity, the forfeited incentives are sent back to the sender.
-//   - If there is active liquidity, the forfeited incentives are redeposited into the uptime accumulators.
+// Forfeited incentives never return to the position that forfeited them. Specifically:
+//   - If other positions hold active liquidity, the forfeited incentives are redeposited into the uptime accumulators,
+//     which redistributes them to the other in-range positions of the same uptime.
 //     Since forfeits are already being tracked in "scaled form", we do not need to do any additional scaling
-//     and simply deposit amount / activeLiquidity into the uptime accumulators.
+//     and simply deposit amount / recipientLiquidity into the uptime accumulators, where recipientLiquidity is the
+//     active liquidity less the forfeiting position's own remaining in-range liquidity. That position's accumulator
+//     snapshot is advanced by the same amount, so it earns nothing from its own redeposit.
+//   - If there is no other active liquidity to redistribute to, or a redeposit would overflow the accumulator,
+//     the forfeited incentives are sent to the community pool.
+//
+// Callers must remove any liquidity being withdrawn from the pool before calling this.
 //
 // Returns error if:
 // * Pool with the given ID does not exist
 // * Uptime accumulators for the pool cannot be retrieved
 // * Forfeited incentives length does not match the supported uptimes (defense in depth, should never happen)
 // * Bank send fails
-func (k Keeper) redepositForfeitedIncentives(ctx sdk.Context, poolId uint64, sender sdk.AccAddress, scaledForfeitedIncentivesByUptime []sdk.Coins, totalForefeitedIncentives sdk.Coins) error {
+func (k Keeper) redepositForfeitedIncentives(ctx sdk.Context, position model.Position, scaledForfeitedIncentivesByUptime []sdk.Coins, totalForfeitedIncentives sdk.Coins) error {
 	if len(scaledForfeitedIncentivesByUptime) != len(types.SupportedUptimes) {
 		return types.InvalidForfeitedIncentivesLengthError{ForfeitedIncentivesLength: len(scaledForfeitedIncentivesByUptime), ExpectedLength: len(types.SupportedUptimes)}
 	}
+
+	if !hasScaledForfeitedIncentives(scaledForfeitedIncentivesByUptime) {
+		return nil
+	}
+
+	poolId := position.PoolId
 
 	// Fetch pool from state to check active liquidity.
 	pool, err := k.getPoolById(ctx, poolId)
 	if err != nil {
 		return err
 	}
-	activeLiquidity := pool.GetLiquidity()
 
-	// If no active liquidity, give the forfeited incentives to the sender.
-	if activeLiquidity.LT(osmomath.OneDec()) {
-		err := k.bankKeeper.SendCoins(ctx, pool.GetIncentivesAddress(), sender, totalForefeitedIncentives)
-		if err != nil {
-			return err
-		}
-		return nil
-	}
-
-	// If pool has active liquidity on current tick, redeposit forfeited incentives into uptime accumulators.
 	uptimeAccums, err := k.GetUptimeAccumulators(ctx, poolId)
 	if err != nil {
 		return err
 	}
+
+	// The forfeiting position's own remaining liquidity is part of the active liquidity while it is in range.
+	// Exclude it, so the forfeits go only to the other in-range positions.
+	positionName := string(types.KeyPositionId(position.PositionId))
+	selfLiquidity := osmomath.ZeroDec()
+	if pool.IsCurrentTickInRange(position.LowerTick, position.UpperTick) && uptimeAccums[0].HasPosition(positionName) {
+		positionRecord, err := accum.GetPosition(uptimeAccums[0], positionName)
+		if err != nil {
+			return err
+		}
+		selfLiquidity = positionRecord.NumShares
+	}
+	recipientLiquidity := pool.GetLiquidity().Sub(selfLiquidity)
+
+	// If no other active liquidity, there is no one to redistribute to, so the forfeited incentives go to the community pool.
+	if recipientLiquidity.LT(osmomath.OneDec()) {
+		return k.fundCommunityPoolWithForfeitedIncentives(ctx, pool, totalForfeitedIncentives)
+	}
+
+	// Scaled forfeited coins that cannot be redeposited without overflowing an accumulator.
+	overflowedScaledIncentives := []sdk.Coin{}
 
 	// Loop through each uptime accumulator for the pool and redeposit forfeited incentives.
 	for uptimeIndex := range uptimeAccums {
@@ -905,14 +946,23 @@ func (k Keeper) redepositForfeitedIncentives(ctx sdk.Context, poolId uint64, sen
 
 		// Note that this logic is a simplified version of the regular incentive distribution logic.
 		// It leans on the fact that the tracked forfeited incentives are already scaled appropriately
-		// so we do not need to run any additional computations beyond dividing by the active liquidity.
+		// so we do not need to run any additional computations beyond dividing by the recipient liquidity.
 		incentivesToAddToCurAccum := sdk.NewDecCoins()
+		accumValueAfterAdd := uptimeAccums[uptimeIndex].GetValue()
 		for _, forfeitedCoin := range curUptimeForfeited {
-			// Calculate the amount to add to the accumulator by dividing the forfeited coin amount by the current uptime duration
-			forfeitedAmountPerLiquidity := forfeitedCoin.Amount.ToLegacyDec().QuoTruncate(activeLiquidity)
+			// Calculate the amount to add to the accumulator by dividing the forfeited coin amount by the recipient liquidity
+			forfeitedAmountPerLiquidity := forfeitedCoin.Amount.ToLegacyDec().QuoTruncate(recipientLiquidity)
 
 			// Create a DecCoin from the calculated amount
 			decCoinToAdd := sdk.NewDecCoinFromDec(forfeitedCoin.Denom, forfeitedAmountPerLiquidity)
+
+			// If the accumulator cannot hold this coin, it goes to the community pool instead.
+			newAccumValue, err := accum.SafeAddDecCoins(accumValueAfterAdd, decCoinToAdd)
+			if err != nil {
+				overflowedScaledIncentives = append(overflowedScaledIncentives, forfeitedCoin)
+				continue
+			}
+			accumValueAfterAdd = newAccumValue
 
 			// Add the calculated DecCoin to the incentives to add to current accumulator
 			incentivesToAddToCurAccum = incentivesToAddToCurAccum.Add(decCoinToAdd)
@@ -920,9 +970,55 @@ func (k Keeper) redepositForfeitedIncentives(ctx sdk.Context, poolId uint64, sen
 
 		// Emit incentives to current uptime accumulator
 		uptimeAccums[uptimeIndex].AddToAccumulator(incentivesToAddToCurAccum)
+
+		// Advance the forfeiting position's snapshot by the same amount so it does not earn from its own redeposit.
+		if selfLiquidity.IsPositive() {
+			positionRecord, err := accum.GetPosition(uptimeAccums[uptimeIndex], positionName)
+			if err != nil {
+				return err
+			}
+			err = uptimeAccums[uptimeIndex].SetPositionIntervalAccumulation(positionName, positionRecord.AccumValuePerShare.Add(incentivesToAddToCurAccum...))
+			if err != nil {
+				return err
+			}
+		}
 	}
 
-	return nil
+	if len(overflowedScaledIncentives) == 0 {
+		return nil
+	}
+
+	// Descale each overflowed coin the same way prepareClaimAllIncentivesForPosition did when it
+	// counted it in totalForfeitedIncentives.
+	incentiveScalingFactor, err := k.getIncentiveScalingFactorForPool(ctx, poolId)
+	if err != nil {
+		return err
+	}
+	overflowedIncentives := sdk.NewCoins()
+	for _, scaledCoin := range overflowedScaledIncentives {
+		overflowedIncentives = overflowedIncentives.Add(sdk.NewCoin(scaledCoin.Denom, scaleDownIncentiveAmount(scaledCoin.Amount, incentiveScalingFactor)))
+	}
+
+	return k.fundCommunityPoolWithForfeitedIncentives(ctx, pool, overflowedIncentives)
+}
+
+// hasScaledForfeitedIncentives returns true if any uptime has forfeited incentives.
+func hasScaledForfeitedIncentives(scaledForfeitedIncentivesByUptime []sdk.Coins) bool {
+	for _, curUptimeForfeited := range scaledForfeitedIncentivesByUptime {
+		if !curUptimeForfeited.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// fundCommunityPoolWithForfeitedIncentives sends forfeited incentives from the pool's incentives address to the community pool.
+// It is a no-op for an empty amount.
+func (k Keeper) fundCommunityPoolWithForfeitedIncentives(ctx sdk.Context, pool types.ConcentratedPoolExtension, forfeitedIncentives sdk.Coins) error {
+	if forfeitedIncentives.IsZero() {
+		return nil
+	}
+	return k.communityPoolKeeper.FundCommunityPool(ctx, forfeitedIncentives, pool.GetIncentivesAddress())
 }
 
 func (k Keeper) GetClaimableIncentives(ctx sdk.Context, positionId uint64) (sdk.Coins, sdk.Coins, error) {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
@@ -609,6 +610,8 @@ func (s *KeeperTestSuite) TestWithdrawPosition() {
 			poolSpreadRewardBalanceBeforeWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, pool.GetSpreadRewardsAddress())
 			incentivesBalanceBeforeWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, pool.GetIncentivesAddress())
 			ownerBalancerBeforeWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, owner)
+			communityPoolAddr := s.App.AccountKeeper.GetModuleAddress(distributiontypes.ModuleName)
+			communityPoolBalanceBeforeWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, communityPoolAddr)
 
 			expectedPoolBalanceDelta := sdk.NewCoins(sdk.NewCoin(ETH, config.amount0Expected.Abs()), sdk.NewCoin(USDC, config.amount1Expected.Abs()))
 
@@ -640,13 +643,21 @@ func (s *KeeperTestSuite) TestWithdrawPosition() {
 			incentivesBalanceAfterWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, pool.GetIncentivesAddress())
 			ownerBalancerAfterWithdraw := s.App.BankKeeper.GetAllBalances(s.Ctx, owner)
 
-			// If the position was the last in the pool, we expect it to receive full incentives since there
-			// is nobody to forfeit to
+			// If no other position is in range, there is nobody to redistribute its forfeited incentives to,
+			// so they go to the community pool. The owner only ever receives the incentives it earned, including
+			// on a partial withdraw, where its remaining liquidity does not share in its own forfeits.
 			updatedPool, err := concentratedLiquidityKeeper.GetPoolById(s.Ctx, pool.GetId())
 			s.Require().NoError(err)
-			if updatedPool.GetLiquidity().LTE(osmomath.OneDec()) {
-				expectedIncentivesClaimed = expectedFullIncentivesFromAllUptimes
+			otherActiveLiquidity := updatedPool.GetLiquidity()
+			if remaining, err := concentratedLiquidityKeeper.GetPosition(s.Ctx, config.positionId); err == nil && updatedPool.IsCurrentTickInRange(remaining.LowerTick, remaining.UpperTick) {
+				otherActiveLiquidity = otherActiveLiquidity.Sub(remaining.Liquidity)
 			}
+			expectedForfeitedToCommunityPool := sdk.NewCoins()
+			if otherActiveLiquidity.LT(osmomath.OneDec()) {
+				expectedForfeitedToCommunityPool = expectedFullIncentivesFromAllUptimes.Sub(expectedIncentivesClaimed...)
+			}
+			communityPoolBalanceDelta := s.App.BankKeeper.GetAllBalances(s.Ctx, communityPoolAddr).Sub(communityPoolBalanceBeforeWithdraw...)
+			s.Require().Equal(expectedForfeitedToCommunityPool.String(), communityPoolBalanceDelta.String())
 
 			// owner should only have tokens equivalent to the delta balance of the pool
 			expectedOwnerBalanceDelta := expectedPoolBalanceDelta.Add(expectedIncentivesClaimed...).Add(expectedSpreadRewardsClaimed...)
@@ -664,8 +675,9 @@ func (s *KeeperTestSuite) TestWithdrawPosition() {
 			if tc.timeElapsed > 0 {
 				s.Require().NotEmpty(expectedIncentivesClaimed)
 			}
-			for _, coin := range expectedIncentivesClaimed {
-				expected := expectedIncentivesClaimed.AmountOf(coin.Denom)
+			expectedIncentivesOutflow := expectedIncentivesClaimed.Add(expectedForfeitedToCommunityPool...)
+			for _, coin := range expectedIncentivesOutflow {
+				expected := expectedIncentivesOutflow.AmountOf(coin.Denom)
 				actual := actualIncentivesClaimed.AmountOf(coin.Denom)
 				s.Require().True(expected.Equal(actual))
 			}

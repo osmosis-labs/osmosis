@@ -134,6 +134,20 @@ func (accum *AccumulatorObject) AddToAccumulator(amt sdk.DecCoins) {
 	setAccumulator(accum, accum.valuePerShare, accum.totalShares)
 }
 
+// SafeAddDecCoins returns a + b. Unlike sdk.DecCoins.Add, it returns an error instead of panicking
+// when a resulting amount would exceed the range of a Dec. Neither input is mutated.
+// Callers use it to check that an increment fits in the accumulator before passing it to AddToAccumulator.
+func SafeAddDecCoins(a sdk.DecCoins, b ...sdk.DecCoin) (sum sdk.DecCoins, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			sum = nil
+			err = ValueOverflowError{PanicMessage: fmt.Sprintf("%v", r)}
+		}
+	}()
+
+	return a.Add(b...), nil
+}
+
 // NewPosition creates a new position for the given name, with the given number of share units.
 // The name can be an owner's address, or any other unique identifier for a position.
 // It takes a snapshot of the current accumulator value, and sets the position's initial value to that.
