@@ -155,9 +155,10 @@ func recoverHuahuaFromStuckGauges(ctx sdk.Context, incentivesKeeper *incentivesk
 // share and paying the same amount out of the developer vesting module account, so only
 // (1 - developer_rewards) of the provisions was new supply. If that share is non-zero (osmo-test-5),
 // the epoch provisions are scaled by that factor and the staking proportion is rescaled by its inverse,
-// so the amount of OSMO entering circulation and the staking amount per epoch are unchanged. The
-// community pool takes the remainder, which absorbs the pool incentives share, so the proportions sum
-// to exactly one.
+// so the amount of newly minted OSMO and the staking amount per epoch are unchanged. Circulating
+// supply (supply with offset) grows by the developer share less per epoch, because that share is no
+// longer paid out of the offset-excluded developer vesting module account. The community pool takes
+// the remainder, which absorbs the pool incentives share, so the proportions sum to exactly one.
 //
 // On mainnet, where proposal 1053 already set the proportions to 0 / 0 / 0 / 1, only the receivers
 // change. The developer vesting module account and its balance are left untouched.

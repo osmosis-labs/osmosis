@@ -170,19 +170,21 @@ An example of the output:
 
 ```json
 {
-  "mint_denom": "uosmo",
-  "genesis_epoch_provisions": "821917808219.178082191780821917",
-  "epoch_identifier": "day",
-  "reduction_period_in_epochs": "365",
-  "reduction_factor": "0.666666666666666666",
-  "distribution_proportions": {
-    "staking": "0.000000000000000000",
-    "pool_incentives": "0.000000000000000000",
-    "developer_rewards": "0.000000000000000000",
-    "community_pool": "1.000000000000000000"
-  },
-  "weighted_developer_rewards_receivers": [],
-  "minting_rewards_distribution_start_epoch": "100000000"
+  "params": {
+    "mint_denom": "uosmo",
+    "genesis_epoch_provisions": "821917808219.178082191780821917",
+    "epoch_identifier": "day",
+    "reduction_period_in_epochs": "730",
+    "reduction_factor": "0.666666666666666666",
+    "distribution_proportions": {
+      "staking": "0.000000000000000000",
+      "pool_incentives": "0.000000000000000000",
+      "developer_rewards": "0.000000000000000000",
+      "community_pool": "1.000000000000000000"
+    },
+    "weighted_developer_rewards_receivers": [],
+    "minting_rewards_distribution_start_epoch": "100000000"
+  }
 }
 ```
 
@@ -204,7 +206,7 @@ List the current epoch provisions:
 osmosisd query mint epoch-provisions
 ```
 
-As of this writing, this number will be equal to the `genesis-epoch-provisions`. Once the `reduction_period_in_epochs` is reached, the `reduction_factor` will be initiated and reduce the amount of OSMO minted per epoch.
+The current value decreases by `reduction_factor` after each `reduction_period_in_epochs`; it is not the same as `genesis_epoch_provisions` after the first reduction.
 :::
 
 ### inflation
@@ -260,7 +262,7 @@ The following tables show overall effects on different configurations of the `mi
 <td>String must be <code>day</code>, <code>week</code>, <code>month</code>, or <code>year</code></td></tr> 
 <tr><td>Current configuration</td> 
 <td><code>uosmo</code></td> 
-<td><code>821917808219.178</code> (821,9178 OSMO)</td> 
+<td><code>121765601217.656</code> (121,765.6 OSMO)</td> 
 <td><code>day</code></td></tr>
 </tbody></table>
 
@@ -285,9 +287,9 @@ The following tables show overall effects on different configurations of the `mi
 <td>Value has to be less or equal to <code>1</code></td> 
 <td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td></tr> 
 <tr><td>Current configuration</td> 
-<td><code>365</code> (epochs)</td> 
+<td><code>730</code> (epochs)</td> 
 <td><code>0.666666666666666666</code> (66.66%)</td> 
-<td><code>0</code> (0%)</td></tr>
+<td><code>0.000000000000000000</code> (0%)</td></tr>
 </tbody></table>
 
 <table><thead><tr><th></th> 
@@ -308,10 +310,10 @@ The following tables show overall effects on different configurations of the `mi
 <td>Less epoch provisions go to community pool than other categories</td></tr> 
 <tr><td>Constraints</td> 
 <td>Must be <code>0</code></td> 
-<td>Must be <code>0</code></td>
+<td>Must be <code>0</code></td> 
 <td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td></tr> 
 <tr><td>Current configuration</td> 
-<td><code>0</code> (deprecated)</td> 
-<td><code>0</code> (deprecated)</td>
+<td><code>0.000000000000000000</code> (0%)</td> 
+<td><code>0.000000000000000000</code> (0%)</td> 
 <td><code>1.000000000000000000</code> (100%)</td></tr>
 </tbody></table>
