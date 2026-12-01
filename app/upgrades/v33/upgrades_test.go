@@ -568,13 +568,25 @@ func (s *UpgradeTestSuite) TestSuperfluidCleanup() {
 
 	// Only the unpool whitelist is left in the superfluid store.
 	iterator := s.Ctx.KVStore(s.App.GetKey(superfluidtypes.StoreKey)).Iterator(nil, nil)
-	defer iterator.Close()
 	keys := [][]byte{}
 	for ; iterator.Valid(); iterator.Next() {
 		keys = append(keys, iterator.Key())
 	}
+	s.Require().NoError(iterator.Close())
 	s.Require().Equal([][]byte{superfluidtypes.KeyUnpoolAllowedPools}, keys)
 	s.Require().Equal([]uint64{poolID}, s.App.SuperfluidKeeper.GetUnpoolAllowedPools(s.Ctx))
+
+	// A new superfluid epoch starts on the emptied state, which runs the superfluid epoch work, including
+	// distributing the intermediary account's perpetual gauge, which now has no locks to pay. The first
+	// block starts epoch counting, the second starts epoch 2.
+	s.SetEpochStartTime()
+	s.Require().NotPanics(func() {
+		s.BeginNewBlock(false)
+		s.BeginNewBlock(true)
+	})
+	epochIdentifier := s.App.SuperfluidKeeper.GetEpochIdentifier(s.Ctx)
+	s.Require().Equal(int64(2), s.App.EpochsKeeper.GetEpochInfo(s.Ctx, epochIdentifier).CurrentEpoch)
+	s.Require().Empty(s.App.SuperfluidKeeper.GetAllIntermediaryAccounts(s.Ctx))
 }
 
 // prepareMainnetHuahuaGauges writes gauges 1954-1959 exactly as they are on mainnet, including the
