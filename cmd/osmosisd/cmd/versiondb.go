@@ -9,7 +9,6 @@ import (
 
 	dbm "github.com/cosmos/cosmos-db"
 	versiondbclient "github.com/crypto-org-chain/cronos-store/versiondb/client"
-	"github.com/linxGnu/grocksdb"
 	"github.com/spf13/cobra"
 	"github.com/syndtr/goleveldb/leveldb/opt"
 
@@ -26,11 +25,21 @@ func addVersionDBCommands(rootCmd *cobra.Command, app *osmosis.OsmosisApp) {
 	}
 	sort.Strings(stores)
 
-	rootCmd.AddCommand(versiondbclient.ChangeSetGroupCmd(versiondbclient.Options{
-		DefaultStores:     stores,
-		OpenReadOnlyDB:    openAppDBReadOnly,
-		AppRocksDBOptions: appRocksDBOptions,
-	}))
+	changeset := versiondbclient.ChangeSetGroupCmd(versiondbclient.Options{
+		DefaultStores:  stores,
+		OpenReadOnlyDB: openAppDBReadOnly,
+	})
+	// These read or write memiavl data, which an Osmosis node does not have.
+	// restore-app-db would also write a RocksDB application.db that this
+	// binary cannot open.
+	for _, name := range []string{"restore-app-db", "dump-memiavl"} {
+		for _, sub := range changeset.Commands() {
+			if sub.Name() == name {
+				changeset.RemoveCommand(sub)
+			}
+		}
+	}
+	rootCmd.AddCommand(changeset)
 }
 
 // openAppDBReadOnly opens <home>/data/application.db without being able to
@@ -42,12 +51,4 @@ func openAppDBReadOnly(home string, backend dbm.BackendType) (dbm.DB, error) {
 	}
 	return dbm.NewGoLevelDBWithOpts("application", filepath.Join(home, "data"),
 		&opt.Options{ReadOnly: true, ErrorIfMissing: true})
-}
-
-// appRocksDBOptions is used by "changeset restore-app-db", which writes a
-// RocksDB application.db.
-func appRocksDBOptions(_ bool) *grocksdb.Options {
-	opts := grocksdb.NewDefaultOptions()
-	opts.SetCreateIfMissing(true)
-	return opts
 }

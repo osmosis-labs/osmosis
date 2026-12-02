@@ -343,7 +343,7 @@ func NewOsmosisApp(
 			panic(fmt.Sprintf("failed to set up versiondb: %s", err))
 		}
 		// Keep IAVL at versiondb's height so both replay the same blocks.
-		app.SetStoreLoader(maxVersionStoreLoader(app.versionDBVersion()))
+		app.SetStoreLoader(versionDBStoreLoader(app.versionDBVersion(), 0, nil))
 	}
 	app.setupUpgradeStoreLoaders()
 	app.InitNormalKeepers(
@@ -377,6 +377,11 @@ func NewOsmosisApp(
 	}
 
 	streamingServices := []storetypes.ABCIListener{}
+	// versiondb goes first: its write must not wait behind listeners that
+	// publish over the network.
+	if app.versionDBListener != nil {
+		streamingServices = append(streamingServices, app.versionDBListener)
+	}
 
 	// Initialize the SQS ingester if it is enabled.
 	if sqsConfig.IsEnabled {
@@ -466,10 +471,6 @@ func NewOsmosisApp(
 
 		// Register the SQS streaming service with the app.
 		streamingServices = append(streamingServices, indexerStreamingService)
-	}
-
-	if app.versionDBListener != nil {
-		streamingServices = append(streamingServices, app.versionDBListener)
 	}
 
 	// Register the SQS streaming service with the app.
@@ -1274,7 +1275,7 @@ func (app *OsmosisApp) setupUpgradeStoreLoaders() {
 	for _, upgrade := range Upgrades {
 		if upgradeInfo.Name == upgrade.UpgradeName {
 			storeUpgrades := upgrade.StoreUpgrades
-			app.SetStoreLoader(maxVersionUpgradeStoreLoader(app.versionDBVersion(), upgradeInfo.Height, &storeUpgrades))
+			app.SetStoreLoader(versionDBStoreLoader(app.versionDBVersion(), upgradeInfo.Height, &storeUpgrades))
 		}
 	}
 }

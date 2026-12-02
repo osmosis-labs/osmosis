@@ -812,6 +812,11 @@ service-name = "{{ .OTELConfig.ServiceName }}"
 # pairs in data/versiondb and serves gRPC and LCD queries from it, so IAVL can
 # be pruned hard. Queries answered from versiondb carry no Merkle proof.
 # Needs a binary built with the "versiondb" build tag (RocksDB).
+#
+# versiondb must be seeded at the node's height before the first start, and
+# the node refuses to run when the two are out of step. Not supported while it
+# is enabled: state sync, "osmosisd rollback", and store upgrades that rename
+# a store.
 enable = {{ .VersionDBConfig.Enable }}
 
 # First height versiondb holds full state for: the height it was seeded at, or

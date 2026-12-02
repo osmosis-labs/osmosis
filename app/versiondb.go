@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,6 +45,20 @@ func (app *OsmosisApp) openVersionDB(homePath string) (versionDBStore, storetype
 		delegated[key] = struct{}{}
 	}
 
-	qms := versiondb.NewMultiStore(app.CommitMultiStore(), store, keys, delegated)
+	qms := closingStore{
+		MultiStore: versiondb.NewMultiStore(app.CommitMultiStore(), store, keys, delegated),
+		db:         store,
+	}
 	return qms, versiondb.NewStreamingService(store), nil
+}
+
+// closingStore also closes RocksDB. versiondb.MultiStore.Close only flushes,
+// which would leave the database and its LOCK file open.
+type closingStore struct {
+	*versiondb.MultiStore
+	db tsrocksdb.Store
+}
+
+func (s closingStore) Close() error {
+	return errors.Join(s.MultiStore.Close(), s.db.Close())
 }
