@@ -225,6 +225,11 @@ type OsmosisApp struct {
 	homePath     string
 
 	checkTxHandler checktx.CheckTx
+
+	// qms is the versiondb query store. It is nil unless versiondb.enable is
+	// set in app.toml (archive nodes only).
+	qms               versionDBStore
+	versionDBListener storetypes.ABCIListener
 }
 
 // init sets DefaultNodeHome to default osmosisd install location.
@@ -332,6 +337,14 @@ func NewOsmosisApp(
 		skipUpgradeHeights,
 		homePath,
 	)
+	if cast.ToBool(appOpts.Get(FlagVersionDBEnable)) {
+		app.qms, app.versionDBListener, err = app.setupVersionDB(homePath, cast.ToInt64(appOpts.Get(FlagVersionDBEarliest)))
+		if err != nil {
+			panic(fmt.Sprintf("failed to set up versiondb: %s", err))
+		}
+		// Keep IAVL at versiondb's height so both replay the same blocks.
+		app.SetStoreLoader(maxVersionStoreLoader(app.versionDBVersion()))
+	}
 	app.setupUpgradeStoreLoaders()
 	app.InitNormalKeepers(
 		appCodec,
@@ -453,6 +466,10 @@ func NewOsmosisApp(
 
 		// Register the SQS streaming service with the app.
 		streamingServices = append(streamingServices, indexerStreamingService)
+	}
+
+	if app.versionDBListener != nil {
+		streamingServices = append(streamingServices, app.versionDBListener)
 	}
 
 	// Register the SQS streaming service with the app.
@@ -686,6 +703,9 @@ func NewOsmosisApp(
 
 	if loadLatest {
 		if err := app.LoadLatestVersion(); err != nil {
+			tmos.Exit(err.Error())
+		}
+		if err := app.checkVersionDBInSync(); err != nil {
 			tmos.Exit(err.Error())
 		}
 
@@ -1254,7 +1274,7 @@ func (app *OsmosisApp) setupUpgradeStoreLoaders() {
 	for _, upgrade := range Upgrades {
 		if upgradeInfo.Name == upgrade.UpgradeName {
 			storeUpgrades := upgrade.StoreUpgrades
-			app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(upgradeInfo.Height, &storeUpgrades))
+			app.SetStoreLoader(maxVersionUpgradeStoreLoader(app.versionDBVersion(), upgradeInfo.Height, &storeUpgrades))
 		}
 	}
 }
