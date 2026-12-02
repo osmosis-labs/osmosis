@@ -680,6 +680,8 @@ func initAppConfig() (string, interface{}) {
 		OTELConfig osmosis.OTELConfig `mapstructure:"otel"`
 
 		WasmConfig wasmtypes.NodeConfig `mapstructure:"wasm"`
+
+		VersionDBConfig VersionDBConfig `mapstructure:"versiondb"`
 	}
 
 	DefaultOsmosisMempoolConfig := OsmosisMempoolConfig{
@@ -788,6 +790,27 @@ enabled = "{{ .OTELConfig.Enabled }}"
 service-name = "{{ .OTELConfig.ServiceName }}"
 
 ###############################################################################
+###                         VersionDB Configuration                         ###
+###############################################################################
+
+[versiondb]
+
+# Archive nodes only. Stores every version of the state as flat key-value
+# pairs in data/versiondb and serves gRPC and LCD queries from it, so IAVL can
+# be pruned hard. Queries answered from versiondb carry no Merkle proof.
+# Needs a binary built with the "versiondb" build tag (RocksDB).
+#
+# versiondb must be seeded at the node's height before the first start, and
+# the node refuses to run when the two are out of step. Not supported while it
+# is enabled: state sync, "osmosisd rollback", and store upgrades that rename
+# a store.
+enable = {{ .VersionDBConfig.Enable }}
+
+# First height versiondb holds full state for: the height it was seeded at, or
+# 0 when it was built from genesis. Queries below it are rejected.
+earliest-version = {{ .VersionDBConfig.EarliestVersion }}
+
+###############################################################################
 ###                            Wasm Configuration                           ###
 ###############################################################################
 ` + wasmtypes.DefaultConfigTemplate()
@@ -828,6 +851,8 @@ func initRootCmd(rootCmd *cobra.Command, encodingConfig params.EncodingConfig, t
 		snapshot.Cmd(newApp),
 		pruning.Cmd(newApp, osmosis.DefaultNodeHome),
 	)
+
+	addVersionDBCommands(rootCmd, tempApp)
 
 	server.AddCommands(rootCmd, osmosis.DefaultNodeHome, newApp, createOsmosisAppAndExport, addModuleInitFlags)
 	server.AddTestnetCreatorCommand(rootCmd, newTestnetApp, addModuleInitFlags)
