@@ -73,6 +73,7 @@ import (
 	smartaccount "github.com/osmosis-labs/osmosis/v32/x/smart-account"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
 
+	"github.com/osmosis-labs/osmosis/v32/app/distrmodule"
 	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
 	_ "github.com/osmosis-labs/osmosis/v32/client/docs/statik"
 	"github.com/osmosis-labs/osmosis/v32/simulation/simtypes"
@@ -168,7 +169,10 @@ func appModules(
 		gov.NewAppModule(appCodec, app.GovKeeper, *app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
 		mint.NewAppModule(appCodec, *app.MintKeeper, app.AccountKeeper, app.BankKeeper),
 		slashing.NewAppModule(appCodec, *app.SlashingKeeper, app.AccountKeeper, app.BankKeeper, app.StakingKeeper, app.GetSubspace(slashingtypes.ModuleName), app.interfaceRegistry),
-		distr.NewAppModule(appCodec, *app.DistrKeeper, app.AccountKeeper, app.BankKeeper, *app.StakingKeeper, app.GetSubspace(distrtypes.ModuleName)),
+		distrmodule.NewAppModule(
+			distr.NewAppModule(appCodec, *app.DistrKeeper, app.AccountKeeper, app.BankKeeper, *app.StakingKeeper, app.GetSubspace(distrtypes.ModuleName)),
+			*app.DistrKeeper,
+		),
 		downtimemodule.NewAppModule(*app.DowntimeKeeper),
 		staking.NewAppModule(appCodec, app.StakingKeeper, app.AccountKeeper, app.BankKeeper, app.GetSubspace(stakingtypes.ModuleName)),
 		upgrade.NewAppModule(app.UpgradeKeeper, addresscodec.NewBech32Codec(appparams.Bech32PrefixAccAddr)),
