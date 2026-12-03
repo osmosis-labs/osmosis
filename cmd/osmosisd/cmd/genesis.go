@@ -17,7 +17,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/genutil"
 
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
-	crisistypes "github.com/cosmos/cosmos-sdk/x/crisis/types"
 	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
@@ -159,17 +158,6 @@ func PrepareGenesis(clientCtx client.Context, appState map[string]json.RawMessag
 	}
 	appState[govtypes.ModuleName] = govGenStateBz
 
-	// crisis module genesis
-	crisisGenState := crisistypes.DefaultGenesisState()
-	crisisGenState.ConstantFee = genesisParams.CrisisConstantFee
-	// TODO Set initial community pool
-	// distributionGenState.FeePool.CommunityPool = sdk.NewDecCoins()
-	crisisGenStateBz, err := cdc.MarshalJSON(crisisGenState)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to marshal crisis genesis state: %w", err)
-	}
-	appState[crisistypes.ModuleName] = crisisGenStateBz
-
 	// slashing module genesis
 	slashingGenState := slashingtypes.DefaultGenesisState()
 	slashingGenState.Params = genesisParams.SlashingParams
@@ -225,8 +213,6 @@ type GenesisParams struct {
 	MintParams         minttypes.Params
 	DistributionParams distributiontypes.Params
 	GovParams          govtypesv1.Params
-
-	CrisisConstantFee sdk.Coin
 
 	SlashingParams    slashingtypes.Params
 	IncentivesGenesis incentivestypes.GenesisState
@@ -401,11 +387,6 @@ func MainnetGenesisParams() GenesisParams {
 	))
 	genParams.GovParams.TallyParams.Quorum = osmomath.MustNewDecFromStr("0.2") // 20%
 	genParams.GovParams.VotingParams.VotingPeriod = time.Hour * 24 * 3         // 3 days
-
-	genParams.CrisisConstantFee = sdk.NewCoin(
-		genParams.NativeCoinMetadatas[0].Base,
-		osmomath.NewInt(500_000_000_000),
-	)
 
 	genParams.SlashingParams = slashingtypes.DefaultParams()
 	genParams.SlashingParams.SignedBlocksWindow = int64(30000)                            // 30000 blocks (~41 hr at 5 second blocks)
