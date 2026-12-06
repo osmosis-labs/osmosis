@@ -3,6 +3,7 @@ package keeper
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"strconv"
 	"time"
 
@@ -51,9 +52,19 @@ type DistributionValueCache struct {
 // - group cannot outlive the gauges associated with it.
 // CONTRACT:
 // - every group in the input is active. If inactive group is passed in, it will be skipped.
+// groupWeightSyncCache caches invariant duration lookups across groups during
+// epoch-end AllocateAcrossGauges. Left nil on tx paths (CreateGroup) to remain gas-neutral.
+type groupWeightSyncCache struct {
+	hasEpochDuration           bool
+	epochDuration              time.Duration
+	hasLongestLockableDuration bool
+	longestLockableDuration    time.Duration
+}
+
 func (k Keeper) AllocateAcrossGauges(ctx sdk.Context, activeGroups []types.Group) error {
+	cache := &groupWeightSyncCache{}
 	for _, group := range activeGroups {
-		err := k.syncGroupWeights(ctx, group)
+		group, err := k.syncGroupWeightsWithCache(ctx, group, cache)
 		if err != nil {
 			telemetry.IncrCounterWithLabels([]string{types.SyncGroupGaugeFailureMetricName}, 1, []metrics.Label{
 				{
@@ -66,14 +77,6 @@ func (k Keeper) AllocateAcrossGauges(ctx sdk.Context, activeGroups []types.Group
 				},
 			})
 			continue
-		}
-
-		// Refetch group
-		// TODO: consider mutating receiver of syncGroupWeights instead of refetching.
-		// https://github.com/osmosis-labs/osmosis/issues/6556
-		group, err := k.GetGroupByGaugeID(ctx, group.GroupGaugeId)
-		if err != nil {
-			return err
 		}
 
 		// Get the groupGauge corresponding to the group.
@@ -444,24 +447,35 @@ func (k Keeper) distributeSyntheticInternal(
 // - the splitting policy is not supported
 // - a lower level issue arises when syncing weights (e.g. the volume for a linked pool cannot be found under volume-splitting policy)
 func (k Keeper) syncGroupWeights(ctx sdk.Context, group types.Group) error {
+	_, err := k.syncGroupWeightsWithCache(ctx, group, nil)
+	return err
+}
+
+func (k Keeper) syncGroupWeightsWithCache(ctx sdk.Context, group types.Group, cache *groupWeightSyncCache) (types.Group, error) {
 	if group.SplittingPolicy == types.ByVolume {
-		err := k.syncVolumeSplitGroup(ctx, group)
+		updatedGroup, err := k.syncVolumeSplitGroupWithCache(ctx, group, cache)
 		// This error implies that there was volume initialized at some point
 		// but has not been updated since the last epoch.
 		// For this case, we accept to fallback to the previous weights.
-		if err != nil && !errors.As(err, &types.NoVolumeSinceLastSyncError{}) {
-			return err
+		if err != nil {
+			if errors.As(err, &types.NoVolumeSinceLastSyncError{}) {
+				return group, nil
+			}
+			return types.Group{}, err
 		}
-	} else {
-		return types.UnsupportedSplittingPolicyError{GroupGaugeId: group.GroupGaugeId, SplittingPolicy: group.SplittingPolicy}
+		return updatedGroup, nil
 	}
 
-	return nil
+	return types.Group{}, types.UnsupportedSplittingPolicyError{GroupGaugeId: group.GroupGaugeId, SplittingPolicy: group.SplittingPolicy}
 }
 
 // calculateGroupWeights calculates the updated weights of the group records based on the pool volumes.
 // It returns the updated group and an error if any. It does not mutate the passed in object.
 func (k Keeper) calculateGroupWeights(ctx sdk.Context, group types.Group) (types.Group, error) {
+	return k.calculateGroupWeightsWithCache(ctx, group, nil)
+}
+
+func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Group, cache *groupWeightSyncCache) (types.Group, error) {
 	totalWeight := zeroInt
 
 	// We operate on a deep copy of the given group because we expect to handle specific errors quietly
@@ -487,14 +501,30 @@ func (k Keeper) calculateGroupWeights(ctx sdk.Context, group types.Group) (types
 
 		if gaugeType == lockuptypes.NoLock {
 			// If NoLock, it's a CL pool, so we set the "lockableDuration" to epoch duration
-			gaugeDuration = k.GetEpochInfo(ctx).Duration
+			if cache != nil && cache.hasEpochDuration {
+				gaugeDuration = cache.epochDuration
+			} else {
+				gaugeDuration = k.GetEpochInfo(ctx).Duration
+				if cache != nil {
+					cache.epochDuration = gaugeDuration
+					cache.hasEpochDuration = true
+				}
+			}
 		} else {
 			// Otherwise, it's a balancer pool so we set it to longest lockable duration
 			// TODO: add support for CW pools once there's clarity around default gauge type.
 			// Tracked in issue https://github.com/osmosis-labs/osmosis/issues/6403
-			gaugeDuration, err = k.pik.GetLongestLockableDuration(ctx)
-			if err != nil {
-				return types.Group{}, err
+			if cache != nil && cache.hasLongestLockableDuration {
+				gaugeDuration = cache.longestLockableDuration
+			} else {
+				gaugeDuration, err = k.pik.GetLongestLockableDuration(ctx)
+				if err != nil {
+					return types.Group{}, err
+				}
+				if cache != nil {
+					cache.longestLockableDuration = gaugeDuration
+					cache.hasLongestLockableDuration = true
+				}
 			}
 		}
 
@@ -553,9 +583,14 @@ func (k Keeper) calculateGroupWeights(ctx sdk.Context, group types.Group) (types
 // - the volume for any linked pool is zero or cannot be found
 // - the cumulative volume for any linked pool has decreased (should never happen)
 func (k Keeper) syncVolumeSplitGroup(ctx sdk.Context, group types.Group) error {
-	updatedGroup, err := k.calculateGroupWeights(ctx, group)
+	_, err := k.syncVolumeSplitGroupWithCache(ctx, group, nil)
+	return err
+}
+
+func (k Keeper) syncVolumeSplitGroupWithCache(ctx sdk.Context, group types.Group, cache *groupWeightSyncCache) (types.Group, error) {
+	updatedGroup, err := k.calculateGroupWeightsWithCache(ctx, group, cache)
 	if err != nil {
-		return err
+		return types.Group{}, err
 	}
 
 	k.SetGroup(ctx, updatedGroup)
@@ -563,10 +598,10 @@ func (k Keeper) syncVolumeSplitGroup(ctx sdk.Context, group types.Group) error {
 	// We return zero here so that the Group with zero total weight is silently skipped in the
 	// caller distribution logic.
 	if updatedGroup.InternalGaugeInfo.TotalWeight.IsZero() {
-		return types.GroupTotalWeightZeroError{GroupID: group.GroupGaugeId}
+		return types.Group{}, types.GroupTotalWeightZeroError{GroupID: group.GroupGaugeId}
 	}
 
-	return nil
+	return updatedGroup, nil
 }
 
 // getNoLockGaugeUptime retrieves the uptime corresponding to the passed in gauge.
@@ -659,28 +694,32 @@ func (k Keeper) distributeInternal(
 
 		// Get distribution epoch duration. This is used to calculate the emission rate.
 		currentEpoch := k.GetEpochInfo(ctx)
+		epochDurationSec := osmomath.NewDec(currentEpoch.Duration.Milliseconds()).QuoMut(millisecondsInSecDec)
+		remainEpochsInt := osmomath.NewIntFromUint64(remainEpochs)
+		moduleAddr := k.ak.GetModuleAddress(types.ModuleName)
+		poolId := pool.GetId()
 
 		// Get the uptime for the gauge. Note that if the gauge's uptime is not authorized,
 		// this falls back to a default value of 1ns.
-		gaugeUptime := k.getNoLockGaugeUptime(ctx, gauge, pool.GetId())
+		gaugeUptime := k.getNoLockGaugeUptime(ctx, gauge, poolId)
 
 		// For every coin in the gauge, calculate the remaining reward per epoch
 		// and create a concentrated liquidity incentive record for it that
 		// is supposed to distribute over that epoch.
 		for _, remainCoin := range remainCoins {
 			// remaining coin amount per epoch.
-			remainAmountPerEpoch := remainCoin.Amount.Quo(osmomath.NewIntFromUint64(remainEpochs))
+			remainAmountPerEpoch := remainCoin.Amount.Quo(remainEpochsInt)
 			remainCoinPerEpoch := sdk.NewCoin(remainCoin.Denom, remainAmountPerEpoch)
 
 			// emissionRate calculates amount of tokens to emit per second
 			// for ex: 10000uosmo to be distributed over 1day epoch will be 1000 tokens ÷ 86,400 seconds ≈ 0.01157 tokens per second (truncated)
 			// Note: reason why we do millisecond conversion is because floats are non-deterministic.
-			emissionRate := osmomath.NewDecFromInt(remainAmountPerEpoch).QuoTruncateMut(osmomath.NewDec(currentEpoch.Duration.Milliseconds()).QuoMut(millisecondsInSecDec))
+			emissionRate := osmomath.NewDecFromInt(remainAmountPerEpoch).QuoTruncateMut(epochDurationSec)
 
-			ctx.Logger().Info("distributeInternal, CreateIncentiveRecord NoLock gauge", "module", types.ModuleName, "gaugeId", gauge.Id, "poolId", pool.GetId(), "remainCoinPerEpoch", remainCoinPerEpoch, "height", ctx.BlockHeight())
+			ctx.Logger().Info("distributeInternal, CreateIncentiveRecord NoLock gauge", "module", types.ModuleName, "gaugeId", gauge.Id, "poolId", poolId, "remainCoinPerEpoch", remainCoinPerEpoch, "height", ctx.BlockHeight())
 			_, err := k.clk.CreateIncentive(ctx,
-				pool.GetId(),
-				k.ak.GetModuleAddress(types.ModuleName),
+				poolId,
+				moduleAddr,
 				remainCoinPerEpoch,
 				emissionRate,
 				// Use current block time as start time, NOT the gauge start time.
@@ -692,7 +731,7 @@ func (k Keeper) distributeInternal(
 				gaugeUptime,
 			)
 
-			ctx.Logger().Info(fmt.Sprintf("distributeInternal CL for pool id %d finished", pool.GetId()))
+			ctx.Logger().Info(fmt.Sprintf("distributeInternal CL for pool id %d finished", poolId))
 			if err != nil {
 				return nil, err
 			}
@@ -716,13 +755,21 @@ func (k Keeper) distributeInternal(
 		lockSumTimesRemainingEpochs := lockSum.MulRaw(int64(remainEpochs))
 		lockSumTimesRemainingEpochsBi := lockSumTimesRemainingEpochs.BigIntMut()
 
+		// Accumulate total distributed amounts per remainCoin index to avoid repeated sdk.Coins.Add allocations.
+		totalDistrAmounts := make([]*big.Int, len(remainCoins))
+		for i := range totalDistrAmounts {
+			totalDistrAmounts[i] = new(big.Int)
+		}
+
 		for _, lock := range locks {
-			distrCoins := sdk.Coins{}
+			// remainCoins is already sorted and unique by denom, so appending positive coins in order
+			// yields a valid sorted sdk.Coins without Add() or Sort().
+			distrCoins := make(sdk.Coins, 0, len(remainCoins))
 			// too expensive + verbose even in debug mode.
 			// ctx.Logger().Debug("distributeInternal, distribute to lock", "module", types.ModuleName, "gaugeId", gauge.Id, "lockId", lock.ID, "remainCons", remainCoins, "height", ctx.BlockHeight())
 
 			denomLockAmt := guaranteedNonzeroCoinAmountOf(lock.Coins, denom).BigIntMut()
-			for _, coin := range remainCoins {
+			for coinIdx, coin := range remainCoins {
 				amtInt := sdkmath.NewIntFromBigInt(denomLockAmt)
 				amtIntBi := amtInt.BigIntMut()
 				// distribution amount = gauge_size * denom_lock_amount / (total_denom_lock_amount * remain_epochs)
@@ -786,15 +833,11 @@ func (k Keeper) distributeInternal(
 				}
 
 				if amtInt.Sign() == 1 {
-					newlyDistributedCoin := sdk.Coin{Denom: coin.Denom, Amount: amtInt}
-					distrCoins = distrCoins.Add(newlyDistributedCoin)
+					distrCoins = append(distrCoins, sdk.Coin{Denom: coin.Denom, Amount: amtInt})
+					totalDistrAmounts[coinIdx].Add(totalDistrAmounts[coinIdx], amtIntBi)
 				}
 			}
-			if distrCoins.Len() > 1 {
-				// Sort makes a runtime copy, due to some interesting golang details.
-				distrCoins = distrCoins.Sort()
-			}
-			if distrCoins.Empty() {
+			if len(distrCoins) == 0 {
 				continue
 			}
 			// update the amount for that address
@@ -808,8 +851,14 @@ func (k Keeper) distributeInternal(
 			if err != nil {
 				return nil, err
 			}
+		}
 
-			totalDistrCoins = totalDistrCoins.Add(distrCoins...)
+		// Build totalDistrCoins once in remainCoins (already sorted) order.
+		totalDistrCoins = make(sdk.Coins, 0, len(remainCoins))
+		for coinIdx, amtBi := range totalDistrAmounts {
+			if amtBi.Sign() == 1 {
+				totalDistrCoins = append(totalDistrCoins, sdk.Coin{Denom: remainCoins[coinIdx].Denom, Amount: sdkmath.NewIntFromBigInt(amtBi)})
+			}
 		}
 	}
 

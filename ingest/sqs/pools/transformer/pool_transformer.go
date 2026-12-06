@@ -119,10 +119,33 @@ func NewPoolTransformer(keepers commondomain.PoolExtractorKeepers, defaultUSDCUO
 	}
 }
 
+// usdcSpotPriceCache lazily caches the block-constant USDC/UOSMO spot price
+// across pools processed in a single Transform() call.
+type usdcSpotPriceCache struct {
+	fetched bool
+	price   osmomath.BigDec
+	err     error
+}
+
+func (c *usdcSpotPriceCache) get(ctx sdk.Context, pi *poolTransformer) (osmomath.BigDec, error) {
+	if c == nil {
+		return pi.poolManagerKeeper.RouteCalculateSpotPrice(ctx, pi.defaultUSDCUOSMOPoolID, usdcDenom, UOSMO)
+	}
+	if !c.fetched {
+		c.price, c.err = pi.poolManagerKeeper.RouteCalculateSpotPrice(ctx, pi.defaultUSDCUOSMOPoolID, usdcDenom, UOSMO)
+		c.fetched = true
+	}
+	return c.price, c.err
+}
+
 // processPoolState processes the pool state. an
 func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.BlockPools) ([]ingesttypes.PoolI, ingesttypes.TakerFeeMap, error) {
 	// Create a map from denom to its price.
 	priceInfoMap := make(map[string]osmomath.BigDec)
+	// Track unroutable / errored denoms within this block so we don't re-query them per pool.
+	failedDenomErrMap := make(map[string]string)
+	// Lazily cache the block-constant USDC/UOSMO spot price across all pools in this block.
+	usdcPriceCache := &usdcSpotPriceCache{}
 
 	denomPairToTakerFeeMap := make(map[ingesttypes.DenomPair]osmomath.Dec, 0)
 
@@ -136,7 +159,7 @@ func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.Bl
 	// Parse CFMM pool to the standard SQS types.
 	for _, pool := range cfmmPools {
 		// Parse CFMM pool to the standard SQS types.
-		pool, err := pi.convertPool(ctx, pool, priceInfoMap, denomPairToTakerFeeMap)
+		pool, err := pi.convertPoolWithCaches(ctx, pool, priceInfoMap, failedDenomErrMap, usdcPriceCache, denomPairToTakerFeeMap)
 		if err != nil {
 			// Silently skip pools on error to avoid breaking ingest of all other pools.
 			continue
@@ -147,7 +170,7 @@ func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.Bl
 
 	for _, pool := range concentratedPools {
 		// Parse concentrated pool to the standard SQS types.
-		pool, err := pi.convertPool(ctx, pool, priceInfoMap, denomPairToTakerFeeMap)
+		pool, err := pi.convertPoolWithCaches(ctx, pool, priceInfoMap, failedDenomErrMap, usdcPriceCache, denomPairToTakerFeeMap)
 		if err != nil {
 			// Silently skip pools on error to avoid breaking ingest of all other pools.
 			continue
@@ -158,7 +181,7 @@ func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.Bl
 
 	for _, pool := range cosmWasmPools {
 		// Parse cosmwasm pool to the standard SQS types.
-		pool, err := pi.convertPool(ctx, pool, priceInfoMap, denomPairToTakerFeeMap)
+		pool, err := pi.convertPoolWithCaches(ctx, pool, priceInfoMap, failedDenomErrMap, usdcPriceCache, denomPairToTakerFeeMap)
 		if err != nil {
 			// Silently skip pools on error to avoid breaking ingest of all other pools.
 			continue
@@ -186,6 +209,17 @@ func (pi *poolTransformer) convertPool(
 	denomPriceInfoMap map[string]osmomath.BigDec,
 	denomPairToTakerFeeMap ingesttypes.TakerFeeMap,
 ) (sqsPool ingesttypes.PoolI, err error) {
+	return pi.convertPoolWithCaches(ctx, pool, denomPriceInfoMap, nil, nil, denomPairToTakerFeeMap)
+}
+
+func (pi *poolTransformer) convertPoolWithCaches(
+	ctx sdk.Context,
+	pool poolmanagertypes.PoolI,
+	denomPriceInfoMap map[string]osmomath.BigDec,
+	failedDenomErrMap map[string]string,
+	usdcPriceCache *usdcSpotPriceCache,
+	denomPairToTakerFeeMap ingesttypes.TakerFeeMap,
+) (sqsPool ingesttypes.PoolI, err error) {
 	defer func() {
 		r := recover()
 		if r != nil {
@@ -196,21 +230,15 @@ func (pi *poolTransformer) convertPool(
 		}
 	}()
 
-	balances := pi.bankKeeper.GetAllBalances(ctx, pool.GetAddress())
-
-	// Convert pool denoms to map for faster lookup.
-	poolDenomsMap := getPoolDenomsMap(pool.GetPoolDenoms(ctx))
-
 	spreadFactor := pool.GetSpreadFactor(ctx)
 
-	// Get pool denoms. Although these can be inferred from balances, this is safer.
-	// If we used balances, for pools with no liquidity, we would not be able to get the denoms.
-	denoms, err := pi.poolManagerKeeper.RouteGetPoolDenoms(ctx, pool.GetId())
-	if err != nil {
-		return nil, err
-	}
+	var (
+		balances          sdk.Coins
+		denoms            []string
+		poolDenomsMap     map[string]struct{}
+		cosmWasmPoolModel *sqscosmwasmpool.CosmWasmPoolModel
+	)
 
-	var cosmWasmPoolModel *sqscosmwasmpool.CosmWasmPoolModel
 	if pool.GetType() == poolmanagertypes.CosmWasm {
 		poolId := pool.GetId()
 		poolAddress := pool.GetAddress()
@@ -220,11 +248,16 @@ func (pi *poolTransformer) convertPool(
 			return nil, fmt.Errorf("pool (%d) with type (%d) is not a CosmWasmExtension", poolId, pool.GetType())
 		}
 
+		// Query CosmWasm total liquidity once and derive pool denoms directly from it,
+		// skipping redundant bankKeeper.GetAllBalances and RouteGetPoolDenoms calls.
 		balances = cwPool.GetTotalPoolLiquidity(ctx)
 
 		// Sort balances for consistency with `sdk.Coins` assumptions.
 		// For example, finding a denom by name using binary search requires coins to be sorted
 		balances.Sort()
+
+		denoms = balances.Denoms()
+		poolDenomsMap = getPoolDenomsMap(denoms)
 
 		// This must never happen, but if it does, and there is no checks, the query will fail silently.
 		// We make sure to return an error here.
@@ -247,6 +280,13 @@ func (pi *poolTransformer) convertPool(
 				return nil, err
 			}
 		}
+	} else {
+		balances = pi.bankKeeper.GetAllBalances(ctx, pool.GetAddress())
+
+		// Get pool denoms once from the pool itself rather than calling both GetPoolDenoms and RouteGetPoolDenoms.
+		poolDenoms := pool.GetPoolDenoms(ctx)
+		poolDenomsMap = getPoolDenomsMap(poolDenoms)
+		denoms = append([]string(nil), poolDenoms...)
 	}
 
 	// Note that this must follow the call to GetPoolDenoms() and GetSpreadFactor.
@@ -257,10 +297,10 @@ func (pi *poolTransformer) convertPool(
 	filteredBalances := filterBalances(balances, poolDenomsMap)
 
 	// Compute pool liquidity capitalization in UOSMO.
-	poolLiquidityCapUOSMO, poolLiquidityCapErrorStr := pi.computeUOSMOPoolLiquidityCap(ctx, filteredBalances, denomPriceInfoMap)
+	poolLiquidityCapUOSMO, poolLiquidityCapErrorStr := pi.computeUOSMOPoolLiquidityCapWithCaches(ctx, filteredBalances, denomPriceInfoMap, failedDenomErrMap, usdcPriceCache)
 
 	// Convert pool liquidity capitalization from UOSMO to USDC.
-	poolLiquidityCapUSDC, poolLiquidityCapUSDCErrorStr := pi.computeUSDCPoolLiquidityCapFromUOSMO(ctx, poolLiquidityCapUOSMO)
+	poolLiquidityCapUSDC, poolLiquidityCapUSDCErrorStr := pi.computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx, poolLiquidityCapUOSMO, usdcPriceCache)
 
 	// Join error strings for pool liquidity cap.
 	poolLiquidityCapErrorStr = strings.Join([]string{poolLiquidityCapErrorStr, poolLiquidityCapUSDCErrorStr}, " ")
@@ -359,6 +399,16 @@ func filterBalances(originalBalances sdk.Coins, poolDenomsMap map[string]struct{
 // The routing information is updated in the cases where it was not present before calling this function.
 // Returns the pool liquidity cap in UOSMO and an error string if there was an error in computing the pool liquidity cap.
 func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balances sdk.Coins, denomPriceMap map[string]osmomath.BigDec) (osmomath.Int, string) {
+	return pi.computeUOSMOPoolLiquidityCapWithCaches(ctx, balances, denomPriceMap, nil, nil)
+}
+
+func (pi *poolTransformer) computeUOSMOPoolLiquidityCapWithCaches(
+	ctx sdk.Context,
+	balances sdk.Coins,
+	denomPriceMap map[string]osmomath.BigDec,
+	failedDenomErrMap map[string]string,
+	usdcPriceCache *usdcSpotPriceCache,
+) (osmomath.Int, string) {
 	poolLiquidityCap := osmomath.ZeroInt()
 	var poolLiquidityCapErrorStr string
 
@@ -366,6 +416,13 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balance
 		if balance.Denom == UOSMO {
 			poolLiquidityCap = poolLiquidityCap.Add(balance.Amount)
 			continue
+		}
+
+		if failedDenomErrMap != nil {
+			if cachedErr, failed := failedDenomErrMap[balance.Denom]; failed {
+				poolLiquidityCapErrorStr = cachedErr
+				continue
+			}
 		}
 
 		// Check if spot price is already computed for a denom
@@ -380,6 +437,9 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balance
 				if err != nil {
 					poolLiquidityCapErrorStr = fmt.Sprintf(spotPriceErrorFmtStr, balance.Denom, err)
 					ctx.Logger().Debug(poolLiquidityCapErrorStr)
+					if failedDenomErrMap != nil {
+						failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+					}
 					continue
 				}
 			} else {
@@ -399,6 +459,9 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balance
 					if err != nil {
 						ctx.Logger().Debug("error computing multihop from route overwrite", "denom", balance.Denom, "error", err)
 						poolLiquidityCapErrorStr = fmt.Sprintf(multiHopSpotPriceErrorFmtStr, err)
+						if failedDenomErrMap != nil {
+							failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+						}
 						continue
 					}
 
@@ -406,29 +469,45 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balance
 					if denomBigDecAmtIn.IsZero() {
 						ctx.Logger().Info("error inverting price from route overwrite", "denom", balance.Denom)
 						poolLiquidityCapErrorStr = "error inverting price from route overwrite"
+						if failedDenomErrMap != nil {
+							failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+						}
 						continue
 					}
 
-					uosmoBaseAssetSpotPrice = oneOsmoBigDec.QuoMut(denomBigDecAmtIn)
+					uosmoBaseAssetSpotPrice = oneOsmoBigDec.Quo(denomBigDecAmtIn)
 				} else if isStableCoin {
 					// We (very) naively assume that stablecoin has the same price as USDC for TVL ranking of pools in the router.
-					uosmoBaseAssetSpotPrice, err = pi.poolManagerKeeper.RouteCalculateSpotPrice(ctx, pi.defaultUSDCUOSMOPoolID, usdcDenom, UOSMO)
+					uosmoBaseAssetSpotPrice, err = usdcPriceCache.get(ctx, pi)
 					if err != nil {
 						poolLiquidityCapErrorStr = fmt.Sprintf(spotPriceErrorFmtStr, balance.Denom, err)
 						ctx.Logger().Debug(poolLiquidityCapErrorStr)
+						if failedDenomErrMap != nil {
+							failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+						}
 						continue
 					}
 				} else {
 					// If there is no method to compute pool liquidity cap for this denom, attach error and silently skip it.
 					poolLiquidityCapErrorStr = err.Error()
 					ctx.Logger().Debug("no overwrite present", "denom", balance.Denom)
+					if failedDenomErrMap != nil {
+						failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+					}
 					continue
 				}
 			}
 
 			if uosmoBaseAssetSpotPrice.IsZero() {
 				poolLiquidityCapErrorStr = "failed to calculate spot price due to it becoming zero from truncations " + balance.Denom
+				if failedDenomErrMap != nil {
+					failedDenomErrMap[balance.Denom] = poolLiquidityCapErrorStr
+				}
 				continue
+			}
+
+			if denomPriceMap != nil {
+				denomPriceMap[balance.Denom] = uosmoBaseAssetSpotPrice
 			}
 		}
 
@@ -445,8 +524,12 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balance
 // Returns the pool liquidity cap in USDC and an error string if there was an error in computing the pool liquidity cap.
 // If there was an error in computing the spot price, the error string is set to the error message and zero is returned.
 func (pi *poolTransformer) computeUSDCPoolLiquidityCapFromUOSMO(ctx sdk.Context, poolLiquidityCapUOSMO osmomath.Int) (osmomath.Int, string) {
+	return pi.computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx, poolLiquidityCapUOSMO, nil)
+}
+
+func (pi *poolTransformer) computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx sdk.Context, poolLiquidityCapUOSMO osmomath.Int, usdcPriceCache *usdcSpotPriceCache) (osmomath.Int, string) {
 	if !poolLiquidityCapUOSMO.IsZero() {
-		usdcQuotePrice, err := pi.poolManagerKeeper.RouteCalculateSpotPrice(ctx, pi.defaultUSDCUOSMOPoolID, usdcDenom, UOSMO)
+		usdcQuotePrice, err := usdcPriceCache.get(ctx, pi)
 		if err != nil {
 			// Note: should never happen in practice.
 			poolLiquidityCapErrorStr := fmt.Sprintf(spotPriceErrorFmtStr, usdcDenom, err)

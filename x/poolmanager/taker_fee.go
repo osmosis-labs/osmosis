@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 
@@ -19,18 +20,64 @@ import (
 
 var zero = osmomath.ZeroInt()
 
-func (k *Keeper) GetDefaultTakerFee(ctx sdk.Context) osmomath.Dec {
+func (k Keeper) GetDefaultTakerFee(ctx sdk.Context) osmomath.Dec {
 	defaultTakerFeeBz := k.paramSpace.GetRaw(ctx, types.KeyDefaultTakerFee)
-	if !bytes.Equal(defaultTakerFeeBz, k.defaultTakerFeeBz) {
-		var defaultTakerFeeValue osmomath.Dec
-		err := json.Unmarshal(defaultTakerFeeBz, &defaultTakerFeeValue)
-		if err != nil {
-			defaultTakerFeeValue = osmomath.ZeroDec()
+	if k.defaultTakerFeeCache != nil {
+		if cached := k.defaultTakerFeeCache.Load(); cached != nil && bytes.Equal(defaultTakerFeeBz, cached.rawBz) {
+			return cached.val
 		}
-		k.defaultTakerFeeBz = defaultTakerFeeBz
-		k.defaultTakerFeeVal = defaultTakerFeeValue
 	}
-	return k.defaultTakerFeeVal
+
+	var defaultTakerFeeValue osmomath.Dec
+	if err := json.Unmarshal(defaultTakerFeeBz, &defaultTakerFeeValue); err != nil {
+		defaultTakerFeeValue = osmomath.ZeroDec()
+	}
+
+	if k.defaultTakerFeeCache != nil {
+		rawCopy := append([]byte(nil), defaultTakerFeeBz...)
+		k.defaultTakerFeeCache.Store(&cachedDefaultTakerFee{
+			rawBz: rawCopy,
+			val:   defaultTakerFeeValue,
+		})
+	}
+	return defaultTakerFeeValue
+}
+
+func (k Keeper) isWhitelistedForReducedTakerFee(ctx sdk.Context, sender sdk.AccAddress) bool {
+	rawBz := k.paramSpace.GetRaw(ctx, types.KeyReducedTakerFeeByWhitelist)
+	if k.reducedTakerFeeWhitelistCache != nil {
+		if cached := k.reducedTakerFeeWhitelistCache.Load(); cached != nil && bytes.Equal(rawBz, cached.rawBz) {
+			if len(cached.set) == 0 {
+				return false
+			}
+			_, ok := cached.set[sender.String()]
+			return ok
+		}
+	}
+
+	var reducedFeeWhitelist []string
+	if err := json.Unmarshal(rawBz, &reducedFeeWhitelist); err != nil {
+		panic(err)
+	}
+
+	set := make(map[string]struct{}, len(reducedFeeWhitelist))
+	for _, addr := range reducedFeeWhitelist {
+		set[addr] = struct{}{}
+	}
+
+	if k.reducedTakerFeeWhitelistCache != nil {
+		rawCopy := append([]byte(nil), rawBz...)
+		k.reducedTakerFeeWhitelistCache.Store(&cachedReducedTakerFeeWhitelist{
+			rawBz: rawCopy,
+			set:   set,
+		})
+	}
+
+	if len(set) == 0 {
+		return false
+	}
+	_, ok := set[sender.String()]
+	return ok
 }
 
 // SetDenomPairTakerFee sets the taker fee for the given trading pair.
@@ -103,7 +150,9 @@ func (k Keeper) GetAllTradingPairTakerFees(ctx sdk.Context) ([]types.DenomPairTa
 	var takerFees []types.DenomPairTakerFee
 	for ; iterator.Valid(); iterator.Next() {
 		takerFee := &sdk.DecProto{}
-		osmoutils.MustGet(store, iterator.Key(), takerFee)
+		if err := proto.Unmarshal(iterator.Value(), takerFee); err != nil {
+			panic(err)
+		}
 		tokenInDenom, tokenOutDenom, err := types.ParseDenomTradePairKey(iterator.Key())
 		if err != nil {
 			return nil, err
@@ -126,11 +175,8 @@ func (k Keeper) GetAllTradingPairTakerFees(ctx sdk.Context) ([]types.DenomPairTa
 func (k Keeper) chargeTakerFee(ctx sdk.Context, tokenIn sdk.Coin, tokenOutDenom string, sender sdk.AccAddress, exactIn bool) (sdk.Coin, sdk.Coin, error) {
 	takerFeeModuleAccountName := txfeestypes.TakerFeeCollectorName
 
-	reducedFeeWhitelist := []string{}
-	k.paramSpace.Get(ctx, types.KeyReducedTakerFeeByWhitelist, &reducedFeeWhitelist)
-
 	// Determine if eligible to bypass taker fee.
-	if osmoutils.Contains(reducedFeeWhitelist, sender.String()) {
+	if k.isWhitelistedForReducedTakerFee(ctx, sender) {
 		return tokenIn, sdk.Coin{Denom: tokenIn.Denom, Amount: zero}, nil
 	}
 

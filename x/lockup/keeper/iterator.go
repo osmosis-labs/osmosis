@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"fmt"
 	"time"
 
 	db "github.com/cosmos/cosmos-db"
@@ -180,9 +181,17 @@ func (k Keeper) AccountLockIteratorDurationDenom(ctx sdk.Context, isUnlocking bo
 
 // getLocksFromIterator returns an array of single lock unit by period defined by the x/lockup module.
 func (k Keeper) getLocksFromIterator(ctx sdk.Context, iterator db.Iterator) []types.PeriodLock {
+	return k.getLocksFromIteratorWithLimit(ctx, 0, iterator)
+}
+
+// getLocksFromIteratorWithLimit returns up to limit locks from the iterator (or all locks if limit <= 0).
+func (k Keeper) getLocksFromIteratorWithLimit(ctx sdk.Context, limit int, iterator db.Iterator) []types.PeriodLock {
 	locks := []types.PeriodLock{}
 	defer iterator.Close()
 	for ; iterator.Valid(); iterator.Next() {
+		if limit > 0 && len(locks) >= limit {
+			break
+		}
 		lockID := sdk.BigEndianToUint64(iterator.Value())
 		lock, err := k.GetLockByID(ctx, lockID)
 		if err != nil {
@@ -193,27 +202,24 @@ func (k Keeper) getLocksFromIterator(ctx sdk.Context, iterator db.Iterator) []ty
 	return locks
 }
 
-// unlockFromIterator gets locks from the iterator, then unlocks all matured locks. Returns locks unlocked and sum of coins unlocked.
-func (k Keeper) unlockFromIterator(ctx sdk.Context, numToUnlock int, iterator db.Iterator) ([]types.PeriodLock, sdk.Coins) {
-	// Note: this function is only used for an account
-	// and this has no conflicts with synthetic lockups
-
-	coins := sdk.Coins{}
-	locks := k.getLocksFromIterator(ctx, iterator)
-	count := 0
+// unlockFromIterator gets up to numToUnlock locks from the iterator (or all if numToUnlock <= 0),
+// then unlocks those matured locks without re-fetching them from the store.
+func (k Keeper) unlockFromIterator(ctx sdk.Context, numToUnlock int, iterator db.Iterator) {
+	// Note: this function is only used by WithdrawMaturedLocks in EndBlocker
+	// and has no conflicts with synthetic lockups.
+	locks := k.getLocksFromIteratorWithLimit(ctx, numToUnlock, iterator)
+	curTime := ctx.BlockTime()
 	for _, lock := range locks {
-		if numToUnlock > 0 && count >= numToUnlock {
-			break
+		if !lock.IsUnlocking() {
+			panic(fmt.Errorf("lock hasn't started unlocking yet"))
 		}
-		count++
-		err := k.UnlockMaturedLock(ctx, lock.ID)
-		if err != nil {
+		if curTime.Before(lock.EndTime) {
+			panic(fmt.Errorf("lock is not unlockable yet: %s >= %s", curTime.String(), lock.EndTime.String()))
+		}
+		if err := k.unlockMaturedLockInternalLogic(ctx, lock); err != nil {
 			panic(err)
 		}
-		// sum up all coins unlocked
-		coins = coins.Add(lock.Coins...)
 	}
-	return locks, coins
 }
 
 // beginUnlockFromIterator starts unlocking coins from NotUnlocking queue.

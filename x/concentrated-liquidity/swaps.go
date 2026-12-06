@@ -333,8 +333,8 @@ func (k Keeper) CalcOutAmtGivenIn(
 	tokenOutDenom string,
 	spreadFactor osmomath.Dec,
 ) (tokenOut sdk.Coin, err error) {
-	cacheCtx, _ := ctx.CacheContext()
-	swapResult, _, err := k.computeOutAmtGivenIn(cacheCtx, poolI.GetId(), tokenIn, tokenOutDenom, spreadFactor, unboundedPriceLimit, false)
+	// computeOutAmtGivenIn with updateAccumulators=false performs zero store writes and emits zero events.
+	swapResult, _, err := k.computeOutAmtGivenIn(ctx, poolI.GetId(), tokenIn, tokenOutDenom, spreadFactor, unboundedPriceLimit, false)
 	if err != nil {
 		return sdk.Coin{}, err
 	}
@@ -348,8 +348,8 @@ func (k Keeper) CalcInAmtGivenOut(
 	tokenInDenom string,
 	spreadFactor osmomath.Dec,
 ) (sdk.Coin, error) {
-	cacheCtx, _ := ctx.CacheContext()
-	swapResult, _, err := k.computeInAmtGivenOut(cacheCtx, tokenOut, tokenInDenom, spreadFactor, unboundedPriceLimit, poolI.GetId(), false)
+	// computeInAmtGivenOut with updateAccumulators=false performs zero store writes and emits zero events.
+	swapResult, _, err := k.computeInAmtGivenOut(ctx, tokenOut, tokenInDenom, spreadFactor, unboundedPriceLimit, poolI.GetId(), false)
 	if err != nil {
 		return sdk.Coin{}, err
 	}
@@ -922,9 +922,7 @@ func (k Keeper) ComputeMaxInAmtGivenMaxTicksCrossed(
 	tokenInDenom string,
 	maxTicksCrossed uint64,
 ) (maxTokenIn, resultingTokenOut sdk.Coin, err error) {
-	cacheCtx, _ := ctx.CacheContext()
-
-	p, err := k.getPoolForSwap(cacheCtx, poolId)
+	p, err := k.getPoolForSwap(ctx, poolId)
 	if err != nil {
 		return sdk.Coin{}, sdk.Coin{}, err
 	}
@@ -943,7 +941,7 @@ func (k Keeper) ComputeMaxInAmtGivenMaxTicksCrossed(
 	}
 
 	// Setup the swap strategy
-	swapStrategy, _, err := k.setupSwapStrategy(p, p.GetSpreadFactor(cacheCtx), tokenInDenom, osmomath.ZeroBigDec())
+	swapStrategy, _, err := k.setupSwapStrategy(p, p.GetSpreadFactor(ctx), tokenInDenom, osmomath.ZeroBigDec())
 	if err != nil {
 		return sdk.Coin{}, sdk.Coin{}, err
 	}
@@ -954,7 +952,7 @@ func (k Keeper) ComputeMaxInAmtGivenMaxTicksCrossed(
 	balance := k.bankKeeper.GetBalance(ctx, p.GetAddress(), tokenOutDenom)
 	swapState := newSwapState(balance.Amount, p, swapStrategy)
 
-	nextInitTickIter := swapStrategy.InitializeNextTickIterator(cacheCtx, poolId, swapState.tick)
+	nextInitTickIter := swapStrategy.InitializeNextTickIterator(ctx, poolId, swapState.tick)
 	defer nextInitTickIter.Close()
 
 	totalTokenOut := osmomath.ZeroDec()

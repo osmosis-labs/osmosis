@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/gogoproto/proto"
 
 	storetypes "cosmossdk.io/store/types"
 
@@ -114,7 +115,6 @@ func (k Keeper) pruneRecordsBeforeTimeButNewest(ctx sdk.Context, state types.Pru
 			iter := store.ReverseIterator(
 				types.FormatHistoricalPoolIndexDenomPairTWAPKey(poolId, denomPair.Denom0, denomPair.Denom1),
 				types.FormatHistoricalPoolIndexTWAPKey(poolId, denomPair.Denom0, denomPair.Denom1, state.LastKeptTime))
-			defer iter.Close()
 
 			firstIteration := true
 			for ; iter.Valid(); iter.Next() {
@@ -125,6 +125,7 @@ func (k Keeper) pruneRecordsBeforeTimeButNewest(ctx sdk.Context, state types.Pru
 					numPruned += 1
 
 					if numPruned >= NumRecordsToPrunePerBlock {
+						iter.Close()
 						// We have hit the limit in the middle of a pool.
 						// We store this pool as the last seen pool in the pruning state.
 						// We accept re-iterating over denomPairs as acceptable overhead.
@@ -138,6 +139,7 @@ func (k Keeper) pruneRecordsBeforeTimeButNewest(ctx sdk.Context, state types.Pru
 					firstIteration = false
 				}
 			}
+			iter.Close()
 		}
 		lastPoolIdCompleted = poolId
 	}
@@ -214,9 +216,12 @@ func (k Keeper) GetAllHistoricalPoolIndexedTWAPsForPoolId(ctx sdk.Context, poolI
 // StoreNewRecord stores a record, in both the most recent record store and historical stores.
 func (k Keeper) StoreNewRecord(ctx sdk.Context, twap types.TwapRecord) {
 	store := ctx.KVStore(k.storeKey)
-	key := types.FormatMostRecentTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom)
-	osmoutils.MustSet(store, key, &twap)
-	k.StoreHistoricalTWAP(ctx, twap)
+	bz, err := proto.Marshal(&twap)
+	if err != nil {
+		panic(err)
+	}
+	store.Set(types.FormatMostRecentTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom), bz)
+	store.Set(types.FormatHistoricalPoolIndexTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom, twap.Time), bz)
 }
 
 // DeleteMostRecentRecord deletes a given record in most recent record store.

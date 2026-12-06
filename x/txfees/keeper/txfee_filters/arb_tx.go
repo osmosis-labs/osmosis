@@ -1,6 +1,7 @@
 package txfee_filters
 
 import (
+	"bytes"
 	"encoding/json"
 
 	authztypes "github.com/cosmos/cosmos-sdk/x/authz"
@@ -89,6 +90,32 @@ func (c ContractSwapMsg) TokenOutDenom() string {
 
 var _ poolmanagertypes.SwapMsgRoute = ContractSwapMsg{}
 
+var swapKeyBytes = []byte(`"swap"`)
+
+type parsedContractSwap struct {
+	// AffiliateSwapMsg fields
+	Routes            []poolmanagertypes.SwapAmountInRoute `json:"routes"`
+	TokenOutMinAmount json.RawMessage                      `json:"token_out_min_amount"`
+	FeePercentage     json.RawMessage                      `json:"fee_percentage"`
+	FeeCollector      string                               `json:"fee_collector"`
+	// ContractSwapMsg fields
+	InputCoin   json.RawMessage `json:"input_coin"`
+	OutputDenom string          `json:"output_denom"`
+	Slippage    Slippage        `json:"slippage"`
+}
+
+type swapEnvelope struct {
+	Swap *parsedContractSwap `json:"swap"`
+}
+
+func isNonEmptyJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return false
+	}
+	return len(bytes.TrimSpace(trimmed[1:len(trimmed)-1])) > 0
+}
+
 // We check if a tx is an arbitrage for the mempool right now by seeing:
 // 1) does start token of a msg = final token of msg (definitionally correct)
 // 2) does it have multiple swap messages, with different tx ins. If so, we assume its an arb.
@@ -140,37 +167,59 @@ func isArbTxLooseAuthz(msg sdk.Msg, swapInDenom string, lpTypesSeen map[gammtype
 		}
 		tokenIn := tokensIn[0]
 
-		// Get the contract message and attempt to unmarshal it into the affiliate swap message
+		// Get the contract message and fast-reject non-swap CosmWasm messages before JSON unmarshaling.
 		contractMessage := msgExecuteContract.GetMsg()
-
-		// Check that the contract message is an affiliate swap message
-		isAffliliateSwap := isAffiliateSwapMsg(contractMessage)
-		isContractSwap := isContractSwapContractMsg(contractMessage)
-
-		if !isAffliliateSwap && !isContractSwap {
+		if !bytes.Contains(contractMessage, swapKeyBytes) {
 			return swapInDenom, false
 		}
 
-		if isAffliliateSwap {
-			var affiliateSwapMsg AffiliateSwapMsg
-			if err := json.Unmarshal(contractMessage, &affiliateSwapMsg); err != nil {
-				// If we can't unmarshal it, it's not an affiliate swap message
+		// Unmarshal once into a typed envelope instead of repeatedly unmarshaling into map[string]any.
+		var env swapEnvelope
+		if err := json.Unmarshal(contractMessage, &env); err != nil || env.Swap == nil {
+			return swapInDenom, false
+		}
+
+		s := env.Swap
+		if len(s.Routes) > 0 && isNonEmptyJSONObject(s.TokenOutMinAmount) {
+			var tokenOutMinAmount sdk.Coin
+			if err := json.Unmarshal(s.TokenOutMinAmount, &tokenOutMinAmount); err != nil {
 				return swapInDenom, false
 			}
+			var feePercentage osmomath.Dec
+			if len(bytes.TrimSpace(s.FeePercentage)) > 0 {
+				if err := json.Unmarshal(s.FeePercentage, &feePercentage); err != nil {
+					return swapInDenom, false
+				}
+			}
 
-			// Otherwise, we have an affiliate swap message, so we check if it's an arb
-			affiliateSwapMsg.TokenIn = tokenIn.Denom
+			affiliateSwapMsg := AffiliateSwapMsg{
+				Swap: Swap{
+					Routes:            s.Routes,
+					TokenOutMinAmount: tokenOutMinAmount,
+					FeePercentage:     feePercentage,
+					FeeCollector:      s.FeeCollector,
+					TokenIn:           tokenIn.Denom,
+				},
+			}
+
 			swapInDenom, isArb := isArbTxLooseSwapMsg(affiliateSwapMsg, swapInDenom)
 			if isArb {
 				return swapInDenom, true
 			}
 		}
 
-		if isContractSwap {
-			var contractSwapMsg ContractSwapMsg
-			if err := json.Unmarshal(contractMessage, &contractSwapMsg); err != nil {
-				// If we can't unmarshal it, it's not a contract swap message
+		if len(s.OutputDenom) > 0 && isNonEmptyJSONObject(s.InputCoin) {
+			var inputCoin InputCoin
+			if err := json.Unmarshal(s.InputCoin, &inputCoin); err != nil {
 				return swapInDenom, false
+			}
+
+			contractSwapMsg := ContractSwapMsg{
+				ContractSwap: ContractSwap{
+					InputCoin:   inputCoin,
+					OutputDenom: s.OutputDenom,
+					Slippage:    s.Slippage,
+				},
 			}
 
 			// Otherwise, we have a contract swap message, so we check if it's an arb
@@ -231,56 +280,4 @@ func isArbTxLooseSwapMsg(swapMsg poolmanagertypes.SwapMsgRoute, swapInDenom stri
 	}
 	swapInDenom = swapMsg.TokenInDenom()
 	return swapInDenom, false
-}
-
-// TODO: Make this generic by using isJsonSuperset from https://github.com/osmosis-labs/osmosis/blob/d56de7365428f0282eeab05c1cc75787370ef997/x/authenticator/authenticator/message_filter.go#L173C6-L173C12
-func isAffiliateSwapMsg(msg []byte) bool {
-	// Check that the contract message is a valid JSON object
-	jsonObject := make(map[string]any)
-	err := json.Unmarshal(msg, &jsonObject)
-	if err != nil {
-		return false
-	}
-
-	// check the main key is "swap"
-	swap, ok := jsonObject["swap"].(map[string]any)
-	if !ok {
-		return false
-	}
-
-	if routes, ok := swap["routes"].([]any); !ok || len(routes) == 0 {
-		return false
-	}
-
-	if tokenOutMinAmount, ok := swap["token_out_min_amount"].(map[string]any); !ok || len(tokenOutMinAmount) == 0 {
-		return false
-	}
-
-	return true
-}
-
-// check if this: https://celatone.osmosis.zone/osmosis-1/txs/8D20755D4E009CB72C763963A76886BCCCC5C2EBFC3F57266332710216A0D10D
-func isContractSwapContractMsg(msg []byte) bool {
-	// Check that the contract message is a valid JSON object
-	jsonObject := make(map[string]any)
-	err := json.Unmarshal(msg, &jsonObject)
-	if err != nil {
-		return false
-	}
-
-	// check the main key is "swap"
-	swap, ok := jsonObject["swap"].(map[string]any)
-	if !ok {
-		return false
-	}
-
-	if input_coin, ok := swap["input_coin"].(map[string]any); !ok || len(input_coin) == 0 {
-		return false
-	}
-
-	if outputDenom, ok := swap["output_denom"].(string); !ok || len(outputDenom) == 0 {
-		return false
-	}
-
-	return true
 }

@@ -4,12 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/pubsub" //nolint:staticcheck // TODO: migrate to cloud.google.com/go/pubsub/v2
 
 	indexerdomain "github.com/osmosis-labs/osmosis/v32/ingest/indexer/domain"
 )
+
+type pubSubClientState struct {
+	mu           sync.Mutex
+	pubsubClient *pubsub.Client
+	topics       map[string]*pubsub.Topic
+}
 
 // PubSubClient is a client for publishing messages to a PubSub topic.
 type PubSubClient struct {
@@ -21,7 +28,8 @@ type PubSubClient struct {
 	tokenSupplyTopicId       string
 	tokenSupplyOffsetTopicId string
 	pairTopicId              string
-	pubsubClient             *pubsub.Client
+
+	state *pubSubClientState
 }
 
 // NewPubSubCLient creates a new PubSubClient.
@@ -35,18 +43,71 @@ func NewPubSubCLient(maxPublishDelay int, projectId, blockTopicId, transactionTo
 		tokenSupplyTopicId:       tokenSupplyTopicId,
 		tokenSupplyOffsetTopicId: tokenSupplyOffsetTopicId,
 		pairTopicId:              pairTopicID,
+		state: &pubSubClientState{
+			topics: make(map[string]*pubsub.Topic),
+		},
 	}
+}
+
+func (p *PubSubClient) getOrCreateTopic(ctx context.Context, topicId string) (*pubsub.Topic, error) {
+	if p.state == nil {
+		p.state = &pubSubClientState{
+			topics: make(map[string]*pubsub.Topic),
+		}
+	}
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+
+	if p.state.pubsubClient == nil {
+		client, err := pubsub.NewClient(ctx, p.projectId)
+		if err != nil {
+			return nil, err
+		}
+		p.state.pubsubClient = client
+	}
+
+	if p.state.topics == nil {
+		p.state.topics = make(map[string]*pubsub.Topic)
+	}
+
+	topic, ok := p.state.topics[topicId]
+	if !ok {
+		// When the message publishing rate is very low, messages may remain pending and stale within the Pub/Sub SDK.
+		// To mitigate this, reduce DelayThreshold to ensure timely delivery while reusing the topic for batching.
+		topic = p.state.pubsubClient.Topic(topicId)
+		topic.PublishSettings.DelayThreshold = time.Duration(p.maxPublishDelay) * time.Second
+		p.state.topics[topicId] = topic
+	}
+
+	return topic, nil
+}
+
+// Close stops all cached PubSub topics and closes the underlying PubSub client.
+func (p *PubSubClient) Close() error {
+	if p.state == nil {
+		return nil
+	}
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+
+	for topicId, topic := range p.state.topics {
+		topic.Stop()
+		delete(p.state.topics, topicId)
+	}
+
+	if p.state.pubsubClient != nil {
+		err := p.state.pubsubClient.Close()
+		p.state.pubsubClient = nil
+		return err
+	}
+	return nil
 }
 
 // publish publishes a message to the PubSub topic.
 func (p *PubSubClient) publish(ctx context.Context, message any, topicId string) error {
-	// Create PubSub client if it doesn't exist
-	if p.pubsubClient == nil {
-		client, err := pubsub.NewClient(ctx, p.projectId)
-		if err != nil {
-			return err
-		}
-		p.pubsubClient = client
+	topic, err := p.getOrCreateTopic(ctx, topicId)
+	if err != nil {
+		return err
 	}
 
 	// Marshal message to bytes
@@ -55,12 +116,6 @@ func (p *PubSubClient) publish(ctx context.Context, message any, topicId string)
 		return err
 	}
 
-	// Publish message to the topic. When the message publishing rate is very low, messages may remain pending and stale within the Pub/Sub SDK.
-	// For example, if only one message is published over a span of several minutes, the default DelayThreshold and CountThreshold values
-	// are high enough that the message may seem undelivered or lost.
-	// To mitigate this, it's essential to reduce the DelayThreshold to a lower value, such as 4 seconds, to ensure timely delivery.
-	topic := p.pubsubClient.Topic(topicId)
-	topic.PublishSettings.DelayThreshold = time.Duration(p.maxPublishDelay) * time.Second
 	topic.Publish(ctx, &pubsub.Message{
 		Data: msgBytes,
 	})

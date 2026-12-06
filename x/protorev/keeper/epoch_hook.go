@@ -4,6 +4,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
@@ -142,13 +144,41 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 	}
 
 	for _, pool := range pools {
-		coins, err := k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
-		if err != nil {
-			return err
+		if !pool.IsActive(ctx) {
+			continue
 		}
 
-		// Pool must be active and the number of coins must be 2
-		if pool.IsActive(ctx) && len(coins) == 2 {
+		var coins sdk.Coins
+		switch p := pool.(type) {
+		case gammtypes.CFMMPoolI:
+			// Read liquidity directly from the already-loaded CFMM pool without re-fetching from KVStore.
+			coins = p.GetTotalPoolLiquidity(ctx)
+		case cltypes.ConcentratedPoolExtension:
+			// Skip bank balance lookups when neither denom is a base denom or pool has no active price.
+			token0 := p.GetToken0()
+			token1 := p.GetToken1()
+			_, token0IsBase := baseDenomPools[token0]
+			_, token1IsBase := baseDenomPools[token1]
+			if !token0IsBase && !token1IsBase {
+				continue
+			}
+			if p.GetCurrentSqrtPrice().IsZero() {
+				continue
+			}
+			addr := p.GetAddress()
+			token0Bal := k.bankKeeper.GetBalance(ctx, addr, token0)
+			token1Bal := k.bankKeeper.GetBalance(ctx, addr, token1)
+			coins = sdk.NewCoins(token0Bal, token1Bal)
+		default:
+			// Preserve existing GetTotalPoolLiquidity behavior for CosmWasm and any other pool types.
+			coins, err = k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
+			if err != nil {
+				return err
+			}
+		}
+
+		// The number of coins must be 2
+		if len(coins) == 2 {
 			tokenA := coins[0]
 			tokenB := coins[1]
 

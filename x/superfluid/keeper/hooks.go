@@ -124,6 +124,6 @@ func (h Hooks) AfterValidatorSlashed(ctx context.Context, valAddr sdk.ValAddress
 	if slashFactor.IsZero() {
 		return
 	}
-	accs := h.k.GetAllIntermediaryAccounts(ctx)
+	accs := h.k.GetIntermediaryAccountsForVal(sdk.UnwrapSDKContext(ctx), valAddr)
 	h.k.RefreshIntermediaryDelegationAmounts(ctx, accs)
 }
