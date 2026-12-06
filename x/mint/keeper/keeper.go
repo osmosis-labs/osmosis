@@ -25,7 +25,6 @@ type Keeper struct {
 	accountKeeper       types.AccountKeeper
 	bankKeeper          types.BankKeeper
 	communityPoolKeeper types.CommunityPoolKeeper
-	epochKeeper         types.EpochKeeper
 	hooks               types.MintHooks
 	feeCollectorName    string
 }
@@ -41,7 +40,7 @@ func (e invalidRatioError) Error() string {
 // NewKeeper creates a new mint Keeper instance.
 func NewKeeper(
 	key storetypes.StoreKey, paramSpace paramtypes.Subspace,
-	ak types.AccountKeeper, bk types.BankKeeper, ck types.CommunityPoolKeeper, epochKeeper types.EpochKeeper,
+	ak types.AccountKeeper, bk types.BankKeeper, ck types.CommunityPoolKeeper,
 	feeCollectorName string,
 ) Keeper {
 	// ensure mint module account is set
@@ -60,7 +59,6 @@ func NewKeeper(
 		accountKeeper:       ak,
 		bankKeeper:          bk,
 		communityPoolKeeper: ck,
-		epochKeeper:         epochKeeper,
 		feeCollectorName:    feeCollectorName,
 	}
 }

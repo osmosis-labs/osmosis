@@ -42,8 +42,6 @@ const (
 )
 
 var (
-	BaseDenomKey                       = []byte("base_denom")
-	FeeTokensStorePrefix               = []byte("fee_tokens")
-	KeyTxFeeProtorevTracker            = []byte("txfee_protorev_tracker")
-	KeyTxFeeProtorevTrackerStartHeight = []byte("txfee_protorev_tracker_start_height")
+	BaseDenomKey         = []byte("base_denom")
+	FeeTokensStorePrefix = []byte("fee_tokens")
 )

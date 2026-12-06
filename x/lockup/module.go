@@ -25,7 +25,6 @@ import (
 	cdctypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/osmosis-labs/osmosis/v32/simulation/simtypes"
 	"github.com/osmosis-labs/osmosis/v32/x/lockup/client/cli"
@@ -109,20 +108,13 @@ func (AppModuleBasic) GetQueryCmd() *cobra.Command {
 type AppModule struct {
 	AppModuleBasic
 
-	keeper        keeper.Keeper
-	accountKeeper stakingtypes.AccountKeeper
-	bankKeeper    simtypes.BankKeeper
+	keeper keeper.Keeper
 }
 
-func NewAppModule(keeper keeper.Keeper,
-	accountKeeper stakingtypes.AccountKeeper, bankKeeper simtypes.BankKeeper,
-) AppModule {
+func NewAppModule(keeper keeper.Keeper) AppModule {
 	return AppModule{
 		AppModuleBasic: NewAppModuleBasic(),
 		keeper:         keeper,
-
-		accountKeeper: accountKeeper,
-		bankKeeper:    bankKeeper,
 	}
 }
 

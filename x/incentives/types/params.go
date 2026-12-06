@@ -89,14 +89,6 @@ func ValidateGroupCreaionFee(i any) error {
 	return v.Validate()
 }
 
-func ValidateGroupCreationFee(i any) error {
-	v, ok := i.(sdk.Coins)
-	if !ok {
-		return fmt.Errorf("invalid parameter type: %T", i)
-	}
-	return v.Validate()
-}
-
 func ValidateInternalUptime(i any) error {
 	internalUptime, ok := i.(time.Duration)
 	if !ok {

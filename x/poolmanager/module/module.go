@@ -85,8 +85,7 @@ func (AppModuleBasic) RegisterInterfaces(registry codectypes.InterfaceRegistry) 
 type AppModule struct {
 	AppModuleBasic
 
-	k          *poolmanager.Keeper
-	gammKeeper types.PoolModuleI
+	k *poolmanager.Keeper
 }
 
 func (am AppModule) RegisterServices(cfg module.Configurator) {
@@ -98,14 +97,13 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 // NewAppModule returns the poolmanager AppModule.
 // poolmanagerKeeper must be the instance the other keepers are wired with. The keeper holds
 // in-memory caches whose maps are re-assigned in BeginBlock, so a copy would diverge from it.
-func NewAppModule(poolmanagerKeeper *poolmanager.Keeper, gammKeeper types.PoolModuleI) AppModule {
+func NewAppModule(poolmanagerKeeper *poolmanager.Keeper) AppModule {
 	if poolmanagerKeeper == nil {
 		panic("poolmanager keeper must not be nil")
 	}
 	return AppModule{
 		AppModuleBasic: AppModuleBasic{},
 		k:              poolmanagerKeeper,
-		gammKeeper:     gammKeeper,
 	}
 }
 
