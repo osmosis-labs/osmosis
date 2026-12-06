@@ -36,6 +36,11 @@ func (k *Keeper) SetPoolModulesUnsafe(poolModules []types.PoolModuleI) {
 	k.cachedPoolModules = &sync.Map{}
 }
 
+func (k *Keeper) IsPoolModuleCached(poolId uint64) bool {
+	_, ok := k.cachedPoolModules.Load(poolId)
+	return ok
+}
+
 func (k Keeper) GetAllPoolRoutes(ctx sdk.Context) []types.ModuleRoute {
 	return k.getAllPoolRoutes(ctx)
 }

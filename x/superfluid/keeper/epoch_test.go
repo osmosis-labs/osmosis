@@ -428,3 +428,57 @@ func (s *KeeperTestSuite) TestBeginBlockerUnknownEpochIdentifier() {
 		s.Require().NoError(beginBlocker.BeginBlock(ctx))
 	})
 }
+
+// TestDistributeSuperfluidGauges_SkipsIdlePerpetualGauges verifies that active perpetual
+// synthetic gauges with no remaining coins are skipped rather than scanning locks and
+// incrementing FilledEpochs every epoch, while funded perpetual synthetic gauges still distribute.
+func (s *KeeperTestSuite) TestDistributeSuperfluidGauges_SkipsIdlePerpetualGauges() {
+	s.SetupTest()
+
+	s.App.ProtoRevKeeper.SetPoolForDenomPair(s.Ctx, appparams.BaseCoinUnit, STAKE, 9999)
+
+	valAddrs := s.SetupValidators([]stakingtypes.BondStatus{stakingtypes.Bonded, stakingtypes.Bonded})
+	denoms, _ := s.SetupGammPoolsAndSuperfluidAssets([]osmomath.Dec{osmomath.NewDec(20), osmomath.NewDec(20)})
+
+	// Two superfluid delegations on two different validators create two perpetual synthetic gauges.
+	_, intermediaryAccs, _ := s.setupSuperfluidDelegations(valAddrs, []superfluidDelegation{
+		{0, 0, 0, 1000000},
+		{1, 1, 0, 1000000},
+	}, denoms)
+	s.Require().Len(intermediaryAccs, 2)
+
+	// Allocate rewards ONLY to validator 0 so validator 1's perpetual synthetic gauge remains idle (empty).
+	s.AllocateRewardsToValidator(valAddrs[0], osmomath.NewInt(20000))
+	accs := s.App.SuperfluidKeeper.GetAllIntermediaryAccounts(s.Ctx)
+	s.App.SuperfluidKeeper.MoveSuperfluidDelegationRewardToGauges(s.Ctx, accs)
+
+	// Move both synthetic gauges from upcoming to active.
+	s.Ctx = s.Ctx.WithBlockTime(s.Ctx.BlockTime().Add(time.Minute))
+	epochId := s.App.IncentivesKeeper.GetEpochInfo(s.Ctx).Identifier
+	err := s.App.IncentivesKeeper.AfterEpochEnd(s.Ctx, epochId, 1)
+	s.Require().NoError(err)
+
+	// First distribution: funded gauge 0 distributes (FilledEpochs = 1), idle gauge 1 is skipped (FilledEpochs = 0).
+	s.App.SuperfluidKeeper.DistributeSuperfluidGauges(s.Ctx)
+
+	fundedGauge, err := s.App.IncentivesKeeper.GetGaugeByID(s.Ctx, intermediaryAccs[0].GaugeId)
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(1), fundedGauge.FilledEpochs)
+	s.Require().False(fundedGauge.DistributedCoins.Empty())
+
+	idleGauge, err := s.App.IncentivesKeeper.GetGaugeByID(s.Ctx, intermediaryAccs[1].GaugeId)
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(0), idleGauge.FilledEpochs)
+	s.Require().True(idleGauge.DistributedCoins.Empty())
+
+	// Second distribution with no new rewards added: both gauges are now idle and neither increments FilledEpochs.
+	s.App.SuperfluidKeeper.DistributeSuperfluidGauges(s.Ctx)
+
+	fundedGaugeAfter, err := s.App.IncentivesKeeper.GetGaugeByID(s.Ctx, intermediaryAccs[0].GaugeId)
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(1), fundedGaugeAfter.FilledEpochs)
+
+	idleGaugeAfter, err := s.App.IncentivesKeeper.GetGaugeByID(s.Ctx, intermediaryAccs[1].GaugeId)
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(0), idleGaugeAfter.FilledEpochs)
+}

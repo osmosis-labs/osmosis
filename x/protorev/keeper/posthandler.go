@@ -132,10 +132,13 @@ func (k Keeper) ProtoRevTrade(ctx sdk.Context, swappedPools []SwapToBackrun) (er
 		return err
 	}
 
+	// Hoist pool type info once per transaction instead of re-reading per candidate route.
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+
 	// Iterate and build arbitrage routes for each pool that was swapped on
 	for _, pool := range swappedPools {
 		// Build the routes for the pool that was swapped on
-		routes := k.BuildRoutes(ctx, pool.TokenInDenom, pool.TokenOutDenom, pool.PoolId)
+		routes := k.buildRoutesWithInfo(ctx, pool.TokenInDenom, pool.TokenOutDenom, pool.PoolId, infoByPoolType, remainingTxPoolPoints)
 
 		// Find optimal route (input coin, profit, route) for the given routes
 		maxProfitInputCoin, maxProfitAmount, optimalRoute := k.IterateRoutes(ctx, routes, &remainingTxPoolPoints, &remainingBlockPoolPoints)

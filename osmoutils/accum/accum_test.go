@@ -1698,6 +1698,18 @@ func (suite *AccumTestSuite) TestDeletePosition() {
 			numShares:                2,
 			expectedUnclaimedRewards: initialCoinsDenomOne.Add(initialCoinsDenomOne...),
 		},
+		"fractional dust rewards": {
+			positionName:             validPositionName,
+			globalGrowth:             sdk.NewDecCoins(sdk.NewDecCoinFromDec(denomOne, osmomath.MustNewDecFromStr("1.5"))),
+			numShares:                1,
+			expectedUnclaimedRewards: sdk.NewDecCoins(sdk.NewDecCoinFromDec(denomOne, osmomath.MustNewDecFromStr("1.5"))),
+		},
+		"zero shares": {
+			positionName:             validPositionName,
+			globalGrowth:             initialCoinsDenomOne,
+			numShares:                0,
+			expectedUnclaimedRewards: emptyCoins,
+		},
 		"invalid position - different name": {
 			positionName:  invalidPositionName,
 			numShares:     1,

@@ -3,6 +3,7 @@ package concentrated_liquidity
 import (
 	"time"
 
+	db "github.com/cosmos/cosmos-db"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
@@ -363,4 +364,23 @@ func ScaleDownSpreadRewardAmount(incentiveAmount osmomath.Int, scalingFactor osm
 
 func (k Keeper) RedepositForfeitedIncentives(ctx sdk.Context, poolId uint64, owner sdk.AccAddress, scaledForfeitedIncentivesByUptime []sdk.Coins, totalForefeitedIncentives sdk.Coins) error {
 	return k.redepositForfeitedIncentives(ctx, poolId, owner, scaledForfeitedIncentivesByUptime, totalForefeitedIncentives)
+}
+
+func (k Keeper) SwapCrossTickLogic(
+	ctx sdk.Context,
+	swapState SwapState,
+	strategy swapstrategy.SwapStrategy,
+	nextInitializedTick int64,
+	nextTickIter db.Iterator,
+	p types.ConcentratedPoolExtension,
+	spreadRewardAccum *accum.AccumulatorObject,
+	uptimeAccums *[]*accum.AccumulatorObject,
+	tokenInDenom string,
+	updateAccumulators bool,
+) (SwapState, error) {
+	return k.swapCrossTickLogic(ctx, swapState, strategy, nextInitializedTick, nextTickIter, p, spreadRewardAccum, uptimeAccums, tokenInDenom, updateAccumulators)
+}
+
+func NewSwapStateForTest(specifiedAmount osmomath.Int, p types.ConcentratedPoolExtension, strategy swapstrategy.SwapStrategy) SwapState {
+	return newSwapState(specifiedAmount, p, strategy)
 }
