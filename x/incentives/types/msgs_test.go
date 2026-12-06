@@ -78,6 +78,14 @@ func TestMsgCreateGauge(t *testing.T) {
 			expectPass: false,
 		},
 		{
+			name: "negative gauge coins",
+			msg: createMsg(func(msg incentivestypes.MsgCreateGauge) incentivestypes.MsgCreateGauge {
+				msg.Coins = sdk.Coins{sdk.NewInt64Coin("stake", -1)}
+				return msg
+			}),
+			expectPass: false,
+		},
+		{
 			name: "empty distribution denom",
 			msg: createMsg(func(msg incentivestypes.MsgCreateGauge) incentivestypes.MsgCreateGauge {
 				msg.DistributeTo.Denom = ""
