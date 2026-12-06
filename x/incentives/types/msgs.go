@@ -46,6 +46,9 @@ func (m MsgCreateGauge) ValidateBasic() error {
 	if m.Owner == "" {
 		return errors.New("owner should be set")
 	}
+	if m.Coins.IsAnyNegative() {
+		return errors.New("coins should not contain negative amounts")
+	}
 	if lockuptypes.LockQueryType_name[int32(m.DistributeTo.LockQueryType)] == "" {
 		return errors.New("lock query type is invalid")
 	}

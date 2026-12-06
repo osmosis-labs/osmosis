@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+* [#9410](https://github.com/osmosis-labs/osmosis/issues/9410) fix(incentives): reject `MsgCreateGauge` messages containing negative gauge coin amounts. State machine breaking.
 * [#9871](https://github.com/osmosis-labs/osmosis/pull/9871) chore(deps): bump cometbft to v0.38.27, wasmvm to v2.2.11 and wasmd to v0.54.12 across all modules. State machine breaking.
 * [#9868](https://github.com/osmosis-labs/osmosis/pull/9868) feat: optional versiondb for archive nodes. With `versiondb.enable = true` in app.toml and a binary built with the `versiondb` build tag (RocksDB), the node keeps every version of the state as flat key-value pairs and serves gRPC and LCD queries from it, so IAVL can be pruned. Queries served from versiondb carry no Merkle proof. Off by default; default builds are unchanged.
 * [#9855](https://github.com/osmosis-labs/osmosis/pull/9855) chore(deps): bump `shamaton/msgpack/v2` to v2.4.6, `docker/cli` to v29.2.1 (e2e only) and Rust lockfile dependencies to close Dependabot security alerts. `distribution/reference` moves from v0.5.0 to v0.6.0, which applies the 255-character limit in wasmd's `builder` image validation to the repository path rather than the full name. State machine breaking.
