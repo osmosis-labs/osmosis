@@ -12,6 +12,8 @@ import (
 
 var IntMaxValue = intMaxValue
 
+var CalculatePriceDeviation = calculatePriceDeviation
+
 func (k Keeper) GetNextPoolIdAndIncrement(ctx sdk.Context) uint64 {
 	return k.getNextPoolIdAndIncrement(ctx)
 }
@@ -91,7 +93,7 @@ func (k Keeper) CreateNormalizationFactorsMap(assetConfigs []alloyedpooltypes.As
 }
 
 func (k Keeper) CalculateTakerFeeShareAgreements(ctx sdk.Context, totalPoolLiquidity []sdk.Coin, normalizationFactors map[string]osmomath.Dec) ([]types.TakerFeeShareAgreement, error) {
-	return k.calculateTakerFeeShareAgreements(totalPoolLiquidity, normalizationFactors)
+	return k.calculateTakerFeeShareAgreements(ctx, totalPoolLiquidity, normalizationFactors)
 }
 
 func (k *Keeper) SetRegisteredAlloyedPool(ctx sdk.Context, poolId uint64) error {
@@ -135,13 +137,11 @@ func (k Keeper) GetRegisteredAlloyedPoolFromPoolId(ctx sdk.Context, poolId uint6
 }
 
 // getCacheTrackers returns the cached trackers, used for testing.
-// nolint: unused
 func (k Keeper) GetCacheTrackers() (map[string]types.TakerFeeShareAgreement, map[string]types.AlloyContractTakerFeeShareState) {
 	return k.cachedTakerFeeShareAgreementMap, k.cachedRegisteredAlloyPoolByAlloyDenomMap
 }
 
 // setCacheTrackers sets the cached trackers, used for testing.
-// nolint: unused
 func (k *Keeper) SetCacheTrackers(takerFeeShareAgreement map[string]types.TakerFeeShareAgreement, registeredAlloyPoolToState map[string]types.AlloyContractTakerFeeShareState) {
 	if takerFeeShareAgreement != nil {
 		k.cachedTakerFeeShareAgreementMap = takerFeeShareAgreement

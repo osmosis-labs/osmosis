@@ -149,11 +149,11 @@ func TestNewCreatePoolCmd(t *testing.T) {
 		"unknown fields in json": {
 			fmt.Sprintf(`
 			{
-			  "%s": "1node0token",
-			  "%s": "100node0token",
+			  "%s": "1node0token,3stake",
+			  "%s": "100node0token,100stake",
 			  "%s": "0.001",
-			  "%s": "0.001"
-			  "unknown": true,
+			  "%s": "0.001",
+			  "unknown": true
 			}
 			`, cli.PoolFileWeights, cli.PoolFileInitialDeposit, cli.PoolFileSwapFee, cli.PoolFileExitFee),
 			true,

@@ -4,7 +4,6 @@ package types
 const (
 	AttributeAmount                = "amount"
 	AttributeCreator               = "creator"
-	AttributeSubdenom              = "subdenom"
 	AttributeNewTokenDenom         = "new_token_denom"
 	AttributeMintToAddress         = "mint_to_address"
 	AttributeBurnFromAddress       = "burn_from_address"

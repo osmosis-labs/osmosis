@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -164,7 +163,6 @@ import (
 	cwpoolclient "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/client"
 	gammclient "github.com/osmosis-labs/osmosis/v32/x/gamm/client"
 	incentivesclient "github.com/osmosis-labs/osmosis/v32/x/incentives/client"
-	poolincentivesclient "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/client"
 	poolmanagerclient "github.com/osmosis-labs/osmosis/v32/x/poolmanager/client"
 	superfluidclient "github.com/osmosis-labs/osmosis/v32/x/superfluid/client"
 	txfeesclient "github.com/osmosis-labs/osmosis/v32/x/txfees/client"
@@ -181,19 +179,6 @@ var (
 
 	// module accounts that are allowed to receive tokens.
 	allowedReceivingModAcc = map[string]bool{protorevtypes.ModuleName: true}
-
-	// TODO: Refactor wasm items into a wasm.go file
-	// WasmProposalsEnabled enables all x/wasm proposals when it's value is "true"
-	// and EnableSpecificWasmProposals is empty. Otherwise, all x/wasm proposals
-	// are disabled.
-	WasmProposalsEnabled = "true"
-
-	// EnableSpecificWasmProposals, if set, must be comma-separated list of values
-	// that are all a subset of "EnableAllProposals", which takes precedence over
-	// WasmProposalsEnabled.
-	//
-	// See: https://github.com/CosmWasm/wasmd/blob/02a54d33ff2c064f3539ae12d75d027d9c665f05/x/wasm/internal/types/proposal.go#L28-L34
-	EnableSpecificWasmProposals = ""
 
 	// EmptyWasmOpts defines a type alias for a list of wasm options.
 	EmptyWasmOpts []wasmkeeper.Option
@@ -226,6 +211,11 @@ type OsmosisApp struct {
 	homePath     string
 
 	checkTxHandler checktx.CheckTx
+
+	// qms is the versiondb query store. It is nil unless versiondb.enable is
+	// set in app.toml (archive nodes only).
+	qms               versionDBStore
+	versionDBListener storetypes.ABCIListener
 }
 
 // init sets DefaultNodeHome to default osmosisd install location.
@@ -333,6 +323,14 @@ func NewOsmosisApp(
 		skipUpgradeHeights,
 		homePath,
 	)
+	if cast.ToBool(appOpts.Get(FlagVersionDBEnable)) {
+		app.qms, app.versionDBListener, err = app.setupVersionDB(homePath, cast.ToInt64(appOpts.Get(FlagVersionDBEarliest)))
+		if err != nil {
+			panic(fmt.Sprintf("failed to set up versiondb: %s", err))
+		}
+		// Keep IAVL at versiondb's height so both replay the same blocks.
+		app.SetStoreLoader(versionDBStoreLoader(app.versionDBVersion(), 0, nil))
+	}
 	app.setupUpgradeStoreLoaders()
 	app.InitNormalKeepers(
 		appCodec,
@@ -365,6 +363,11 @@ func NewOsmosisApp(
 	}
 
 	streamingServices := []storetypes.ABCIListener{}
+	// versiondb goes first: its write must not wait behind listeners that
+	// publish over the network.
+	if app.versionDBListener != nil {
+		streamingServices = append(streamingServices, app.versionDBListener)
+	}
 
 	// Initialize the SQS ingester if it is enabled.
 	if sqsConfig.IsEnabled {
@@ -521,8 +524,6 @@ func NewOsmosisApp(
 			"gov": gov.NewAppModuleBasic(
 				[]govclient.ProposalHandler{
 					paramsclient.ProposalHandler,
-					poolincentivesclient.UpdatePoolIncentivesHandler,
-					poolincentivesclient.ReplacePoolIncentivesHandler,
 					superfluidclient.SetSuperfluidAssetsProposalHandler,
 					superfluidclient.RemoveSuperfluidAssetsProposalHandler,
 					superfluidclient.UpdateUnpoolWhitelistProposalHandler,
@@ -549,7 +550,7 @@ func NewOsmosisApp(
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),
 		authzmodule.NewAppModule(appCodec, *app.AuthzKeeper, app.AccountKeeper, app.BankKeeper, app.interfaceRegistry),
 		gov.NewAppModule(appCodec, app.GovKeeper, app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
-		mint.NewAppModule(appCodec, *app.MintKeeper, app.AccountKeeper, app.BankKeeper),
+		mint.NewAppModule(appCodec, *app.MintKeeper),
 		staking.NewAppModule(appCodec, app.StakingKeeper, app.AccountKeeper, app.BankKeeper, app.GetSubspace(stakingtypes.ModuleName)),
 		distr.NewAppModule(appCodec, *app.DistrKeeper, app.AccountKeeper, app.BankKeeper, app.StakingKeeper, app.GetSubspace(distrtypes.ModuleName)),
 		slashing.NewAppModule(appCodec, *app.SlashingKeeper, app.AccountKeeper, app.BankKeeper, app.StakingKeeper, app.GetSubspace(slashingtypes.ModuleName), app.interfaceRegistry),
@@ -599,7 +600,6 @@ func NewOsmosisApp(
 		app.SmartAccountKeeper,
 		app.BankKeeper,
 		app.TxFeesKeeper,
-		app.GAMMKeeper,
 		ante.DefaultSigVerificationGasConsumer,
 		encodingConfig.TxConfig.SignModeHandler(),
 		app.IBCKeeper,
@@ -689,6 +689,9 @@ func NewOsmosisApp(
 
 	if loadLatest {
 		if err := app.LoadLatestVersion(); err != nil {
+			tmos.Exit(err.Error())
+		}
+		if err := app.checkVersionDBInSync(); err != nil {
 			tmos.Exit(err.Error())
 		}
 
@@ -1257,7 +1260,7 @@ func (app *OsmosisApp) setupUpgradeStoreLoaders() {
 	for _, upgrade := range Upgrades {
 		if upgradeInfo.Name == upgrade.UpgradeName {
 			storeUpgrades := upgrade.StoreUpgrades
-			app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(upgradeInfo.Height, &storeUpgrades))
+			app.SetStoreLoader(versionDBStoreLoader(app.versionDBVersion(), upgradeInfo.Height, &storeUpgrades))
 		}
 	}
 }
@@ -1298,14 +1301,6 @@ func RegisterSwaggerAPI(ctx client.Context, rtr *mux.Router) {
 	staticServer := http.FileServer(statikFS)
 	rtr.PathPrefix("/static/").Handler(http.StripPrefix("/static/", staticServer))
 	rtr.PathPrefix("/swagger/").Handler(staticServer)
-}
-
-// GetMaccPerms returns a copy of the module account permissions.
-func GetMaccPerms() map[string][]string {
-	dupMaccPerms := make(map[string][]string)
-	maps.Copy(dupMaccPerms, maccPerms)
-
-	return dupMaccPerms
 }
 
 // initOTELTracer initializes the OTEL tracer

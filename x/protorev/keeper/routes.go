@@ -302,12 +302,3 @@ func isRoutablePool(info types.InfoByPoolType, pool poolmanagertypes.PoolI) bool
 	_, ok := cosmwasmPoolWeight(info.Cosmwasm, pool)
 	return ok
 }
-
-// IsValidPool checks if the pool is active and exists
-func (k Keeper) IsValidPool(ctx sdk.Context, pool poolmanagertypes.PoolI) error {
-	if !pool.IsActive(ctx) {
-		return fmt.Errorf("pool %d is not active", pool.GetId())
-	}
-
-	return nil
-}
