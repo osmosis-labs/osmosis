@@ -185,6 +185,9 @@ func (s *oneForZeroStrategy) ComputeSwapWithinBucketInGivenOut(sqrtPriceCurrent,
 	return sqrtPriceNext, amountZeroOut.Dec(), amountOneInFinal, spreadRewardChargeTotal
 }
 
+// getOneMinusSpreadFactor lazily computes and memoizes 1 - spreadFactor for the lifetime of the strategy
+// (a single swap). The returned Dec aliases the cached value across swap steps: callers MUST NOT
+// mutate it in place (no *Mut ops), or every subsequent swap step will use a corrupted value.
 func (s *oneForZeroStrategy) getOneMinusSpreadFactor() osmomath.Dec {
 	if s.oneMinusSpreadFactor.IsNil() {
 		s.oneMinusSpreadFactor = oneDec.Sub(s.spreadFactor)
@@ -192,6 +195,9 @@ func (s *oneForZeroStrategy) getOneMinusSpreadFactor() osmomath.Dec {
 	return s.oneMinusSpreadFactor
 }
 
+// getSpfOverOneMinusSpf lazily computes and memoizes spreadFactor / (1 - spreadFactor). It is kept lazy
+// (not computed in New) so that a spread factor of 1 does not panic on paths that never need it.
+// The returned Dec aliases the cached value: callers MUST NOT mutate it in place.
 func (s *oneForZeroStrategy) getSpfOverOneMinusSpf() osmomath.Dec {
 	if s.spfOverOneMinusSpf.IsNil() {
 		s.spfOverOneMinusSpf = s.spreadFactor.QuoRoundUp(s.getOneMinusSpreadFactor())
