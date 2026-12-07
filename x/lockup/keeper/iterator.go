@@ -94,22 +94,10 @@ func (k Keeper) LockIteratorAfterTimeDenom(ctx sdk.Context, denom string, time t
 	return k.iteratorAfterTime(ctx, combineKeys(unlockingPrefix, types.KeyPrefixDenomLockTimestamp, []byte(denom)), time)
 }
 
-// LockIteratorBeforeTimeDenom returns the iterator to get unlockable coins by denom.
-func (k Keeper) LockIteratorBeforeTimeDenom(ctx sdk.Context, denom string, time time.Time) storetypes.Iterator {
-	unlockingPrefix := unlockingPrefix(true)
-	return k.iteratorBeforeTime(ctx, combineKeys(unlockingPrefix, types.KeyPrefixDenomLockTimestamp, []byte(denom)), time)
-}
-
 // LockIteratorLongerThanDurationDenom returns the iterator to get locked locks by denom.
 func (k Keeper) LockIteratorLongerThanDurationDenom(ctx sdk.Context, isUnlocking bool, denom string, duration time.Duration) storetypes.Iterator {
 	unlockingPrefix := unlockingPrefix(isUnlocking)
 	return k.iteratorLongerDuration(ctx, combineKeys(unlockingPrefix, types.KeyPrefixDenomLockDuration, []byte(denom)), duration)
-}
-
-// LockIteratorDenom returns the iterator used for getting all locks by denom.
-func (k Keeper) LockIteratorDenom(ctx sdk.Context, isUnlocking bool, denom string) storetypes.Iterator {
-	unlockingPrefix := unlockingPrefix(isUnlocking)
-	return k.iterator(ctx, combineKeys(unlockingPrefix, types.KeyPrefixDenomLockDuration, []byte(denom)))
 }
 
 // AccountLockIteratorAfterTime returns the iterator to get locked coins by account.
@@ -134,18 +122,6 @@ func (k Keeper) AccountLockIterator(ctx sdk.Context, isUnlocking bool, addr sdk.
 func (k Keeper) AccountLockIteratorAfterTimeDenom(ctx sdk.Context, addr sdk.AccAddress, denom string, time time.Time) storetypes.Iterator {
 	unlockingPrefix := unlockingPrefix(true)
 	return k.iteratorAfterTime(ctx, combineKeys(unlockingPrefix, types.KeyPrefixAccountDenomLockTimestamp, addr, []byte(denom)), time)
-}
-
-// AccountLockIteratorBeforeTimeDenom returns the iterator to get unlockable coins by account and denom.
-func (k Keeper) AccountLockIteratorBeforeTimeDenom(ctx sdk.Context, addr sdk.AccAddress, denom string, time time.Time) storetypes.Iterator {
-	unlockingPrefix := unlockingPrefix(true)
-	return k.iteratorBeforeTime(ctx, combineKeys(unlockingPrefix, types.KeyPrefixAccountDenomLockTimestamp, addr, []byte(denom)), time)
-}
-
-// AccountLockIteratorDenom returns the iterator used for getting all locks by account and denom.
-func (k Keeper) AccountLockIteratorDenom(ctx sdk.Context, isUnlocking bool, addr sdk.AccAddress, denom string) storetypes.Iterator {
-	unlockingPrefix := unlockingPrefix(isUnlocking)
-	return k.iterator(ctx, combineKeys(unlockingPrefix, types.KeyPrefixAccountDenomLockDuration, addr, []byte(denom)))
 }
 
 // AccountLockIteratorLongerDuration returns iterator used for getting all locks by account longer than duration.

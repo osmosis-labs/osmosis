@@ -130,6 +130,7 @@ func (s *KeeperTestSuite) TestChargeTakerFee() {
 				return
 			}
 			s.Require().NoError(err)
+			s.Require().Equal(tc.expectedResult, tokenInAfterTakerFee)
 
 			var takerFeeTaken sdk.Coin
 			if tc.exactIn {

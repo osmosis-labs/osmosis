@@ -8,8 +8,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/gogoproto/proto"
 
-	storetypes "cosmossdk.io/store/types"
-
 	"github.com/osmosis-labs/osmosis/osmoutils"
 	"github.com/osmosis-labs/osmosis/v32/x/twap/types"
 )
@@ -152,12 +150,6 @@ func (k Keeper) pruneRecordsBeforeTimeButNewest(ctx sdk.Context, state types.Pru
 	return nil
 }
 
-func (k Keeper) DeleteHistoricalRecord(ctx sdk.Context, twap types.TwapRecord) {
-	store := ctx.KVStore(k.storeKey)
-	key := types.FormatHistoricalPoolIndexTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom, twap.Time)
-	store.Delete(key)
-}
-
 // getMostRecentRecordStoreRepresentation returns the most recent twap record in the store
 // for the provided (pool, asset0, asset1) triplet.
 // Its called store representation, because most recent record can refer to it being
@@ -224,14 +216,6 @@ func (k Keeper) StoreNewRecord(ctx sdk.Context, twap types.TwapRecord) {
 	store.Set(types.FormatHistoricalPoolIndexTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom, twap.Time), bz)
 }
 
-// DeleteMostRecentRecord deletes a given record in most recent record store.
-// Note that if there are entries in historical indexes for this record, they are not deleted by this method.
-func (k Keeper) DeleteMostRecentRecord(ctx sdk.Context, twap types.TwapRecord) {
-	store := ctx.KVStore(k.storeKey)
-	key := types.FormatMostRecentTWAPKey(twap.PoolId, twap.Asset0Denom, twap.Asset1Denom)
-	store.Delete(key)
-}
-
 // getRecordAtOrBeforeTime on a given input (id, t, asset0, asset1)
 // returns the TWAP record from state for (id, t', asset0, asset1),
 // where t' is such that:
@@ -272,34 +256,6 @@ func (k Keeper) getRecordAtOrBeforeTime(ctx sdk.Context, poolId uint64, t time.T
 	}
 
 	return twap, nil
-}
-
-// DeleteHistoricalTimeIndexedTWAPs deletes every historical twap record indexed by time (now deprecated) up till the limit.
-// This is to be used in the upgrade handler, to clear out the now-obsolete historical twap records
-// that were indexed by time.
-func (k Keeper) DeleteHistoricalTimeIndexedTWAPs(ctx sdk.Context) {
-	store := ctx.KVStore(k.storeKey)
-	iter := storetypes.KVStorePrefixIterator(store, []byte("historical_time_index"))
-	defer iter.Close()
-
-	iterationCounter := uint16(0)
-	for iter.Valid() {
-		store.Delete(iter.Key())
-		iterationCounter++
-		if iterationCounter >= NumDeprecatedRecordsToPrunePerBlock {
-			ctx.Logger().Info("Deleted deprecated historical time indexed twaps", "count", iterationCounter)
-			return
-		}
-		iter.Next()
-	}
-
-	ctx.Logger().Info("Deleted deprecated historical time indexed twaps", "count", iterationCounter)
-
-	if iterationCounter == 0 {
-		// We have pruned all records, so we can delete the pruning key.
-		ctx.Logger().Info("All deprecated historical time indexed twaps have been deleted")
-		store.Delete(types.DeprecatedHistoricalTWAPsIsPruningKey)
-	}
 }
 
 // DeleteDeprecatedHistoricalTWAPsIsPruning the state entry that determines if we are still

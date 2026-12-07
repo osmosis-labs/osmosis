@@ -12,10 +12,9 @@ import (
 )
 
 const (
-	SpotPriceErrorFmtStr          = spotPriceErrorFmtStr
-	RouteIngestDisablePlaceholder = routeIngestDisablePlaceholder
-	NoPoolLiquidityCapError       = noPoolLiquidityCapError
-	USDC                          = usdcDenom
+	SpotPriceErrorFmtStr    = spotPriceErrorFmtStr
+	NoPoolLiquidityCapError = noPoolLiquidityCapError
+	USDC                    = usdcDenom
 )
 
 var UsdcPrecisionScalingFactor = usdcPrecisionScalingFactor

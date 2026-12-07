@@ -55,10 +55,6 @@ const (
 	// Empty string placeholder for no pool liquidity capitalization error
 	noPoolLiquidityCapError = ""
 
-	// placeholder value to disable route updates at the end of every block.
-	// nolint: unused
-	routeIngestDisablePlaceholder = 0
-
 	usdcDenom       = "ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4"
 	stATOMDenom     = "ibc/C140AFD542AE77BD7DCC83F13FDD8C5E5BB8C4929785E6EC2F4C636F98F17901"
 	atomDenom       = "ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2"
