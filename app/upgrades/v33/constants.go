@@ -132,3 +132,13 @@ const (
 	AttributeKeyOldMaxRate       = "old_max_rate"
 	AttributeKeyNewMaxRate       = "new_max_rate"
 )
+
+// Event emitted once with the outcome of the IBC escrow conversion of the WBTC migration. converted
+// is "false" if the conversion failed and was rolled back, in which case returning WBTC vouchers
+// keep being paid in WBTC.
+const (
+	EventTypeWBTCEscrowConversion = "v33_wbtc_escrow_conversion"
+	AttributeKeyConverted         = "converted"
+	AttributeKeyEscrows           = "escrows"
+	AttributeKeyAmount            = "amount"
+)

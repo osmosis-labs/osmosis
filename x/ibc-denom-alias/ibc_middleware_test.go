@@ -313,3 +313,62 @@ func (s *DenomAliasIBCTestSuite) TestDenomAliasWithoutConversion() {
 	s.Require().True(appA.BankKeeper.GetBalance(s.chainA.GetContext(), escrowA, keepers.WBTCDenom).IsZero())
 	s.Require().True(appA.TransferKeeper.GetTotalEscrowForDenom(s.chainA.GetContext(), keepers.WBTCDenom).IsZero())
 }
+
+// TestDenomAliasRefusesForwardedReturn checks that a returning WBTC voucher with a packet-forward
+// memo is refused once the alias is active: the acknowledgement is an error, the voucher is refunded
+// on the sending chain and the converted escrow is untouched. The same voucher without the memo is
+// then paid out in allBTC.
+func (s *DenomAliasIBCTestSuite) TestDenomAliasRefusesForwardedReturn() {
+	appA := s.chainA.GetOsmosisApp()
+	appB := s.chainB.GetOsmosisApp()
+	senderA := s.chainA.SenderAccount.GetAddress()
+	senderB := s.chainB.SenderAccount.GetAddress()
+	escrowA := transfertypes.GetEscrowAddress(s.path.EndpointA.ChannelConfig.PortID, s.path.EndpointA.ChannelID)
+
+	s.fundChain(s.chainA, senderA, sdk.NewCoins(sdk.NewInt64Coin(keepers.WBTCDenom, 300_000)))
+	res, err := s.sendTransfer(s.chainA, s.path.EndpointA, sdk.NewInt64Coin(keepers.WBTCDenom, 300_000), senderB.String(), clienttypes.NewHeight(10, 500), 0)
+	s.Require().NoError(err)
+	pktToB, err := ibctesting.ParsePacketFromEvents(res.GetEvents())
+	s.Require().NoError(err)
+	s.Require().NotContains(string(s.relayPacket(s.path.EndpointA, s.path.EndpointB, pktToB)), "error")
+
+	s.enableAliasOnChainA()
+	s.convertChainAEscrow()
+
+	voucherDenom := transfertypes.ParseDenomTrace(
+		transfertypes.GetPrefixedDenom(s.path.EndpointB.ChannelConfig.PortID, s.path.EndpointB.ChannelID, keepers.WBTCDenom),
+	).IBCDenom()
+	voucher := sdk.NewInt64Coin(voucherDenom, 300_000)
+	s.Require().Equal(voucher, appB.BankKeeper.GetBalance(s.chainB.GetContext(), senderB, voucherDenom))
+
+	// A return that asks Chain A to forward the funds back to Chain B is refused and refunded.
+	forwardMemo := `{"forward":{"receiver":"` + senderB.String() + `","port":"transfer","channel":"` + s.path.EndpointA.ChannelID + `"}}`
+	msg := transfertypes.NewMsgTransfer(
+		s.path.EndpointB.ChannelConfig.PortID, s.path.EndpointB.ChannelID, voucher,
+		senderB.String(), senderA.String(), clienttypes.NewHeight(10, 500), 0, forwardMemo,
+	)
+	res, err = s.chainB.SendMsgsNoCheck(msg)
+	s.Require().NoError(err)
+	pktForward, err := ibctesting.ParsePacketFromEvents(res.GetEvents())
+	s.Require().NoError(err)
+	s.Require().True(appB.BankKeeper.GetBalance(s.chainB.GetContext(), senderB, voucherDenom).IsZero())
+
+	ack := s.relayPacket(s.path.EndpointB, s.path.EndpointA, pktForward)
+	s.Require().Contains(string(ack), "error")
+
+	s.Require().Equal(voucher, appB.BankKeeper.GetBalance(s.chainB.GetContext(), senderB, voucherDenom))
+	s.Require().Equal(osmomath.NewInt(300_000), appA.BankKeeper.GetBalance(s.chainA.GetContext(), escrowA, keepers.AllBTCDenom).Amount)
+	s.Require().Equal(osmomath.NewInt(300_000), appA.TransferKeeper.GetTotalEscrowForDenom(s.chainA.GetContext(), keepers.AllBTCDenom).Amount)
+	s.Require().True(appA.TransferKeeper.GetTotalEscrowForDenom(s.chainA.GetContext(), keepers.WBTCDenom).IsZero())
+	s.Require().True(appA.BankKeeper.GetBalance(s.chainA.GetContext(), senderA, keepers.AllBTCDenom).IsZero())
+
+	// The same voucher without the memo is paid out in allBTC.
+	res, err = s.sendTransfer(s.chainB, s.path.EndpointB, voucher, senderA.String(), clienttypes.NewHeight(10, 500), 0)
+	s.Require().NoError(err)
+	pktReturn, err := ibctesting.ParsePacketFromEvents(res.GetEvents())
+	s.Require().NoError(err)
+	s.Require().NotContains(string(s.relayPacket(s.path.EndpointB, s.path.EndpointA, pktReturn)), "error")
+
+	s.Require().Equal(osmomath.NewInt(300_000), appA.BankKeeper.GetBalance(s.chainA.GetContext(), senderA, keepers.AllBTCDenom).Amount)
+	s.Require().True(appA.BankKeeper.GetBalance(s.chainA.GetContext(), escrowA, keepers.AllBTCDenom).IsZero())
+}

@@ -158,6 +158,8 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCConvertsIBCEscrows() {
 	s.Require().Zero(result.Migrated)
 	s.Require().Equal(2, result.EscrowsMigrated)
 	s.Require().Equal(prevWBTC.Amount, result.EscrowsTotal)
+	s.Require().True(result.EscrowsConverted)
+	s.requireEscrowConversionEvent("true", "2", prevWBTC)
 
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow0, v33.WBTCDenom).IsZero())
 	s.Require().Equal(amt0.Amount, s.App.BankKeeper.GetBalance(s.Ctx, escrow0, alloyed).Amount)
@@ -280,6 +282,8 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCEscrowShortfallAborts() {
 	s.Require().Equal(osmomath.NewInt(2_000), result.Total)
 	s.Require().Zero(result.EscrowsMigrated)
 	s.Require().True(result.EscrowsTotal.IsZero())
+	s.Require().False(result.EscrowsConverted)
+	s.requireEscrowConversionEvent("false", "0", sdk.NewInt64Coin(v33.WBTCDenom, 0))
 
 	// User migration stayed; escrow and accounting rolled back.
 	s.Require().Equal(osmomath.NewInt(2_000), s.App.BankKeeper.GetBalance(s.Ctx, user, alloyed).Amount)
@@ -595,4 +599,26 @@ func (s *UpgradeTestSuite) transmuterPoolID(contract string) uint64 {
 	}
 	s.FailNow("pool not found", contract)
 	return 0
+}
+
+// requireEscrowConversionEvent checks that the migration emitted exactly one escrow conversion event
+// with the given outcome.
+func (s *UpgradeTestSuite) requireEscrowConversionEvent(converted, escrows string, amount sdk.Coin) {
+	s.T().Helper()
+	var found []sdk.Event
+	for _, ev := range s.Ctx.EventManager().Events() {
+		if ev.Type == v33.EventTypeWBTCEscrowConversion {
+			found = append(found, ev)
+		}
+	}
+	s.Require().Len(found, 1)
+	attrs := make(map[string]string, len(found[0].Attributes))
+	for _, attr := range found[0].Attributes {
+		attrs[attr.Key] = attr.Value
+	}
+	s.Require().Equal(map[string]string{
+		v33.AttributeKeyConverted: converted,
+		v33.AttributeKeyEscrows:   escrows,
+		v33.AttributeKeyAmount:    amount.String(),
+	}, attrs)
 }

@@ -8,12 +8,17 @@
 package ibcdenomalias
 
 import (
+	"encoding/json"
+
+	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
 	porttypes "github.com/cosmos/ibc-go/v8/modules/core/05-port/types"
 	ibcexported "github.com/cosmos/ibc-go/v8/modules/core/exported"
+
+	"github.com/osmosis-labs/osmosis/osmoutils"
 )
 
 var _ porttypes.IBCModule = (*IBCModule)(nil)
@@ -34,8 +39,15 @@ type EscrowKeeper interface {
 // The zero-escrow check is the correctness condition, not an optimization: aliasing returning
 // vouchers and outbound refunds is safe precisely when no escrowed fromDenom is accounted, because
 // then every outstanding voucher of fromDenom on counterparty chains is backed by toDenom in its
-// channel escrow. It holds after a successful v33 escrow conversion and is false if conversion was
-// skipped, in which case packet handling behaves as before the upgrade.
+// channel escrow. It holds after a successful v33 escrow conversion. If the conversion was skipped
+// it is false, and packet handling behaves as before the upgrade, until every voucher has returned
+// and the total has drained to zero, at which point no voucher is left for the alias to act on.
+//
+// A returning voucher that carries a packet-forward memo is refused with an error acknowledgement
+// instead of being aliased. Packet-forward keeps the packet data it is given and uses it when it
+// writes the acknowledgement later, so an aliased packet would be acknowledged with data that does
+// not match the commitment on the sending chain, and relayers could not deliver the acknowledgement.
+// The sender is refunded on its own chain and can return the voucher without the memo.
 //
 // This predicate relies on ICS4Wrapper.SendPacket rejecting outbound transfers of fromDenom
 // unconditionally on chainID: because new sends are blocked before committing, transfer's
@@ -134,8 +146,8 @@ func (im *IBCModule) OnChanCloseConfirm(ctx sdk.Context, portID, channelID strin
 
 // OnRecvPacket rewrites returning vouchers whose denom equals exactly
 // GetDenomPrefix(packet.SourcePort, packet.SourceChannel) + fromDenom to use toDenom when the
-// alias is active. Non-matching packets (including multi-hop denoms and undecodable payloads)
-// pass through untouched.
+// alias is active, and refuses those that carry a packet-forward memo (see IBCModule). Non-matching
+// packets (including multi-hop denoms and undecodable payloads) pass through untouched.
 func (im *IBCModule) OnRecvPacket(
 	ctx sdk.Context,
 	packet channeltypes.Packet,
@@ -148,6 +160,13 @@ func (im *IBCModule) OnRecvPacket(
 
 	prefix := transfertypes.GetDenomPrefix(packet.SourcePort, packet.SourceChannel)
 	if data.Denom == prefix+im.fromDenom && im.isActive(ctx) {
+		if hasForwardMemo(data.Memo) {
+			return osmoutils.NewEmitErrorAcknowledgement(ctx, errorsmod.Wrapf(
+				ErrForwardDisabled,
+				"%s is paid out as %s and cannot be forwarded; send it without a forward memo",
+				im.fromDenom, im.toDenom,
+			))
+		}
 		data.Denom = prefix + im.toDenom
 		packet.Data = data.GetBytes()
 	}
@@ -198,6 +217,16 @@ func (im *IBCModule) rewriteOutboundDenom(ctx sdk.Context, packet channeltypes.P
 // isActive reports whether the receive/ack/timeout alias is active on ctx.
 func (im *IBCModule) isActive(ctx sdk.Context) bool {
 	return ctx.ChainID() == im.chainID && im.transferKeeper.GetTotalEscrowForDenom(ctx, im.fromDenom).IsZero()
+}
+
+// hasForwardMemo reports whether memo makes packet-forward handle the packet. It applies the same
+// test as packet-forward's OnRecvPacket: the memo is a JSON object with a non-null "forward" key.
+func hasForwardMemo(memo string) bool {
+	fields := make(map[string]any)
+	if err := json.Unmarshal([]byte(memo), &fields); err != nil {
+		return false
+	}
+	return fields["forward"] != nil
 }
 
 func validateAliasConfig(chainID, fromDenom, toDenom string) {

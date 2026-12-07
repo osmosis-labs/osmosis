@@ -267,6 +267,69 @@ func TestOnRecvPacket(t *testing.T) {
 	}
 }
 
+// TestOnRecvPacketForwardMemo checks that a returning voucher of the retired denom with a
+// packet-forward memo is refused when the alias is active, and that nothing else is refused.
+func TestOnRecvPacketForwardMemo(t *testing.T) {
+	t.Parallel()
+
+	const (
+		forwardMemo = `{"forward":{"receiver":"cosmos1next","port":"transfer","channel":"channel-7"}}`
+		returning   = "transfer/channel-141/" + testFromDenom
+		aliased     = "transfer/channel-141/" + testToDenom
+	)
+
+	tests := []struct {
+		name        string
+		chainID     string
+		escrowTotal int64
+		denom       string
+		memo        string
+		expRefused  bool
+		expDenom    string
+	}{
+		{name: "forward memo on aliased voucher is refused", chainID: testChainID, denom: returning, memo: forwardMemo, expRefused: true},
+		{name: "forward memo with other keys is refused", chainID: testChainID, denom: returning, memo: `{"wasm":{},"forward":{"receiver":"x"}}`, expRefused: true},
+		{name: "null forward key is aliased", chainID: testChainID, denom: returning, memo: `{"forward":null}`, expDenom: aliased},
+		{name: "wasm memo is aliased", chainID: testChainID, denom: returning, memo: `{"wasm":{"contract":"osmo1c","msg":{}}}`, expDenom: aliased},
+		{name: "plain text memo is aliased", chainID: testChainID, denom: returning, memo: "forward", expDenom: aliased},
+		{name: "empty memo is aliased", chainID: testChainID, denom: returning, memo: "", expDenom: aliased},
+		{name: "forward memo on other denom passes through", chainID: testChainID, denom: "transfer/channel-141/uosmo", memo: forwardMemo, expDenom: "transfer/channel-141/uosmo"},
+		{name: "forward memo passes through while alias is inactive", chainID: testChainID, escrowTotal: 1, denom: returning, memo: forwardMemo, expDenom: returning},
+		{name: "forward memo passes through on another chain", chainID: "osmo-test-5", denom: returning, memo: forwardMemo, expDenom: returning},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			inner := &mockIBCModule{}
+			escrow := &mockEscrowKeeper{totals: map[string]osmomath.Int{testFromDenom: osmomath.NewInt(tc.escrowTotal)}}
+			mw := ibcdenomalias.NewIBCModule(inner, escrow, testChainID, testFromDenom, testToDenom)
+
+			pkt := channeltypes.Packet{
+				Sequence:           1,
+				SourcePort:         transfertypes.PortID,
+				SourceChannel:      "channel-141",
+				DestinationPort:    transfertypes.PortID,
+				DestinationChannel: "channel-0",
+				Data:               transfertypes.NewFungibleTokenPacketData(tc.denom, "12345", "cosmos1sender", "osmo1receiver", tc.memo).GetBytes(),
+			}
+
+			ack := mw.OnRecvPacket(newTestCtx(tc.chainID), pkt, nil)
+			if tc.expRefused {
+				require.False(t, ack.Success())
+				require.Nil(t, inner.lastRecvPacket.Data, "a refused packet must not reach the wrapped stack")
+				return
+			}
+			require.True(t, ack.Success())
+			var got transfertypes.FungibleTokenPacketData
+			require.NoError(t, transfertypes.ModuleCdc.UnmarshalJSON(inner.lastRecvPacket.Data, &got))
+			require.Equal(t, tc.expDenom, got.Denom)
+			require.Equal(t, tc.memo, got.Memo)
+		})
+	}
+}
+
 func TestOnAcknowledgementAndTimeoutPacket(t *testing.T) {
 	t.Parallel()
 

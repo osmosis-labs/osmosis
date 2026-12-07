@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -53,6 +54,9 @@ type WBTCMigrationResult struct {
 	Failed int
 	// Total is the amount of WBTC deposited into the transmuter for user accounts.
 	Total osmomath.Int
+	// EscrowsConverted reports whether the IBC transfer escrow conversion was applied. It is true
+	// even if no escrow held WBTC, and false if the conversion failed and was rolled back.
+	EscrowsConverted bool
 	// EscrowsMigrated is the number of IBC transfer escrow accounts converted in place.
 	EscrowsMigrated int
 	// EscrowsTotal is the amount of WBTC converted in place for IBC transfer escrow accounts.
@@ -75,7 +79,7 @@ func migrateWBTCAndLog(ctx sdk.Context, keepers *keepers.AppKeepers) {
 	ctx.Logger().Info("v33 upgrade: WBTC migrated to allBTC",
 		"migrated", result.Migrated, "skipped", result.Skipped, "failed", result.Failed,
 		"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String(),
-		"escrows_migrated", result.EscrowsMigrated,
+		"escrows_converted", result.EscrowsConverted, "escrows_migrated", result.EscrowsMigrated,
 		"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String())
 }
 
@@ -151,10 +155,11 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 			return fmt.Errorf("lifting %s limiters: %w", m.WBTCDenom, err)
 		}
 		result = depositHolders(cacheCtx, keepers, m, transmuterAddr, holders)
-		escrowsMigrated, escrowsTotal, escrowErr := convertIBCEscrows(cacheCtx, keepers, m, transmuterAddr, holders)
+		escrowsMigrated, escrowsTotal, escrowErr := convertIBCEscrows(cacheCtx, keepers, m, transmuterAddr)
 		if escrowErr != nil {
 			cacheCtx.Logger().Error("v33 upgrade: IBC escrow WBTC conversion failed; keeping user migration", "error", escrowErr)
 		} else {
+			result.EscrowsConverted = true
 			result.EscrowsMigrated = escrowsMigrated
 			result.EscrowsTotal = escrowsTotal
 		}
@@ -166,6 +171,14 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 	if err != nil {
 		return noResult, err
 	}
+	// The outcome decides whether returning WBTC vouchers are paid in the alloyed denom, so it is
+	// recorded in the block events and not only in the node log.
+	ctx.EventManager().EmitEvent(sdk.NewEvent(
+		EventTypeWBTCEscrowConversion,
+		sdk.NewAttribute(AttributeKeyConverted, strconv.FormatBool(result.EscrowsConverted)),
+		sdk.NewAttribute(AttributeKeyEscrows, strconv.Itoa(result.EscrowsMigrated)),
+		sdk.NewAttribute(AttributeKeyAmount, sdk.NewCoin(m.WBTCDenom, result.EscrowsTotal).String()),
+	))
 	return result, nil
 }
 
@@ -202,27 +215,22 @@ func depositHolders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigratio
 	return result
 }
 
-// convertIBCEscrows deposits the full WBTC balance of every IBC transfer escrow account among
-// holders into the transmuter in place, then moves the transfer module's accounted total escrow
-// from WBTC to the alloyed denom. All escrow deposits and accounting updates run in a single cache
-// context so that any failure rolls them all back without affecting the user-account migration.
+// convertIBCEscrows deposits the full WBTC balance of every IBC transfer escrow account into the
+// transmuter in place, then moves the transfer module's accounted total escrow from WBTC to the
+// alloyed denom. All escrow deposits and accounting updates run in a single cache context so that
+// any failure rolls them all back without affecting the user-account migration. The caller logs the
+// error.
 func convertIBCEscrows(
 	ctx sdk.Context,
 	keepers *keepers.AppKeepers,
 	m WBTCMigration,
 	transmuter sdk.AccAddress,
-	holders []sdk.AccAddress,
 ) (int, osmomath.Int, error) {
-	escrowHolders := transferEscrowHolders(ctx, keepers, holders)
-
 	converted := 0
 	convertedTotal := osmomath.ZeroInt()
-	err := osmoutils.ApplyFuncIfNoError(ctx, func(cacheCtx sdk.Context) error {
-		for _, escrow := range escrowHolders {
+	err := osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
+		for _, escrow := range transferEscrowsHolding(cacheCtx, keepers, m.WBTCDenom) {
 			coin := keepers.BankKeeper.GetBalance(cacheCtx, escrow, m.WBTCDenom)
-			if !coin.IsPositive() {
-				continue
-			}
 			if err := joinAsHolder(cacheCtx, keepers, transmuter, escrow, coin, m.AlloyedDenom); err != nil {
 				return fmt.Errorf("converting IBC escrow %s (%s): %w", escrow, coin, err)
 			}
@@ -252,26 +260,24 @@ func convertIBCEscrows(
 	return converted, convertedTotal, nil
 }
 
-// transferEscrowHolders returns the entries of holders that are IBC transfer escrow accounts.
-// Mainnet has more than 100,000 transfer channels, so we build a set of escrow addresses once and
-// intersect it with holders instead of reading a bank balance per channel.
-func transferEscrowHolders(ctx sdk.Context, keepers *keepers.AppKeepers, holders []sdk.AccAddress) []sdk.AccAddress {
+// transferEscrowsHolding returns the escrow account of every transfer channel that holds denom, in
+// channel store order. It reads the balance of each channel's escrow rather than relying on a holder
+// list, so that no escrow can be missed: the receive alias is only correct if every escrow was
+// converted. Mainnet has more than 100,000 transfer channels, which costs one balance read each.
+func transferEscrowsHolding(ctx sdk.Context, keepers *keepers.AppKeepers, denom string) []sdk.AccAddress {
 	channels := keepers.IBCKeeper.ChannelKeeper.GetAllChannelsWithPortPrefix(ctx, transfertypes.PortID)
-	escrows := make(map[string]struct{}, len(channels))
+	escrows := make([]sdk.AccAddress, 0, 64)
 	for _, ch := range channels {
+		// The prefix also matches ports whose name merely starts with the transfer port's.
 		if ch.PortId != transfertypes.PortID {
 			continue
 		}
-		escrows[string(transfertypes.GetEscrowAddress(transfertypes.PortID, ch.ChannelId))] = struct{}{}
-	}
-
-	matched := make([]sdk.AccAddress, 0, min(len(holders), len(escrows)))
-	for _, holder := range holders {
-		if _, ok := escrows[string(holder)]; ok {
-			matched = append(matched, holder)
+		escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, ch.ChannelId)
+		if keepers.BankKeeper.GetBalance(ctx, escrow, denom).IsPositive() {
+			escrows = append(escrows, escrow)
 		}
 	}
-	return matched
+	return escrows
 }
 
 // liftedLimiterBound is the bound a limiter is set to while the migration deposits. A weight is at

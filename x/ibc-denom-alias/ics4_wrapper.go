@@ -16,6 +16,10 @@ const codespace = "ibc-denom-alias"
 // over IBC on the configured chain.
 var ErrOutboundTransferDisabled = errorsmod.Register(codespace, 1, "outbound IBC transfer disabled")
 
+// ErrForwardDisabled is the error acknowledged for a returning voucher of the retired denom that
+// carries a packet-forward memo.
+var ErrForwardDisabled = errorsmod.Register(codespace, 2, "packet forwarding disabled for aliased denom")
+
 var _ porttypes.ICS4Wrapper = (*ICS4Wrapper)(nil)
 
 // ICS4Wrapper wraps the IBC channel keeper as the innermost send wrapper so that every ICS-20
