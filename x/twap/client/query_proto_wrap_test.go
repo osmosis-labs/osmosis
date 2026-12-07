@@ -55,6 +55,7 @@ func (suite *QueryTestSuite) TestQueryTwap() {
 		endTime            *time.Time
 		expectErr          bool
 		result             string
+		geometricResult    string
 	}{
 		{
 			name:            "non-existent pool",
@@ -124,6 +125,8 @@ func (suite *QueryTestSuite) TestQueryTwap() {
 			endTime:         &newBlockTime,
 
 			result: osmomath.OneDec().String(),
+			// GeometricTwap returns 0 when accumDiff is 0 (spot price == 1 => log2(1) == 0).
+			geometricResult: osmomath.ZeroDec().String(),
 		},
 		{
 			name:            "tokenA in terms of tokenB - no end time",
@@ -214,7 +217,11 @@ func (suite *QueryTestSuite) TestQueryTwap() {
 				suite.Require().Error(err, "expected error - GeometricTwap")
 			} else {
 				suite.Require().NoError(err, "unexpected error - GeometricTwap")
-				suite.Require().Equal(result.GeometricTwap.String(), result.GeometricTwap.String())
+				expectedGeometric := tc.result
+				if tc.geometricResult != "" {
+					expectedGeometric = tc.geometricResult
+				}
+				suite.Require().Equal(expectedGeometric, result.GeometricTwap.String())
 			}
 
 			resultToNow, err := client.GeometricTwapToNow(ctx, queryproto.GeometricTwapToNowRequest{

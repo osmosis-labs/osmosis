@@ -1,6 +1,7 @@
 package ante_test
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"math/rand"
@@ -11,6 +12,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/tx/signing"
+	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
@@ -19,6 +22,7 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/app"
 	"github.com/osmosis-labs/osmosis/v32/app/params"
 	"github.com/osmosis-labs/osmosis/v32/x/smart-account/ante"
+	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
 )
 
 // AuthenticatorSetPubKeyAnteSuite is a test suite for the authenticator and SetPubKey AnteDecorator.
@@ -115,8 +119,38 @@ func (s *AuthenticatorSetPubKeyAnteSuite) TestSetPubKeyAnte() {
 	antehandler := sdk.ChainAnteDecorators(spkd)
 
 	// Run the AnteDecorator on the transaction
-	_, err := antehandler(s.Ctx, tx, false)
+	ctx := s.Ctx.WithEventManager(sdk.NewEventManager())
+	newCtx, err := antehandler(ctx, tx, false)
 	s.Require().NoError(err)
+
+	sigTx, ok := tx.(authsigning.SigVerifiableTx)
+	s.Require().True(ok)
+	sigs, err := sigTx.GetSignaturesV2()
+	s.Require().NoError(err)
+	s.Require().Len(sigs, 2)
+
+	expectedSigners := []sdk.AccAddress{s.TestAccAddress[0], s.TestAccAddress[1]}
+	var expectedEvents sdk.Events
+	for i, sig := range sigs {
+		signerStr, err := s.OsmosisApp.AccountKeeper.AddressCodec().BytesToString(expectedSigners[i])
+		s.Require().NoError(err)
+		accSeq := fmt.Sprintf("%s/%d", signerStr, sig.Sequence)
+		singleSig, ok := sig.Data.(*signing.SingleSignatureData)
+		s.Require().True(ok)
+		encodedSig := base64.StdEncoding.EncodeToString(singleSig.Signature)
+
+		expectedEvents = append(expectedEvents,
+			sdk.NewEvent(sdk.EventTypeTx,
+				sdk.NewAttribute(sdk.AttributeKeyAccountSequence, accSeq),
+				sdk.NewAttribute(smartaccounttypes.AttributeKeyAccountSequenceAuthenticator, accSeq),
+			),
+			sdk.NewEvent(sdk.EventTypeTx,
+				sdk.NewAttribute(sdk.AttributeKeySignature, encodedSig),
+				sdk.NewAttribute(smartaccounttypes.AttributeKeySignatureAuthenticator, encodedSig),
+			),
+		)
+	}
+	s.Require().Equal(expectedEvents, newCtx.EventManager().Events())
 }
 
 // TestSetPubKeyAnteWithSenderNotSigner verifies that SetPubKey AnteDecorator correctly handles a non-signer sender.
@@ -146,10 +180,36 @@ func (s *AuthenticatorSetPubKeyAnteSuite) TestSetPubKeyAnteWithSenderNotSigner()
 	antehandler := sdk.ChainAnteDecorators(spkd)
 
 	// Run the AnteDecorator on the transaction
-	ctx, err := antehandler(s.Ctx, tx, false)
+	ctx := s.Ctx.WithEventManager(sdk.NewEventManager())
+	newCtx, err := antehandler(ctx, tx, false)
 	s.Require().NoError(err)
 
+	sigTx, ok := tx.(authsigning.SigVerifiableTx)
+	s.Require().True(ok)
+	sigs, err := sigTx.GetSignaturesV2()
+	s.Require().NoError(err)
+	s.Require().Len(sigs, 1)
+
+	signerStr, err := s.OsmosisApp.AccountKeeper.AddressCodec().BytesToString(s.TestAccAddress[4])
+	s.Require().NoError(err)
+	accSeq := fmt.Sprintf("%s/%d", signerStr, sigs[0].Sequence)
+	singleSig, ok := sigs[0].Data.(*signing.SingleSignatureData)
+	s.Require().True(ok)
+	encodedSig := base64.StdEncoding.EncodeToString(singleSig.Signature)
+
+	expectedEvents := sdk.Events{
+		sdk.NewEvent(sdk.EventTypeTx,
+			sdk.NewAttribute(sdk.AttributeKeyAccountSequence, accSeq),
+			sdk.NewAttribute(smartaccounttypes.AttributeKeyAccountSequenceAuthenticator, accSeq),
+		),
+		sdk.NewEvent(sdk.EventTypeTx,
+			sdk.NewAttribute(sdk.AttributeKeySignature, encodedSig),
+			sdk.NewAttribute(smartaccounttypes.AttributeKeySignatureAuthenticator, encodedSig),
+		),
+	}
+	s.Require().Equal(expectedEvents, newCtx.EventManager().Events())
+
 	// Ensure that the public key has not been set for a non-signer sender
-	pk, err := s.OsmosisApp.AccountKeeper.GetPubKey(ctx, s.TestAccAddress[4])
+	pk, err := s.OsmosisApp.AccountKeeper.GetPubKey(newCtx, s.TestAccAddress[4])
 	s.Require().Equal(pk, nil, "Public Key has not been set")
 }
