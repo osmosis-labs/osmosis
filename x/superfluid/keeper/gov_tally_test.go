@@ -91,7 +91,8 @@ func (s *KeeperTestSuite) TestGovTallyCountsSuperfluidDelegations() {
 }
 
 // TestIterateDelegationsReportsSuperfluidStake checks the delegations superfluid's IterateDelegations
-// hands to gov: native delegations first, then one synthetic delegation per bonded superfluid lock.
+// hands to gov: native delegations first, then one synthetic delegation per bonded superfluid lock,
+// with indexes counting up from zero across both and iteration ending when the callback says stop.
 func (s *KeeperTestSuite) TestIterateDelegationsReportsSuperfluidStake() {
 	s.SetupTest()
 	valAddrs := s.SetupValidators([]stakingtypes.BondStatus{stakingtypes.Bonded, stakingtypes.Bonded})
@@ -102,11 +103,13 @@ func (s *KeeperTestSuite) TestIterateDelegationsReportsSuperfluidStake() {
 	}, denoms)
 	s.Require().Len(interAccs, 2)
 	voter := delAddrs[0]
+	s.delegate(voter, valAddrs[0], osmomath.NewInt(4_000_000))
 	s.delegate(voter, valAddrs[1], osmomath.NewInt(5_000_000))
 
-	nativeDel, err := s.App.StakingKeeper.GetDelegation(s.Ctx, voter, valAddrs[1])
+	nativeDels, err := s.App.StakingKeeper.GetDelegatorDelegations(s.Ctx, voter, 10)
 	s.Require().NoError(err)
-	want := []stakingtypes.Delegation{nativeDel}
+	s.Require().Len(nativeDels, 2)
+	want := append([]stakingtypes.Delegation{}, nativeDels...)
 	for _, acc := range interAccs {
 		valAddr, err := sdk.ValAddressFromBech32(acc.ValAddr)
 		s.Require().NoError(err)
@@ -120,7 +123,8 @@ func (s *KeeperTestSuite) TestIterateDelegationsReportsSuperfluidStake() {
 	}
 
 	var got []stakingtypes.Delegation
-	err = s.App.SuperfluidKeeper.IterateDelegations(s.Ctx, voter, func(_ int64, del stakingtypes.DelegationI) bool {
+	err = s.App.SuperfluidKeeper.IterateDelegations(s.Ctx, voter, func(i int64, del stakingtypes.DelegationI) bool {
+		s.Require().Equal(int64(len(got)), i, "index")
 		got = append(got, stakingtypes.Delegation{
 			DelegatorAddress: del.GetDelegatorAddr(),
 			ValidatorAddress: del.GetValidatorAddr(),
@@ -130,7 +134,18 @@ func (s *KeeperTestSuite) TestIterateDelegationsReportsSuperfluidStake() {
 	})
 	s.Require().NoError(err)
 	s.Require().ElementsMatch(want, got)
-	s.Require().Equal(nativeDel, got[0], "native delegations come first")
+	s.Require().ElementsMatch(nativeDels, got[:len(nativeDels)], "native delegations come first")
+
+	// Stopping at every position, in the native and in the superfluid part, ends the iteration there.
+	for stopAt := range len(want) {
+		calls := 0
+		err := s.App.SuperfluidKeeper.IterateDelegations(s.Ctx, voter, func(i int64, _ stakingtypes.DelegationI) bool {
+			calls++
+			return i == int64(stopAt)
+		})
+		s.Require().NoError(err)
+		s.Require().Equal(stopAt+1, calls, "stop at %d", stopAt)
+	}
 }
 
 func (s *KeeperTestSuite) delegate(delAddr sdk.AccAddress, valAddr sdk.ValAddress, amount osmomath.Int) {
