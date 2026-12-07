@@ -56,21 +56,50 @@ func (k Keeper) GetExpectedDelegationAmount(ctx sdk.Context, acc types.Superflui
 // This method includes minting new osmo if the refreshed delegation amount has increased, and
 // instantly undelegating and burning if the refreshed delegation has decreased.
 func (k Keeper) RefreshIntermediaryDelegationAmounts(context context.Context, accs []types.SuperfluidIntermediaryAccount) {
+	if len(accs) == 0 {
+		return
+	}
+
 	ctx := sdk.UnwrapSDKContext(context)
-	// iterate over all intermedairy accounts - every (denom, validator) pair
+
+	// Hoist invariant params and cache per-validator / per-denom lookups for the loop.
+	unbondingTime, unbondingTimeErr := k.sk.UnbondingTime(ctx)
+	minRiskFactor := k.GetParams(ctx).MinimumRiskFactor
+
+	type validatorCacheEntry struct {
+		val stakingtypes.Validator
+		err error
+	}
+	valAddrCache := make(map[string]sdk.ValAddress)
+	validatorCache := make(map[string]validatorCacheEntry)
+	multiplierCache := make(map[string]osmomath.Dec)
+	assetErrCache := make(map[string]error)
+
+	// iterate over all intermediary accounts - every (denom, validator) pair
 	for _, acc := range accs {
 		mAddr := acc.GetAccAddress()
 
-		valAddress, err := sdk.ValAddressFromBech32(acc.ValAddr)
-		if err != nil {
-			panic(err)
+		valAddress, ok := valAddrCache[acc.ValAddr]
+		if !ok {
+			var err error
+			valAddress, err = sdk.ValAddressFromBech32(acc.ValAddr)
+			if err != nil {
+				panic(err)
+			}
+			valAddrCache[acc.ValAddr] = valAddress
 		}
 
-		validator, err := k.sk.GetValidator(ctx, valAddress)
-		if err != nil {
+		valEntry, ok := validatorCache[acc.ValAddr]
+		if !ok {
+			val, err := k.sk.GetValidator(ctx, valAddress)
+			valEntry = validatorCacheEntry{val: val, err: err}
+			validatorCache[acc.ValAddr] = valEntry
+		}
+		if valEntry.err != nil {
 			k.Logger(ctx).Error(fmt.Sprintf("validator not found or %s", acc.ValAddr))
 			continue
 		}
+		validator := valEntry.val
 
 		currentAmount := osmomath.NewInt(0)
 		delegation, err := k.sk.GetDelegation(ctx, mAddr, valAddress)
@@ -83,7 +112,44 @@ func (k Keeper) RefreshIntermediaryDelegationAmounts(context context.Context, ac
 			currentAmount = validator.TokensFromShares(delegation.Shares).RoundInt()
 		}
 
-		refreshedAmount, err := k.GetExpectedDelegationAmount(ctx, acc)
+		var refreshedAmount osmomath.Int
+		if unbondingTimeErr != nil {
+			err = unbondingTimeErr
+		} else {
+			totalSuperfluidDelegation := k.lk.GetPeriodLocksAccumulation(ctx, lockuptypes.QueryCondition{
+				LockQueryType: lockuptypes.ByDuration,
+				Denom:         stakingSyntheticDenom(acc.Denom, acc.ValAddr),
+				Duration:      unbondingTime,
+			})
+
+			multiplier, hasMult := multiplierCache[acc.Denom]
+			if !hasMult {
+				multiplier = k.GetOsmoEquivalentMultiplier(ctx, acc.Denom)
+				multiplierCache[acc.Denom] = multiplier
+			}
+
+			if multiplier.IsZero() {
+				refreshedAmount = osmomath.ZeroInt()
+				err = nil
+			} else {
+				assetErr, hasAsset := assetErrCache[acc.Denom]
+				if !hasAsset {
+					_, assetErr = k.GetSuperfluidAsset(ctx, acc.Denom)
+					assetErrCache[acc.Denom] = assetErr
+				}
+				if assetErr != nil {
+					// Match GetExpectedDelegationAmount, which returns a nil Int on error. Do not
+					// substitute zero here: that would undelegate and burn an existing delegation.
+					refreshedAmount = osmomath.Int{}
+					err = assetErr
+				} else {
+					decAmt := multiplier.Mul(totalSuperfluidDelegation.ToLegacyDec())
+					rounded := decAmt.RoundInt()
+					refreshedAmount = rounded.Sub(rounded.ToLegacyDec().Mul(minRiskFactor).RoundInt())
+					err = nil
+				}
+			}
+		}
 		if err != nil {
 			ctx.Logger().Error("Error in GetExpectedDelegationAmount (likely that underlying LP share is no longer superfluid capable), state update reverted", err)
 		}
@@ -93,6 +159,9 @@ func (k Keeper) RefreshIntermediaryDelegationAmounts(context context.Context, ac
 			err = k.mintOsmoTokensAndDelegate(ctx, adjustment, acc)
 			if err != nil {
 				ctx.Logger().Error("Error in mintOsmoTokensAndDelegate, state update reverted", err)
+			} else {
+				// Invalidate cached validator since delegation mutated its tokens/shares.
+				delete(validatorCache, acc.ValAddr)
 			}
 		} else if currentAmount.GT(refreshedAmount) {
 			// In this case, we want to change the IA's delegated balance to be refreshed Amount
@@ -104,6 +173,9 @@ func (k Keeper) RefreshIntermediaryDelegationAmounts(context context.Context, ac
 			err := k.forceUndelegateAndBurnOsmoTokens(ctx, adjustment, acc)
 			if err != nil {
 				ctx.Logger().Error("Error in forceUndelegateAndBurnOsmoTokens, state update reverted", err)
+			} else {
+				// Invalidate cached validator since undelegation mutated its tokens/shares.
+				delete(validatorCache, acc.ValAddr)
 			}
 		} else {
 			ctx.Logger().Debug("Intermediary account already has correct delegation amount?" +

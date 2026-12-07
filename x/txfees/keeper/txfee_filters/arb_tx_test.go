@@ -111,3 +111,82 @@ func (suite *KeeperTestSuite) TestIsArbTxLooseAuthz_OtherMsg() {
 	_, isArb := txfee_filters.IsArbTxLooseAuthz(executeMsg, executeMsg.Funds[0].Denom, map[types.LiquidityChangeType]bool{})
 	suite.Require().False(isArb)
 }
+
+func (suite *KeeperTestSuite) TestIsArbTxLooseAuthz_FastPathAndEdgeCases() {
+	tests := []struct {
+		name          string
+		msgJSON       string
+		fundDenom     string
+		prevSwapDenom string
+		expectedArb   bool
+	}{
+		{
+			name:        "fast-reject non-swap message without swap key",
+			msgJSON:     `{"claim_rewards":{"pool_id":1}}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "non-swap message mentioning swap as non-object value",
+			msgJSON:     `{"action":"swap"}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "swap object with empty token_out_min_amount is not affiliate swap",
+			msgJSON:     `{"swap":{"routes":[{"pool_id":1,"token_out_denom":"uosmo"}],"token_out_min_amount":{}}}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "swap object with empty input_coin is not contract swap",
+			msgJSON:     `{"swap":{"input_coin":{},"output_denom":"uosmo"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "non-arb affiliate swap with different in/out denoms",
+			msgJSON:     `{"swap":{"routes":[{"pool_id":1,"token_out_denom":"uatom"}],"token_out_min_amount":{"denom":"uatom","amount":"100"},"fee_percentage":"0"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "non-arb contract swap with different in/out denoms",
+			msgJSON:     `{"swap":{"input_coin":{"denom":"uosmo","amount":"100"},"output_denom":"uatom"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: false,
+		},
+		{
+			name:        "arb contract swap where fund denom matches output denom",
+			msgJSON:     `{"swap":{"input_coin":{"denom":"uatom","amount":"100"},"output_denom":"uosmo"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: true,
+		},
+		{
+			name:        "arb contract swap with unicode-escaped swap key is not fast-rejected",
+			msgJSON:     `{"swap":{"input_coin":{"denom":"uosmo","amount":"100"},"output_denom":"uosmo"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: true,
+		},
+		{
+			name:          "arb multi-msg contract swap with different swap in denom",
+			msgJSON:       `{"swap":{"input_coin":{"denom":"uatom","amount":"100"},"output_denom":"uusdc"}}`,
+			fundDenom:     "uatom",
+			prevSwapDenom: "uosmo",
+			expectedArb:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		suite.Run(tc.name, func() {
+			executeMsg := &wasmtypes.MsgExecuteContract{
+				Contract: "osmo1etpha3a65tds0hmn3wfjeag6wgxgrkuwg2zh94cf5hapz7mz04dq6c25s5",
+				Sender:   "osmo1dldrxz5p8uezxz3qstpv92de7wgfp7hvr72dcm",
+				Funds:    sdk.NewCoins(sdk.NewCoin(tc.fundDenom, osmomath.NewInt(1000))),
+				Msg:      []byte(tc.msgJSON),
+			}
+			_, isArb := txfee_filters.IsArbTxLooseAuthz(executeMsg, tc.prevSwapDenom, map[types.LiquidityChangeType]bool{})
+			suite.Require().Equal(tc.expectedArb, isArb)
+		})
+	}
+}
