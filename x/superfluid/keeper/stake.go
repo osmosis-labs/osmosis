@@ -587,7 +587,7 @@ func (k Keeper) forceUndelegateAndBurnOsmoTokens(ctx sdk.Context,
 		return err
 	}
 	err = osmoutils.ApplyFuncIfNoError(ctx, func(cacheCtx sdk.Context) error {
-		undelegatedCoins, err := k.sk.InstantUndelegate(cacheCtx, intermediaryAcc.GetAccAddress(), valAddr, shares)
+		undelegatedCoins, err := k.instantUndelegate(cacheCtx, intermediaryAcc.GetAccAddress(), valAddr, shares)
 		if err != nil {
 			return err
 		}
@@ -636,20 +636,24 @@ func (k Keeper) TotalBondedTokens(ctx context.Context) (osmomath.Int, error) {
 
 // IterateDelegations implements govtypes.StakingKeeper
 // Iterates through staking keeper's delegations, and then all of the superfluid delegations.
+// The index passed to fn counts every delegation reported so far, native and superfluid, and
+// iteration ends as soon as fn returns true.
 func (k Keeper) IterateDelegations(context context.Context, delegator sdk.AccAddress, fn func(int64, stakingtypes.DelegationI) bool) error {
 	ctx := sdk.UnwrapSDKContext(context)
 	// call the callback with the non-superfluid delegations
 	var index int64
-	err := k.sk.IterateDelegations(ctx, delegator, func(i int64, delegation stakingtypes.DelegationI) (stop bool) {
-		index = i
-		return fn(i, delegation)
+	stopped := false
+	err := k.sk.IterateDelegations(ctx, delegator, func(_ int64, delegation stakingtypes.DelegationI) (stop bool) {
+		stopped = fn(index, delegation)
+		index++
+		return stopped
 	})
-	if err != nil {
+	if err != nil || stopped {
 		return err
 	}
 
 	synthlocks := k.lk.GetAllSyntheticLockupsByAddr(ctx, delegator)
-	for i, lock := range synthlocks {
+	for _, lock := range synthlocks {
 		// get locked coin from the lock ID
 		interim, ok := k.GetIntermediaryAccountFromLockId(ctx, lock.UnderlyingLockId)
 		if !ok {
@@ -702,8 +706,10 @@ func (k Keeper) IterateDelegations(context context.Context, delegator sdk.AccAdd
 			Shares:           shares,
 		}
 
-		// if valid delegation has been found, increment delegation index
-		fn(index+int64(i), delegation)
+		if fn(index, delegation) {
+			return nil
+		}
+		index++
 	}
 	return nil
 }
