@@ -17,8 +17,8 @@ import (
 
 // CreateUpgradeHandler returns the v33 upgrade handler. After the module migrations it recovers the
 // HUAHUA held by gauges 1954-1959 (see HuahuaStuckGauges), raises every validator's commission to
-// MinCommissionRate and, on mainnet, moves OSMO to the burn address and migrates native WBTC holders
-// to allBTC (see MigrateWBTCToAllBTC).
+// MinCommissionRate and, on mainnet, moves OSMO to the burn address and migrates native WBTC held
+// by user accounts and IBC transfer escrows to allBTC (see MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,

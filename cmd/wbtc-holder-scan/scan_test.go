@@ -74,13 +74,14 @@ func (s *ScanTestSuite) TestScanFindsUnindexedHoldersAndClassifies() {
 	s.Require().Equal("no_pubkey_other", byAddr[noPubKey.String()].Category)
 	s.Require().False(byAddr[noPubKey.String()].WouldMigrate)
 	s.Require().Equal("ibc_escrow", byAddr[escrow.String()].Category)
-	s.Require().False(byAddr[escrow.String()].WouldMigrate)
+	s.Require().True(byAddr[escrow.String()].WouldMigrate)
 	moduleAddr := s.App.AccountKeeper.GetModuleAddress(incentivestypes.ModuleName)
 	s.Require().Equal("module_account", byAddr[moduleAddr.String()].Category)
 
-	s.Require().Equal(2, r.WouldMigrate.Accounts)
-	s.Require().Equal(osmomath.NewInt(1_300), r.WouldMigrate.Amount)
+	s.Require().Equal(3, r.WouldMigrate.Accounts)
+	s.Require().Equal(osmomath.NewInt(51_300), r.WouldMigrate.Amount)
 	s.Require().Equal(CategoryTotal{Accounts: 2, Amount: math.NewInt(1_300)}, r.Categories["user_pubkey"])
+	s.Require().Equal(CategoryTotal{Accounts: 1, Amount: math.NewInt(50_000)}, r.Categories["ibc_escrow"])
 }
 
 // userWithPubKey creates an account that has signed a transaction, i.e. has a public key set.

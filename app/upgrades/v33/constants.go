@@ -2,6 +2,7 @@ package v33
 
 import (
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/v32/app/keepers"
 	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
 
 	store "cosmossdk.io/store/types"
@@ -12,7 +13,7 @@ const UpgradeName = "v33"
 
 const (
 	// MainnetChainID is the chain on which the OSMO burn and WBTC migration run.
-	MainnetChainID = "osmosis-1"
+	MainnetChainID = keepers.MainnetChainID
 	// OsmoBurnAddress is the null address used to burn OSMO.
 	OsmoBurnAddress = "osmo1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmcn030"
 )
@@ -69,28 +70,30 @@ var HuahuaStuckGauges = []struct {
 //
 // The spendable native WBTC of every account that has a public key, apart from the WBTC issuer's
 // merchants and custodian, is deposited into the allBTC alloy transmuter on its behalf (join_pool),
-// which mints the same amount of allBTC back to the account. Accounts without a public key are
-// skipped. Most are protocol accounts (module accounts, pools, contracts, IBC escrows, CL spread
-// reward and incentive addresses, ICA host accounts) whose WBTC balance is owed to someone else. The
-// rest have never signed a transaction; they keep their WBTC and can join the transmuter themselves.
+// which mints the same amount of allBTC back to the account. IBC transfer escrow accounts holding
+// WBTC are also converted in place to allBTC, and their accounted total escrow is moved from WBTC
+// to allBTC so returning WBTC vouchers and refunds settle in allBTC through the denom-alias
+// middleware. Other accounts without a public key are skipped. Most are protocol accounts (module
+// accounts, pools, contracts, CL spread reward and incentive addresses, ICA host accounts) whose
+// WBTC balance is owed to someone else. The rest have never signed a transaction; they keep their
+// WBTC and can join the transmuter themselves.
 //
 // The transmuter's WBTC limiters would reject deposits that push WBTC's weight past their bounds.
-// The gov module, the transmuter's admin, lifts the WBTC limiters for the deposits, and their
-// configured bounds are restored once the deposits are done.
+// The gov module, the transmuter's admin, lifts the WBTC limiters for the user and escrow deposits,
+// and their configured bounds are restored once the deposits are done.
 const (
-
 	// WBTCDenom is native WBTC, issued on Osmosis through tokenfactory.
-	WBTCDenom = "factory/" + WBTCIssuerAddress + "/wbtc"
+	WBTCDenom = keepers.WBTCDenom
 
 	// WBTCIssuerAddress is the WBTC controller contract. Its merchants and custodian hold WBTC that
 	// backs mints and burns, so they are not migrated.
-	WBTCIssuerAddress = "osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743"
+	WBTCIssuerAddress = keepers.WBTCIssuerAddress
 
 	// AllBTCTransmuterAddress is the alloy transmuter contract that mints allBTC.
-	AllBTCTransmuterAddress = "osmo1z6r6qdknhgsc0zeracktgpcxf43j6sekq07nw8sxduc9lg0qjjlqfu25e3"
+	AllBTCTransmuterAddress = keepers.AllBTCTransmuterAddress
 
 	// AllBTCDenom is the alloyed denom minted by AllBTCTransmuterAddress.
-	AllBTCDenom = "factory/" + AllBTCTransmuterAddress + "/alloyed/allBTC"
+	AllBTCDenom = keepers.AllBTCDenom
 
 	// maxWBTCIssuerMembers bounds the merchant list read from the WBTC issuer.
 	maxWBTCIssuerMembers = 100

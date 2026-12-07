@@ -16,6 +16,7 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
 	v33 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v33"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
 	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
 )
 
@@ -123,31 +124,169 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCUnindexedHolders() {
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, emptied, alloyed).IsZero())
 }
 
-// TestMigrateWBTCToAllBTCKeepsIBCEscrow checks that WBTC escrowed for a counterparty chain stays in
-// the escrow, so tokens returning from that chain can still be unescrowed.
-func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCKeepsIBCEscrow() {
+// TestMigrateWBTCToAllBTCConvertsIBCEscrows checks that IBC transfer escrow accounts holding WBTC
+// are converted in place to allBTC, both total-escrow counters are updated, non-transfer channels
+// are ignored, and returning WBTC vouchers settle in allBTC through the denom-alias middleware.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCConvertsIBCEscrows() {
 	transmuter, alloyed := s.prepareWBTCTransmuter()
 
-	escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
-	escrowed := sdk.NewInt64Coin(v33.WBTCDenom, 8_692_065)
-	s.FundAcc(escrow, sdk.NewCoins(escrowed))
-	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, escrowed)
+	s.setTransferChannel("channel-0", "channel-141")
+	s.setTransferChannel("channel-1", "channel-200")
+	// A non-transfer channel whose derived address holds WBTC must not be touched.
+	s.App.IBCKeeper.ChannelKeeper.SetChannel(s.Ctx, "icahost", "channel-0", channeltypes.Channel{
+		State: channeltypes.OPEN, Ordering: channeltypes.ORDERED,
+		Counterparty: channeltypes.NewCounterparty("icacontroller", "channel-0"), ConnectionHops: []string{"connection-0"}, Version: "ics27-1",
+	})
+
+	escrow0 := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
+	escrow1 := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-1")
+	icaEscrow := transfertypes.GetEscrowAddress("icahost", "channel-0")
+
+	amt0 := sdk.NewInt64Coin(v33.WBTCDenom, 8_692_065)
+	amt1 := sdk.NewInt64Coin(v33.WBTCDenom, 1_307_935)
+	icaAmt := sdk.NewInt64Coin(v33.WBTCDenom, 500)
+	s.FundAcc(escrow0, sdk.NewCoins(amt0))
+	s.FundAcc(escrow1, sdk.NewCoins(amt1))
+	s.FundAcc(icaEscrow, sdk.NewCoins(icaAmt))
+
+	prevWBTC := sdk.NewCoin(v33.WBTCDenom, amt0.Amount.Add(amt1.Amount))
+	existingAllBTC := sdk.NewInt64Coin(alloyed, 42_000)
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, prevWBTC)
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, existingAllBTC)
 
 	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
 	s.Require().Zero(result.Migrated)
-	s.Require().Equal(escrowed, s.App.BankKeeper.GetBalance(s.Ctx, escrow, v33.WBTCDenom))
+	s.Require().Equal(2, result.EscrowsMigrated)
+	s.Require().Equal(prevWBTC.Amount, result.EscrowsTotal)
 
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow0, v33.WBTCDenom).IsZero())
+	s.Require().Equal(amt0.Amount, s.App.BankKeeper.GetBalance(s.Ctx, escrow0, alloyed).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow1, v33.WBTCDenom).IsZero())
+	s.Require().Equal(amt1.Amount, s.App.BankKeeper.GetBalance(s.Ctx, escrow1, alloyed).Amount)
+	s.Require().Equal(icaAmt, s.App.BankKeeper.GetBalance(s.Ctx, icaEscrow, v33.WBTCDenom))
+
+	s.Require().True(s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, v33.WBTCDenom).IsZero())
+	s.Require().Equal(
+		existingAllBTC.Amount.Add(prevWBTC.Amount),
+		s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed).Amount,
+	)
+
+	// Returning a WBTC voucher through the denom-alias middleware unescrows allBTC to the receiver.
+	aliasStack := ibcdenomalias.NewIBCModule(s.App.TransferStack, s.App.TransferKeeper, s.Ctx.ChainID(), v33.WBTCDenom, alloyed)
 	receiver := s.TestAccs[1]
+	data := transfertypes.NewFungibleTokenPacketData("transfer/channel-141/"+v33.WBTCDenom, amt0.Amount.String(), "cosmos1sender", receiver.String(), "")
 	packet := channeltypes.Packet{
 		Sequence:           1,
 		SourcePort:         transfertypes.PortID,
 		SourceChannel:      "channel-141",
 		DestinationPort:    transfertypes.PortID,
 		DestinationChannel: "channel-0",
+		Data:               data.GetBytes(),
 	}
-	data := transfertypes.NewFungibleTokenPacketData("transfer/channel-141/"+v33.WBTCDenom, escrowed.Amount.String(), "cosmos1sender", receiver.String(), "")
-	s.Require().NoError(s.App.TransferKeeper.OnRecvPacket(s.Ctx, packet, data))
-	s.Require().Equal(escrowed, s.App.BankKeeper.GetBalance(s.Ctx, receiver, v33.WBTCDenom))
+	ack := aliasStack.OnRecvPacket(s.Ctx, packet, receiver)
+	s.Require().True(ack.Success())
+	s.Require().Equal(amt0.Amount, s.App.BankKeeper.GetBalance(s.Ctx, receiver, alloyed).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow0, alloyed).IsZero())
+	s.Require().Equal(
+		existingAllBTC.Amount.Add(amt1.Amount),
+		s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed).Amount,
+	)
+}
+
+// TestMigrateWBTCToAllBTCEscrowFailureRollsBackAllEscrows checks that a single failing escrow
+// deposit rolls back every escrow conversion and accounting change while keeping user migrations.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCEscrowFailureRollsBackAllEscrows() {
+	transmuter, alloyed := s.prepareWBTCTransmuter()
+
+	user := s.newUser()
+	s.FundAcc(user, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 5_000)))
+
+	s.setTransferChannel("channel-0", "channel-10")
+	s.setTransferChannel("channel-1", "channel-11")
+	goodEscrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
+	badEscrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-1")
+
+	goodAmt := osmomath.NewInt(10_000)
+	// Exceeds the transmuter's Uint128 limit so joining as badEscrow fails.
+	tooLarge := osmomath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 128))
+	s.FundAcc(goodEscrow, sdk.NewCoins(sdk.NewCoin(v33.WBTCDenom, goodAmt)))
+	s.FundAcc(badEscrow, sdk.NewCoins(sdk.NewCoin(v33.WBTCDenom, tooLarge)))
+
+	prevWBTC := sdk.NewCoin(v33.WBTCDenom, goodAmt.Add(tooLarge))
+	existingAllBTC := sdk.NewInt64Coin(alloyed, 123)
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, prevWBTC)
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, existingAllBTC)
+
+	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
+	s.Require().Equal(1, result.Migrated)
+	s.Require().Equal(osmomath.NewInt(5_000), result.Total)
+	s.Require().Zero(result.EscrowsMigrated)
+	s.Require().True(result.EscrowsTotal.IsZero())
+
+	// User migration stayed.
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, user, v33.WBTCDenom).IsZero())
+	s.Require().Equal(osmomath.NewInt(5_000), s.App.BankKeeper.GetBalance(s.Ctx, user, alloyed).Amount)
+
+	// Both escrows and both totals were rolled back untouched.
+	s.Require().Equal(goodAmt, s.App.BankKeeper.GetBalance(s.Ctx, goodEscrow, v33.WBTCDenom).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, goodEscrow, alloyed).IsZero())
+	s.Require().Equal(tooLarge, s.App.BankKeeper.GetBalance(s.Ctx, badEscrow, v33.WBTCDenom).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, badEscrow, alloyed).IsZero())
+	s.Require().Equal(prevWBTC, s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, v33.WBTCDenom))
+	s.Require().Equal(existingAllBTC, s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed))
+}
+
+// TestMigrateWBTCToAllBTCEscrowDonationSucceeds checks that an escrow holding more WBTC than
+// accounted by TransferKeeper (e.g. a direct donation) converts its full balance while moving only
+// the accounted amount to the allBTC total escrow.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCEscrowDonationSucceeds() {
+	transmuter, alloyed := s.prepareWBTCTransmuter()
+
+	s.setTransferChannel("channel-0", "channel-141")
+	escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
+	accounted := osmomath.NewInt(100_000)
+	donation := osmomath.NewInt(25_000)
+	s.FundAcc(escrow, sdk.NewCoins(sdk.NewCoin(v33.WBTCDenom, accounted.Add(donation))))
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, sdk.NewCoin(v33.WBTCDenom, accounted))
+
+	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
+	s.Require().Equal(1, result.EscrowsMigrated)
+	s.Require().Equal(accounted.Add(donation), result.EscrowsTotal)
+
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow, v33.WBTCDenom).IsZero())
+	s.Require().Equal(accounted.Add(donation), s.App.BankKeeper.GetBalance(s.Ctx, escrow, alloyed).Amount)
+	s.Require().True(s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, v33.WBTCDenom).IsZero())
+	s.Require().Equal(accounted, s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed).Amount)
+}
+
+// TestMigrateWBTCToAllBTCEscrowShortfallAborts checks that if the converted escrow sum is below
+// TransferKeeper's accounted WBTC total, the escrow conversion rolls back while user migrations
+// remain committed.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCEscrowShortfallAborts() {
+	transmuter, alloyed := s.prepareWBTCTransmuter()
+
+	user := s.newUser()
+	s.FundAcc(user, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 2_000)))
+
+	s.setTransferChannel("channel-0", "channel-141")
+	escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
+	escrowBal := sdk.NewInt64Coin(v33.WBTCDenom, 1_000)
+	accounted := sdk.NewInt64Coin(v33.WBTCDenom, 2_000)
+	s.FundAcc(escrow, sdk.NewCoins(escrowBal))
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, accounted)
+
+	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
+	s.Require().Equal(1, result.Migrated)
+	s.Require().Equal(osmomath.NewInt(2_000), result.Total)
+	s.Require().Zero(result.EscrowsMigrated)
+	s.Require().True(result.EscrowsTotal.IsZero())
+
+	// User migration stayed; escrow and accounting rolled back.
+	s.Require().Equal(osmomath.NewInt(2_000), s.App.BankKeeper.GetBalance(s.Ctx, user, alloyed).Amount)
+	s.Require().Equal(escrowBal, s.App.BankKeeper.GetBalance(s.Ctx, escrow, v33.WBTCDenom))
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow, alloyed).IsZero())
+	s.Require().Equal(accounted, s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, v33.WBTCDenom))
+	s.Require().True(s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed).IsZero())
 }
 
 // TestMigrateWBTCToAllBTCKeepsCLSpreadRewards checks that WBTC spread rewards accrued by a CL pool
@@ -215,11 +354,24 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCLiftsLimiters() {
 	s.FundAcc(firstUser, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 1_000_000_000)))
 	s.FundAcc(secondUser, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 500_000_000)))
 
+	// An IBC transfer escrow whose deposit would also trip the limiters if they were not lifted.
+	s.setTransferChannel("channel-0", "channel-141")
+	escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, "channel-0")
+	escrowCoin := sdk.NewInt64Coin(v33.WBTCDenom, 750_000_000)
+	s.FundAcc(escrow, sdk.NewCoins(escrowCoin))
+	s.App.TransferKeeper.SetTotalEscrowForDenom(s.Ctx, escrowCoin)
+
 	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
 	s.Require().Equal(2, result.Migrated)
 	s.Require().Equal(0, result.Failed)
+	s.Require().Equal(1, result.EscrowsMigrated)
+	s.Require().Equal(escrowCoin.Amount, result.EscrowsTotal)
 	s.Require().Equal(osmomath.NewInt(1_000_000_000), s.App.BankKeeper.GetBalance(s.Ctx, firstUser, alloyed).Amount)
 	s.Require().Equal(osmomath.NewInt(500_000_000), s.App.BankKeeper.GetBalance(s.Ctx, secondUser, alloyed).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, escrow, v33.WBTCDenom).IsZero())
+	s.Require().Equal(escrowCoin.Amount, s.App.BankKeeper.GetBalance(s.Ctx, escrow, alloyed).Amount)
+	s.Require().True(s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, v33.WBTCDenom).IsZero())
+	s.Require().Equal(escrowCoin.Amount, s.App.TransferKeeper.GetTotalEscrowForDenom(s.Ctx, alloyed).Amount)
 
 	// The limiters are back to their configured bounds and reject WBTC deposits again.
 	s.Require().Equal(boundsOf(limitersBefore), boundsOf(s.listLimiters(transmuter)))
@@ -419,6 +571,17 @@ func (s *UpgradeTestSuite) tryJoinTransmuter(transmuter string, coin sdk.Coin) e
 	s.FundAcc(sender, sdk.NewCoins(coin))
 	_, err := s.App.ContractKeeper.Execute(s.Ctx, sdk.MustAccAddressFromBech32(transmuter), sender, []byte(`{"join_pool": {}}`), sdk.NewCoins(coin))
 	return err
+}
+
+// setTransferChannel stores an open ICS-20 transfer channel in ChannelKeeper.
+func (s *UpgradeTestSuite) setTransferChannel(channelID, counterpartyChannelID string) {
+	s.App.IBCKeeper.ChannelKeeper.SetChannel(s.Ctx, transfertypes.PortID, channelID, channeltypes.Channel{
+		State:          channeltypes.OPEN,
+		Ordering:       channeltypes.UNORDERED,
+		Counterparty:   channeltypes.NewCounterparty(transfertypes.PortID, counterpartyChannelID),
+		ConnectionHops: []string{"connection-0"},
+		Version:        transfertypes.Version,
+	})
 }
 
 // transmuterPoolID returns the cosmwasm pool ID of the given contract.

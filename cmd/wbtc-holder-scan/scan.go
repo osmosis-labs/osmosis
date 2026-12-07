@@ -24,6 +24,8 @@ const maxIssuerMembers = 100
 // progressEvery is how often (in scanned balance entries) a progress line is written.
 const progressEvery = 5_000_000
 
+const categoryIBCEscrow = "ibc_escrow"
+
 // Config selects the denom to scan and the contracts that define its special accounts.
 type Config struct {
 	Denom      string
@@ -139,7 +141,11 @@ func (r *Report) add(h Holder) {
 	r.Categories[h.Category] = c
 	if h.WouldMigrate {
 		r.WouldMigrate.Accounts++
-		r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Spendable)
+		if h.Category == categoryIBCEscrow {
+			r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Amount)
+		} else {
+			r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Spendable)
+		}
 	}
 }
 
@@ -280,7 +286,7 @@ func querySmart(ctx sdk.Context, k *keepers.AppKeepers, contract sdk.AccAddress,
 }
 
 // classify fills in the account facts for one holder and decides whether the v33 migration, with
-// the pubkey filter and issuer exclusions, would move its balance.
+// the pubkey filter, IBC transfer escrow conversion, and issuer exclusions, would move its balance.
 func classify(ctx sdk.Context, k *keepers.AppKeepers, addr string, amount osmomath.Int, denom string, tags []string) Holder {
 	acc := sdk.MustAccAddressFromBech32(addr)
 	h := Holder{Address: addr, Amount: amount, Spendable: osmomath.ZeroInt(), Tags: tags, AccountType: "none"}
@@ -297,7 +303,8 @@ func classify(ctx sdk.Context, k *keepers.AppKeepers, addr string, amount osmoma
 		h.Spendable = k.BankKeeper.SpendableCoin(ctx, acc, denom).Amount
 	}
 	h.Category = category(h)
-	h.WouldMigrate = h.Category == "user_pubkey" && h.Spendable.IsPositive()
+	h.WouldMigrate = (h.Category == "user_pubkey" && h.Spendable.IsPositive()) ||
+		(h.Category == categoryIBCEscrow && h.Amount.IsPositive())
 	return h
 }
 
@@ -319,7 +326,7 @@ func category(h Holder) string {
 	case h.IsICA:
 		return "ica_host_account"
 	case hasTagPrefix(h.Tags, "ibc_escrow:"):
-		return "ibc_escrow"
+		return categoryIBCEscrow
 	case hasTagPrefix(h.Tags, "cl_spread_rewards:"):
 		return "cl_spread_rewards"
 	case hasTagPrefix(h.Tags, "cl_incentives:"):

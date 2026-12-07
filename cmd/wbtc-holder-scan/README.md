@@ -49,9 +49,10 @@ The tool only reads state. It never commits to the database.
 | `holders.csv` | every holder: amount, spendable amount, whether it is in the denom index, category, whether v33 would migrate it, account facts, tags |
 | `unindexed.txt` | holders missing from the denom index, one `address amount` per line |
 
-`would_migrate` applies the proposed v33 rule. The account must have a public key and spendable
-WBTC. It must not be a module account, contract, ICA host account, IBC escrow, CL pool
-sub-address, WBTC merchant, WBTC custodian, or the allBTC transmuter.
+`would_migrate` applies the proposed v33 rule. A holder migrates either if it is a user account with
+a public key and spendable WBTC (not a module account, contract, ICA host account, CL pool
+sub-address, WBTC merchant, WBTC custodian, or the allBTC transmuter), or if it is an IBC transfer
+escrow account holding WBTC (converted in place to allBTC).
 
 ## Refreshing the v33 unindexed holder list
 

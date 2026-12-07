@@ -8,6 +8,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
+	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
@@ -43,15 +44,19 @@ type WBTCMigration struct {
 
 // WBTCMigrationResult summarizes a WBTC to allBTC migration.
 type WBTCMigrationResult struct {
-	// Migrated is the number of accounts whose WBTC was deposited into the transmuter.
+	// Migrated is the number of user accounts whose WBTC was deposited into the transmuter.
 	Migrated int
 	// Skipped is the number of holders that are excluded, are not user accounts, or have no spendable
 	// WBTC.
 	Skipped int
 	// Failed is the number of user accounts whose deposit failed and was rolled back.
 	Failed int
-	// Total is the amount of WBTC deposited into the transmuter.
+	// Total is the amount of WBTC deposited into the transmuter for user accounts.
 	Total osmomath.Int
+	// EscrowsMigrated is the number of IBC transfer escrow accounts converted in place.
+	EscrowsMigrated int
+	// EscrowsTotal is the amount of WBTC converted in place for IBC transfer escrow accounts.
+	EscrowsTotal osmomath.Int
 }
 
 // migrateWBTCAndLog runs the mainnet WBTC migration and logs the outcome. The migration is not
@@ -69,7 +74,9 @@ func migrateWBTCAndLog(ctx sdk.Context, keepers *keepers.AppKeepers) {
 	}
 	ctx.Logger().Info("v33 upgrade: WBTC migrated to allBTC",
 		"migrated", result.Migrated, "skipped", result.Skipped, "failed", result.Failed,
-		"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String())
+		"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String(),
+		"escrows_migrated", result.EscrowsMigrated,
+		"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String())
 }
 
 // mainnetWBTCMigration returns the osmosis-1 migration: the issuer's merchants and custodian are
@@ -97,20 +104,27 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 // MigrateWBTCToAllBTC deposits the spendable WBTC of every user account into the alloy transmuter
 // with join_pool, executed as the account, so the account receives the alloyed denom in return. A
 // user account is one with a public key that is not excluded, a module account or a contract (see
-// isUserAccount). Each deposit runs in its own cache context: a failed deposit is logged and rolled
-// back without affecting the others.
+// isUserAccount). Each user deposit runs in its own cache context: a failed deposit is logged and
+// rolled back without affecting the others.
+//
+// After the user deposits and before the limiters are restored, IBC transfer escrow accounts that
+// hold WBTC are converted in place in their own all-or-nothing cache context, and the transfer
+// module's accounted total escrow is moved from WBTC to the alloyed denom. If the escrow
+// conversion fails, its changes are rolled back and logged at error level while the user-account
+// migration is kept.
 //
 // The transmuter's limiters reject a deposit that pushes WBTC's weight in the pool past their bound,
 // and the migration raises WBTC's weight well above its current level. The migration therefore lifts
-// the WBTC limiters as m.Admin before depositing and restores their configured bounds afterwards. Limiters of the other assets are left alone: depositing WBTC only lowers their weight,
+// the WBTC limiters as m.Admin before depositing and restores their configured bounds afterwards.
+// Limiters of the other assets are left alone: depositing WBTC only lowers their weight,
 // and the transmuter only enforces a limiter when the weight rises. Lifting, depositing and restoring
 // are applied together or not at all, so the limiters are never left lifted.
 //
 // An error is returned, with no state changed, if the transmuter fails pre-flight (it does not
-// accept WBTC, m.Admin is not its admin, or a WBTC limiter has an unknown type), or the limiters cannot be lifted or
-// restored.
+// accept WBTC, m.Admin is not its admin, or a WBTC limiter has an unknown type), or the limiters
+// cannot be lifted or restored.
 func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration) (WBTCMigrationResult, error) {
-	noResult := WBTCMigrationResult{Total: osmomath.ZeroInt()}
+	noResult := WBTCMigrationResult{Total: osmomath.ZeroInt(), EscrowsTotal: osmomath.ZeroInt()}
 	transmuterAddr, err := sdk.AccAddressFromBech32(m.Transmuter)
 	if err != nil {
 		return noResult, fmt.Errorf("transmuter address: %w", err)
@@ -137,6 +151,13 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 			return fmt.Errorf("lifting %s limiters: %w", m.WBTCDenom, err)
 		}
 		result = depositHolders(cacheCtx, keepers, m, transmuterAddr, holders)
+		escrowsMigrated, escrowsTotal, escrowErr := convertIBCEscrows(cacheCtx, keepers, m, transmuterAddr, holders)
+		if escrowErr != nil {
+			cacheCtx.Logger().Error("v33 upgrade: IBC escrow WBTC conversion failed; keeping user migration", "error", escrowErr)
+		} else {
+			result.EscrowsMigrated = escrowsMigrated
+			result.EscrowsTotal = escrowsTotal
+		}
 		if err := setLimiterBounds(cacheCtx, keepers, transmuterAddr, m.Admin, m.WBTCDenom, limiters, false); err != nil {
 			return fmt.Errorf("restoring %s limiters: %w", m.WBTCDenom, err)
 		}
@@ -151,7 +172,7 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 // depositHolders deposits the spendable WBTC of every user account among holders into the
 // transmuter. See MigrateWBTCToAllBTC.
 func depositHolders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, transmuter sdk.AccAddress, holders []sdk.AccAddress) WBTCMigrationResult {
-	result := WBTCMigrationResult{Total: osmomath.ZeroInt()}
+	result := WBTCMigrationResult{Total: osmomath.ZeroInt(), EscrowsTotal: osmomath.ZeroInt()}
 	excluded := make(map[string]struct{}, len(m.Excluded))
 	for _, addr := range m.Excluded {
 		excluded[string(addr)] = struct{}{}
@@ -179,6 +200,78 @@ func depositHolders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigratio
 		result.Total = result.Total.Add(coin.Amount)
 	}
 	return result
+}
+
+// convertIBCEscrows deposits the full WBTC balance of every IBC transfer escrow account among
+// holders into the transmuter in place, then moves the transfer module's accounted total escrow
+// from WBTC to the alloyed denom. All escrow deposits and accounting updates run in a single cache
+// context so that any failure rolls them all back without affecting the user-account migration.
+func convertIBCEscrows(
+	ctx sdk.Context,
+	keepers *keepers.AppKeepers,
+	m WBTCMigration,
+	transmuter sdk.AccAddress,
+	holders []sdk.AccAddress,
+) (int, osmomath.Int, error) {
+	escrowHolders := transferEscrowHolders(ctx, keepers, holders)
+
+	converted := 0
+	convertedTotal := osmomath.ZeroInt()
+	err := osmoutils.ApplyFuncIfNoError(ctx, func(cacheCtx sdk.Context) error {
+		for _, escrow := range escrowHolders {
+			coin := keepers.BankKeeper.GetBalance(cacheCtx, escrow, m.WBTCDenom)
+			if !coin.IsPositive() {
+				continue
+			}
+			if err := joinAsHolder(cacheCtx, keepers, transmuter, escrow, coin, m.AlloyedDenom); err != nil {
+				return fmt.Errorf("converting IBC escrow %s (%s): %w", escrow, coin, err)
+			}
+			converted++
+			convertedTotal = convertedTotal.Add(coin.Amount)
+		}
+
+		prev := keepers.TransferKeeper.GetTotalEscrowForDenom(cacheCtx, m.WBTCDenom)
+		if convertedTotal.LT(prev.Amount) {
+			return fmt.Errorf("converted escrow total %s %s is below accounted total escrow %s", convertedTotal, m.WBTCDenom, prev)
+		}
+
+		keepers.TransferKeeper.SetTotalEscrowForDenom(cacheCtx, sdk.NewCoin(m.WBTCDenom, osmomath.ZeroInt()))
+		if prev.Amount.IsPositive() {
+			alloyedTotal := keepers.TransferKeeper.GetTotalEscrowForDenom(cacheCtx, m.AlloyedDenom)
+			keepers.TransferKeeper.SetTotalEscrowForDenom(cacheCtx, alloyedTotal.Add(sdk.NewCoin(m.AlloyedDenom, prev.Amount)))
+		}
+
+		if remaining := keepers.TransferKeeper.GetTotalEscrowForDenom(cacheCtx, m.WBTCDenom); !remaining.IsZero() {
+			return fmt.Errorf("WBTC total escrow is %s after reset, expected zero", remaining)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, osmomath.ZeroInt(), err
+	}
+	return converted, convertedTotal, nil
+}
+
+// transferEscrowHolders returns the entries of holders that are IBC transfer escrow accounts.
+// Mainnet has more than 100,000 transfer channels, so we build a set of escrow addresses once and
+// intersect it with holders instead of reading a bank balance per channel.
+func transferEscrowHolders(ctx sdk.Context, keepers *keepers.AppKeepers, holders []sdk.AccAddress) []sdk.AccAddress {
+	channels := keepers.IBCKeeper.ChannelKeeper.GetAllChannelsWithPortPrefix(ctx, transfertypes.PortID)
+	escrows := make(map[string]struct{}, len(channels))
+	for _, ch := range channels {
+		if ch.PortId != transfertypes.PortID {
+			continue
+		}
+		escrows[string(transfertypes.GetEscrowAddress(transfertypes.PortID, ch.ChannelId))] = struct{}{}
+	}
+
+	matched := make([]sdk.AccAddress, 0, min(len(holders), len(escrows)))
+	for _, holder := range holders {
+		if _, ok := escrows[string(holder)]; ok {
+			matched = append(matched, holder)
+		}
+	}
+	return matched
 }
 
 // liftedLimiterBound is the bound a limiter is set to while the migration deposits. A weight is at
@@ -384,8 +477,9 @@ func collectHolders(ctx sdk.Context, keepers *keepers.AppKeepers, denom string, 
 
 // isUserAccount reports whether addr is an account controlled by a key: an existing account with a
 // public key that is neither a module account nor a wasm contract. Accounts without a public key are
-// protocol accounts (pools, IBC escrows, CL spread reward and incentive addresses, ICA host accounts,
-// contracts) whose balance is owed to others, or accounts that have never signed a transaction.
+// protocol accounts (pools, CL spread reward and incentive addresses, ICA host accounts, contracts,
+// and IBC transfer escrows, which are converted separately by convertIBCEscrows) whose balance is
+// owed to others, or accounts that have never signed a transaction.
 func isUserAccount(ctx sdk.Context, keepers *keepers.AppKeepers, addr sdk.AccAddress) bool {
 	acc := keepers.AccountKeeper.GetAccount(ctx, addr)
 	if acc == nil || acc.GetPubKey() == nil {

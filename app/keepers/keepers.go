@@ -54,6 +54,7 @@ import (
 	downtimedetector "github.com/osmosis-labs/osmosis/v32/x/downtime-detector"
 	downtimetypes "github.com/osmosis-labs/osmosis/v32/x/downtime-detector/types"
 	"github.com/osmosis-labs/osmosis/v32/x/gamm"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
 	ibcratelimit "github.com/osmosis-labs/osmosis/v32/x/ibc-rate-limit"
 	ibcratelimittypes "github.com/osmosis-labs/osmosis/v32/x/ibc-rate-limit/types"
 	"github.com/osmosis-labs/osmosis/v32/x/poolmanager"
@@ -128,6 +129,22 @@ import (
 
 const (
 	AccountAddressPrefix = "osmo"
+
+	// MainnetChainID is the chain ID of Osmosis mainnet.
+	MainnetChainID = "osmosis-1"
+
+	// WBTCIssuerAddress is the WBTC controller contract. Its merchants and custodian hold WBTC that
+	// backs mints and burns, so they are not migrated.
+	WBTCIssuerAddress = "osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743"
+
+	// WBTCDenom is native WBTC, issued on Osmosis through tokenfactory.
+	WBTCDenom = "factory/" + WBTCIssuerAddress + "/wbtc"
+
+	// AllBTCTransmuterAddress is the alloy transmuter contract that mints allBTC.
+	AllBTCTransmuterAddress = "osmo1z6r6qdknhgsc0zeracktgpcxf43j6sekq07nw8sxduc9lg0qjjlqfu25e3"
+
+	// AllBTCDenom is the alloyed denom minted by AllBTCTransmuterAddress.
+	AllBTCDenom = "factory/" + AllBTCTransmuterAddress + "/alloyed/allBTC"
 )
 
 // noLimit disables a Wasm static validation limit.
@@ -200,6 +217,8 @@ type AppKeepers struct {
 	// IBC modules
 	// transfer module
 	RawIcs20TransferAppModule transfer.AppModule
+	DenomAliasICS4Wrapper     *ibcdenomalias.ICS4Wrapper
+	DenomAliasTransferStack   *ibcdenomalias.IBCModule
 	RateLimitingICS4Wrapper   *ibcratelimit.ICS4Wrapper
 	TransferStack             *ibchooks.IBCMiddleware
 	Ics20WasmHooks            *ibchooks.WasmHooks
@@ -414,8 +433,8 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	ibcRouter := porttypes.NewRouter()
 	ibcRouter.AddRoute(icacontrollertypes.SubModuleName, icaControllerStack).
 		AddRoute(icahosttypes.SubModuleName, icaHostStack).
-		// The transferIBC module is replaced by rateLimitingTransferModule
-		AddRoute(ibctransfertypes.ModuleName, appKeepers.TransferStack).
+		// The transferIBC module is wrapped by denom-alias -> ibc-hooks -> ibc-rate-limit -> packet-forward -> transfer
+		AddRoute(ibctransfertypes.ModuleName, appKeepers.DenomAliasTransferStack).
 		// Add icq modules to IBC router
 		AddRoute(icqtypes.ModuleName, icqModule)
 	// Note: the sealing is done after creating wasmd and wiring that up
@@ -685,9 +704,9 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 // WireICS20PreWasmKeeper Create the IBC Transfer Stack from bottom to top:
 //
 // * SendPacket. Originates from the transferKeeper and goes up the stack:
-// transferKeeper.SendPacket -> ibc_rate_limit.SendPacket -> ibc_hooks.SendPacket -> channel.SendPacket
+// transferKeeper.SendPacket -> ibc_rate_limit.SendPacket -> ibc_hooks.SendPacket -> ibc_denom_alias.SendPacket -> channel.SendPacket
 // * RecvPacket, message that originates from core IBC and goes down to app, the flow is the other way
-// channel.RecvPacket -> ibc_hooks.OnRecvPacket -> ibc_rate_limit.OnRecvPacket -> forward.OnRecvPacket -> transfer.OnRecvPacket
+// channel.RecvPacket -> ibc_denom_alias.OnRecvPacket -> ibc_hooks.OnRecvPacket -> ibc_rate_limit.OnRecvPacket -> forward.OnRecvPacket -> transfer.OnRecvPacket
 //
 // Note that the forward middleware is only integrated on the "receive" direction. It can be safely skipped when sending.
 // Note also that the forward middleware is called "router", but we are using the name "forward" for clarity
@@ -700,12 +719,20 @@ func (appKeepers *AppKeepers) WireICS20PreWasmKeeper(
 	bApp *baseapp.BaseApp,
 	hooksKeeper *ibchookskeeper.Keeper,
 ) {
+	// Innermost ICS4Wrapper rejecting outbound transfers of native WBTC on mainnet.
+	appKeepers.DenomAliasICS4Wrapper = ibcdenomalias.NewICS4Wrapper(
+		appKeepers.IBCKeeper.ChannelKeeper,
+		MainnetChainID,
+		WBTCDenom,
+		AllBTCDenom,
+	)
+
 	// Setup the ICS4Wrapper used by the hooks middleware
 	osmoPrefix := sdk.GetConfig().GetBech32AccountAddrPrefix()
 	wasmHooks := ibchooks.NewWasmHooks(hooksKeeper, nil, osmoPrefix) // The contract keeper needs to be set later
 	appKeepers.Ics20WasmHooks = &wasmHooks
 	appKeepers.HooksICS4Wrapper = ibchooks.NewICS4Middleware(
-		appKeepers.IBCKeeper.ChannelKeeper,
+		appKeepers.DenomAliasICS4Wrapper,
 		appKeepers.Ics20WasmHooks,
 	)
 
@@ -762,6 +789,15 @@ func (appKeepers *AppKeepers) WireICS20PreWasmKeeper(
 	// Hooks Middleware
 	hooksTransferModule := ibchooks.NewIBCMiddleware(&rateLimitingTransferModule, &appKeepers.HooksICS4Wrapper)
 	appKeepers.TransferStack = &hooksTransferModule
+
+	// Denom Alias Middleware (outermost receive layer)
+	appKeepers.DenomAliasTransferStack = ibcdenomalias.NewIBCModule(
+		appKeepers.TransferStack,
+		appKeepers.TransferKeeper,
+		MainnetChainID,
+		WBTCDenom,
+		AllBTCDenom,
+	)
 }
 
 // InitSpecialKeepers initiates special keepers (crisis appkeeper, upgradekeeper, params keeper)
