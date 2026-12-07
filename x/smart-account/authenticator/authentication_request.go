@@ -174,6 +174,151 @@ func extractSignatures(txSigners []sdk.AccAddress, txSignatures []signing.Signat
 	return signatures, msgSignature, nil
 }
 
+// TxAuthenticationCache caches tx-wide, pure-CPU serialization data across messages
+// in a single transaction so multi-message smart-account txs avoid O(M^2) protobuf
+// marshaling and SignDoc re-serialization. All KVStore/account reads remain per-message.
+type TxAuthenticationCache struct {
+	signersLoaded bool
+	txSigners     []sdk.AccAddress
+	txSignatures  []signing.SignatureV2
+	signersErr    error
+
+	explicitLoaded bool
+	timeoutHeight  uint64
+	memo           string
+	encodedMsgs    []LocalAny
+	explicitErr    error
+
+	signaturesLoaded bool
+	rawSignatures    [][]byte
+
+	signBytesBySigner map[authsigning.SignerData][]byte
+}
+
+// NewTxAuthenticationCache creates a new cache for a single transaction's authentication requests.
+func NewTxAuthenticationCache() *TxAuthenticationCache {
+	return &TxAuthenticationCache{}
+}
+
+func (c *TxAuthenticationCache) getSignerAndSignatures(tx sdk.Tx) ([]sdk.AccAddress, []signing.SignatureV2, error) {
+	if c == nil {
+		return GetSignerAndSignatures(tx)
+	}
+	if !c.signersLoaded {
+		c.txSigners, c.txSignatures, c.signersErr = GetSignerAndSignatures(tx)
+		c.signersLoaded = true
+	}
+	return c.txSigners, c.txSignatures, c.signersErr
+}
+
+func (c *TxAuthenticationCache) getExplicitTxData(tx sdk.Tx, signerData authsigning.SignerData) (ExplicitTxData, error) {
+	if c == nil {
+		return extractExplicitTxData(tx, signerData)
+	}
+	if !c.explicitLoaded {
+		timeoutTx, ok := tx.(sdk.TxWithTimeoutHeight)
+		if !ok {
+			c.explicitErr = errorsmod.Wrap(sdkerrors.ErrInvalidType, "failed to cast tx to TxWithTimeoutHeight")
+			c.explicitLoaded = true
+			return ExplicitTxData{}, c.explicitErr
+		}
+		memoTx, ok := tx.(sdk.TxWithMemo)
+		if !ok {
+			c.explicitErr = errorsmod.Wrap(sdkerrors.ErrInvalidType, "failed to cast tx to TxWithMemo")
+			c.explicitLoaded = true
+			return ExplicitTxData{}, c.explicitErr
+		}
+
+		txMsgs := tx.GetMsgs()
+		msgs := make([]LocalAny, len(txMsgs))
+		for i, txMsg := range txMsgs {
+			encodedMsg, err := types.NewAnyWithValue(txMsg)
+			if err != nil {
+				c.explicitErr = errorsmod.Wrap(err, "failed to encode msg")
+				c.explicitLoaded = true
+				return ExplicitTxData{}, c.explicitErr
+			}
+			msgs[i] = LocalAny{
+				TypeURL: encodedMsg.TypeUrl,
+				Value:   encodedMsg.Value,
+			}
+		}
+
+		c.timeoutHeight = timeoutTx.GetTimeoutHeight()
+		c.memo = memoTx.GetMemo()
+		c.encodedMsgs = msgs
+		c.explicitLoaded = true
+	}
+	if c.explicitErr != nil {
+		return ExplicitTxData{}, c.explicitErr
+	}
+	return ExplicitTxData{
+		ChainID:         signerData.ChainID,
+		AccountNumber:   signerData.AccountNumber,
+		AccountSequence: signerData.Sequence,
+		TimeoutHeight:   c.timeoutHeight,
+		Msgs:            c.encodedMsgs,
+		Memo:            c.memo,
+	}, nil
+}
+
+func (c *TxAuthenticationCache) extractSignatures(
+	txSigners []sdk.AccAddress,
+	txSignatures []signing.SignatureV2,
+	txData ExplicitTxData,
+	account sdk.AccAddress,
+	replayProtection ReplayProtection,
+) ([][]byte, []byte, error) {
+	if c != nil && c.signaturesLoaded {
+		var msgSignature []byte
+		for i, signature := range txSignatures {
+			if txSigners[i].Equals(account) {
+				if err := replayProtection(&txData, &signature); err != nil {
+					return nil, nil, err
+				}
+				msgSignature = c.rawSignatures[i]
+			}
+		}
+		return c.rawSignatures, msgSignature, nil
+	}
+
+	signatures, msgSignature, err := extractSignatures(txSigners, txSignatures, txData, account, replayProtection)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c != nil {
+		c.rawSignatures = signatures
+		c.signaturesLoaded = true
+	}
+	return signatures, msgSignature, nil
+}
+
+func (c *TxAuthenticationCache) getSignBytes(
+	ctx sdk.Context,
+	sigModeHandler *txsigning.HandlerMap,
+	signerData authsigning.SignerData,
+	tx sdk.Tx,
+) ([]byte, error) {
+	if c != nil && c.signBytesBySigner != nil {
+		if signBytes, ok := c.signBytesBySigner[signerData]; ok {
+			return signBytes, nil
+		}
+	}
+
+	signBytes, err := authsigning.GetSignBytesAdapter(ctx, sigModeHandler, signing.SignMode_SIGN_MODE_DIRECT, signerData, tx)
+	if err != nil {
+		return nil, err
+	}
+
+	if c != nil {
+		if c.signBytesBySigner == nil {
+			c.signBytesBySigner = make(map[authsigning.SignerData][]byte, 1)
+		}
+		c.signBytesBySigner[signerData] = signBytes
+	}
+	return signBytes, nil
+}
+
 // GenerateAuthenticationRequest creates an AuthenticationRequest for the transaction.
 func GenerateAuthenticationRequest(
 	ctx sdk.Context,
@@ -190,6 +335,42 @@ func GenerateAuthenticationRequest(
 	simulate bool,
 	replayProtection ReplayProtection,
 ) (AuthenticationRequest, error) {
+	return GenerateAuthenticationRequestWithCache(
+		ctx,
+		cdc,
+		ak,
+		sigModeHandler,
+		account,
+		feePayer,
+		feeGranter,
+		fee,
+		msg,
+		tx,
+		msgIndex,
+		simulate,
+		replayProtection,
+		nil,
+	)
+}
+
+// GenerateAuthenticationRequestWithCache creates an AuthenticationRequest for the transaction,
+// reusing tx-wide serialized data from cache when non-nil while preserving all per-message KVStore reads.
+func GenerateAuthenticationRequestWithCache(
+	ctx sdk.Context,
+	cdc codec.Codec,
+	ak authante.AccountKeeper,
+	sigModeHandler *txsigning.HandlerMap,
+	account sdk.AccAddress,
+	feePayer sdk.AccAddress,
+	feeGranter sdk.AccAddress,
+	fee sdk.Coins,
+	msg sdk.Msg,
+	tx sdk.Tx,
+	msgIndex int,
+	simulate bool,
+	replayProtection ReplayProtection,
+	cache *TxAuthenticationCache,
+) (AuthenticationRequest, error) {
 	// Only supporting one signer per message. This will be enforced in sdk v0.50
 	signers, _, err := cdc.GetMsgV1Signers(msg)
 	if err != nil {
@@ -204,22 +385,23 @@ func GenerateAuthenticationRequest(
 	// appears in multiple messages, the signatures must be the same, and it will only be returned once by
 	// this function. This is to mimic the way the classic sdk authentication works, and we will probably want
 	// to change this in the future
-	txSigners, txSignatures, err := GetSignerAndSignatures(tx)
+	txSigners, txSignatures, err := cache.getSignerAndSignatures(tx)
 	if err != nil {
 		return AuthenticationRequest{}, errorsmod.Wrap(err, "failed to get signers and signatures")
 	}
 
-	// Get the signer data for the account. This is needed in the SignDoc
+	// Get the signer data for the account. This is needed in the SignDoc.
+	// Always executed per message to keep KVStore reads and gas 100% unchanged.
 	signerData := getSignerData(ctx, ak, account)
 
 	// Get the concrete transaction data to be passed to the authenticators
-	txData, err := extractExplicitTxData(tx, signerData)
+	txData, err := cache.getExplicitTxData(tx, signerData)
 	if err != nil {
 		return AuthenticationRequest{}, errorsmod.Wrap(err, "failed to get explicit tx data")
 	}
 
 	// Get the signatures for the transaction and execute replay protection
-	signatures, msgSignature, err := extractSignatures(txSigners, txSignatures, txData, account, replayProtection)
+	signatures, msgSignature, err := cache.extractSignatures(txSigners, txSignatures, txData, account, replayProtection)
 	if err != nil {
 		return AuthenticationRequest{}, errorsmod.Wrap(err, "failed to get signatures")
 	}
@@ -251,7 +433,7 @@ func GenerateAuthenticationRequest(
 	}
 
 	// Get the sign bytes for the transaction
-	signBytes, err := authsigning.GetSignBytesAdapter(ctx, sigModeHandler, signing.SignMode_SIGN_MODE_DIRECT, signerData, tx)
+	signBytes, err := cache.getSignBytes(ctx, sigModeHandler, signerData, tx)
 	if err != nil {
 		return AuthenticationRequest{}, errorsmod.Wrap(err, "failed to get signBytes")
 	}

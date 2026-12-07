@@ -6,7 +6,6 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	gammmigration "github.com/osmosis-labs/osmosis/v32/x/gamm/types/migration"
 	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
@@ -19,19 +18,10 @@ type AccountKeeper interface {
 	GetModuleAccount(ctx context.Context, name string) sdk.ModuleAccountI
 }
 
-// BankKeeper sends tokens across modules and is able to get account balances.
-type BankKeeper interface {
-	GetBalance(ctx context.Context, addr sdk.AccAddress, denom string) sdk.Coin
-}
-
 // PoolManagerKeeper gets the pool interface from poolID.
 type PoolManagerKeeper interface {
 	GetNextPoolId(ctx sdk.Context) uint64
 	GetPool(ctx sdk.Context, poolId uint64) (poolmanagertypes.PoolI, error)
-}
-
-type GAMMKeeper interface {
-	GetAllMigrationInfo(ctx sdk.Context) (gammmigration.MigrationRecords, error)
 }
 
 // IncentivesKeeper creates and gets gauges, and also allows additions to gauge rewards.
@@ -45,15 +35,6 @@ type IncentivesKeeper interface {
 	AddToGaugeRewards(ctx sdk.Context, owner sdk.AccAddress, coins sdk.Coins, gaugeID uint64) error
 	GetGroupByGaugeID(ctx sdk.Context, gaugeID uint64) (incentivestypes.Group, error)
 	GetPoolIdsAndDurationsFromGaugeRecords(ctx sdk.Context, gaugeRecords []incentivestypes.InternalGaugeRecord) ([]uint64, []time.Duration, error)
-}
-
-// DistrKeeper handles pool-fees functionality - setting / getting fees and funding the community pool.
-type DistrKeeper interface {
-	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
-}
-
-type EpochKeeper interface {
-	GetEpochInfo(ctx sdk.Context, identifier string) epochstypes.EpochInfo
 }
 
 type SuperfluidKeeper interface {

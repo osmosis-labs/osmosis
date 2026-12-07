@@ -10,7 +10,6 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
 	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	poolincentivestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
 	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
 
 	storetypes "cosmossdk.io/store/types"
@@ -26,7 +25,6 @@ type Keeper struct {
 	accountKeeper       types.AccountKeeper
 	bankKeeper          types.BankKeeper
 	communityPoolKeeper types.CommunityPoolKeeper
-	epochKeeper         types.EpochKeeper
 	hooks               types.MintHooks
 	feeCollectorName    string
 }
@@ -39,21 +37,10 @@ func (e invalidRatioError) Error() string {
 	return fmt.Sprintf("mint allocation ratio (%s) is greater than 1", e.ActualRatio)
 }
 
-type insufficientDevVestingBalanceError struct {
-	ActualBalance         osmomath.Int
-	AttemptedDistribution osmomath.Int
-}
-
-func (e insufficientDevVestingBalanceError) Error() string {
-	return fmt.Sprintf("developer vesting balance (%s) is smaller than requested distribution of (%s)", e.ActualBalance, e.AttemptedDistribution)
-}
-
-const emptyWeightedAddressReceiver = ""
-
 // NewKeeper creates a new mint Keeper instance.
 func NewKeeper(
 	key storetypes.StoreKey, paramSpace paramtypes.Subspace,
-	ak types.AccountKeeper, bk types.BankKeeper, ck types.CommunityPoolKeeper, epochKeeper types.EpochKeeper,
+	ak types.AccountKeeper, bk types.BankKeeper, ck types.CommunityPoolKeeper,
 	feeCollectorName string,
 ) Keeper {
 	// ensure mint module account is set
@@ -72,7 +59,6 @@ func NewKeeper(
 		accountKeeper:       ak,
 		bankKeeper:          bk,
 		communityPoolKeeper: ck,
-		epochKeeper:         epochKeeper,
 		feeCollectorName:    feeCollectorName,
 	}
 }
@@ -132,20 +118,9 @@ func (k Keeper) DistributeMintedCoin(ctx sdk.Context, mintedCoin sdk.Coin) error
 		return err
 	}
 
-	// allocate pool allocation ratio to pool-incentives module account.
-	poolIncentivesAmount, err := k.distributeToModule(ctx, poolincentivestypes.ModuleName, mintedCoin, proportions.PoolIncentives)
-	if err != nil {
-		return err
-	}
-
-	// allocate dev rewards to respective accounts from developer vesting module account.
-	devRewardAmount, err := k.distributeDeveloperRewards(ctx, mintedCoin, proportions.DeveloperRewards, params.WeightedDeveloperRewardsReceivers)
-	if err != nil {
-		return err
-	}
-
-	// subtract from original provision to ensure no coins left over after the allocations
-	communityPoolAmount := mintedCoin.Amount.Sub(stakingIncentivesAmount).Sub(poolIncentivesAmount).Sub(devRewardAmount)
+	// The pool incentives and developer rewards proportions are validated to be zero, so the
+	// community pool receives everything not sent to staking, including the rounding remainder.
+	communityPoolAmount := mintedCoin.Amount.Sub(stakingIncentivesAmount)
 	err = k.communityPoolKeeper.FundCommunityPool(ctx, sdk.NewCoins(sdk.NewCoin(params.MintDenom, communityPoolAmount)), k.accountKeeper.GetModuleAddress(types.ModuleName))
 	if err != nil {
 		return err
@@ -266,88 +241,6 @@ func (k Keeper) distributeToModule(ctx sdk.Context, recipientModule string, mint
 		return osmomath.Int{}, err
 	}
 	return distributionCoin.Amount, nil
-}
-
-// distributeDeveloperRewards distributes developer rewards from developer vesting module account
-// to the respective account receivers by weight (developerRewardsReceivers).
-// If no developer reward receivers given, funds the community pool instead.
-// Returns the total amount distributed from the developer vesting module account.
-// Updates supply offsets to reflect the amount of coins distributed. This is done so because the developer rewards distributions are
-// allocated from its own module account, not the mint module account (TODO: next step in https://github.com/osmosis-labs/osmosis/issues/1916).
-// Returns nil on success, error otherwise.
-// With respect to input parameters, errors occur when:
-// - developerRewardsProportion is greater than 1.
-// - invalid address in developer rewards receivers.
-// - the balance of developer module account is less than totalMintedCoin * developerRewardsProportion.
-// - the balance of mint module is less than totalMintedCoin * developerRewardsProportion.
-// CONTRACT:
-// - weights in developerRewardsReceivers add up to 1.
-// - addresses in developerRewardsReceivers are valid or empty string.osmomath.Dec
-func (k Keeper) distributeDeveloperRewards(ctx sdk.Context, totalMintedCoin sdk.Coin, developerRewardsProportion osmomath.Dec, developerRewardsReceivers []types.WeightedAddress) (osmomath.Int, error) {
-	devRewardCoin, err := getProportions(totalMintedCoin, developerRewardsProportion)
-	if err != nil {
-		return osmomath.Int{}, err
-	}
-
-	developerRewardsModuleAccountAddress := k.accountKeeper.GetModuleAddress(types.DeveloperVestingModuleAcctName)
-	developerAccountBalance := k.bankKeeper.GetBalance(ctx, developerRewardsModuleAccountAddress, totalMintedCoin.Denom)
-	if developerAccountBalance.Amount.LT(devRewardCoin.Amount) {
-		return osmomath.Int{}, insufficientDevVestingBalanceError{ActualBalance: developerAccountBalance.Amount, AttemptedDistribution: devRewardCoin.Amount}
-	}
-
-	devRewardCoins := sdk.NewCoins(devRewardCoin)
-	// TODO: https://github.com/osmosis-labs/osmosis/issues/2025
-	// Avoid over-allocating from the mint module address and have to later burn it here:
-	if err := k.bankKeeper.BurnCoins(ctx, types.ModuleName, devRewardCoins); err != nil {
-		return osmomath.Int{}, err
-	}
-
-	// Take the current balance of the developer rewards pool and remove it from the supply offset
-	// We re-introduce the new supply at the end, in order to avoid any rounding discrepancies.
-	k.bankKeeper.AddSupplyOffset(ctx, totalMintedCoin.Denom, developerAccountBalance.Amount)
-
-	// If no developer rewards receivers provided, fund the community pool from
-	// the developer vesting module account.
-	if len(developerRewardsReceivers) == 0 {
-		err = k.communityPoolKeeper.FundCommunityPool(ctx, devRewardCoins, developerRewardsModuleAccountAddress)
-		if err != nil {
-			return osmomath.Int{}, err
-		}
-	} else {
-		// allocate developer rewards to addresses by weight
-		for _, w := range developerRewardsReceivers {
-			devPortionCoin, err := getProportions(devRewardCoin, w.Weight)
-			if err != nil {
-				return osmomath.Int{}, err
-			}
-			devRewardPortionCoins := sdk.NewCoins(devPortionCoin)
-			// fund community pool when rewards address is empty.
-			if w.Address == emptyWeightedAddressReceiver {
-				err := k.communityPoolKeeper.FundCommunityPool(ctx, devRewardPortionCoins,
-					k.accountKeeper.GetModuleAddress(types.DeveloperVestingModuleAcctName))
-				if err != nil {
-					return osmomath.Int{}, err
-				}
-			} else {
-				devRewardsAddr, err := sdk.AccAddressFromBech32(w.Address)
-				if err != nil {
-					return osmomath.Int{}, err
-				}
-				// If recipient is vesting account, pay to account according to its vesting condition
-				err = k.bankKeeper.SendCoinsFromModuleToAccount(
-					ctx, types.DeveloperVestingModuleAcctName, devRewardsAddr, devRewardPortionCoins)
-				if err != nil {
-					return osmomath.Int{}, err
-				}
-			}
-		}
-	}
-
-	// Take the new balance of the developer rewards pool and add it back to the supply offset deduction
-	developerAccountBalance = k.bankKeeper.GetBalance(ctx, developerRewardsModuleAccountAddress, totalMintedCoin.Denom)
-	k.bankKeeper.AddSupplyOffset(ctx, totalMintedCoin.Denom, developerAccountBalance.Amount.Neg())
-
-	return devRewardCoin.Amount, nil
 }
 
 // getProportions gets the balance of the `MintedDenom` from minted coins and returns coins according to the

@@ -17,7 +17,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
 	authzmodule "github.com/cosmos/cosmos-sdk/x/authz/module"
 	"github.com/cosmos/cosmos-sdk/x/bank"
-	"github.com/cosmos/cosmos-sdk/x/crisis"
 	distr "github.com/cosmos/cosmos-sdk/x/distribution"
 	"github.com/cosmos/cosmos-sdk/x/genutil"
 	"github.com/cosmos/cosmos-sdk/x/gov"
@@ -53,7 +52,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/x/lockup"
 	"github.com/osmosis-labs/osmosis/v32/x/mint"
 	poolincentives "github.com/osmosis-labs/osmosis/v32/x/pool-incentives"
-	poolincentivesclient "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/client"
 	poolmanagerclient "github.com/osmosis-labs/osmosis/v32/x/poolmanager/client"
 	poolmanager "github.com/osmosis-labs/osmosis/v32/x/poolmanager/module"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev"
@@ -81,8 +79,6 @@ var AppModuleBasics = module.NewBasicManager(
 	gov.NewAppModuleBasic(
 		[]govclient.ProposalHandler{
 			paramsclient.ProposalHandler,
-			poolincentivesclient.UpdatePoolIncentivesHandler,
-			poolincentivesclient.ReplacePoolIncentivesHandler,
 			superfluidclient.SetSuperfluidAssetsProposalHandler,
 			superfluidclient.RemoveSuperfluidAssetsProposalHandler,
 			superfluidclient.UpdateUnpoolWhitelistProposalHandler,
@@ -99,7 +95,6 @@ var AppModuleBasics = module.NewBasicManager(
 		},
 	),
 	params.AppModuleBasic{},
-	crisis.AppModuleBasic{},
 	slashing.AppModuleBasic{},
 	authzmodule.AppModuleBasic{},
 	consensus.AppModuleBasic{},

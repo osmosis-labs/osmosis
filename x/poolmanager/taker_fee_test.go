@@ -3,6 +3,7 @@ package poolmanager_test
 import (
 	"fmt"
 
+	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
@@ -129,6 +130,7 @@ func (s *KeeperTestSuite) TestChargeTakerFee() {
 				return
 			}
 			s.Require().NoError(err)
+			s.Require().Equal(tc.expectedResult, tokenInAfterTakerFee)
 
 			var takerFeeTaken sdk.Coin
 			if tc.exactIn {
@@ -225,6 +227,7 @@ func (s *KeeperTestSuite) TestTakerFeeSkim() {
 
 			s.setupTakerFeeShareAgreement(denomA, "0.01", "osmo1785depelc44z2ezt7vf30psa9609xt0y28lrtn")
 			s.setupTakerFeeShareAgreement(denomB, "0.02", "osmo1jj6t7xrevz5fhvs5zg5jtpnht2mzv539008uc2")
+			s.App.PoolManagerKeeper.BeginBlock(s.Ctx)
 
 			takerFeeCoins := sdk.NewCoins(sdk.NewCoin(denomA, osmomath.NewInt(1000000000)), sdk.NewCoin(denomB, osmomath.NewInt(1000000000)), sdk.NewCoin(denomC, osmomath.NewInt(1000000000)))
 
@@ -323,6 +326,7 @@ func (s *KeeperTestSuite) TestGetTakerFeeShareAgreements() {
 		s.Run(name, func() {
 			s.SetupTest()
 			denomsInvolvedInRoute := tc.setupFunc()
+			s.App.PoolManagerKeeper.BeginBlock(s.Ctx)
 
 			denomShares, alloyedShares := s.App.PoolManagerKeeper.GetTakerFeeShareAgreements(denomsInvolvedInRoute)
 			s.Require().Equal(tc.expectedDenomShares, denomShares)
@@ -473,4 +477,58 @@ func (s *KeeperTestSuite) setupTakerFeeShareAgreement(denom string, skimPercent 
 		SkimPercent: osmomath.MustNewDecFromStr(skimPercent),
 		SkimAddress: skimAddress,
 	})
+}
+
+func (s *KeeperTestSuite) TestGetDefaultTakerFee_CacheThroughValueReceiverAndGasNeutral() {
+	s.SetupTest()
+
+	// Copy keeper by value to mimic value-receiver callers like GetTradingPairTakerFee.
+	valKeeper := *s.App.PoolManagerKeeper
+
+	initialFee := osmomath.MustNewDecFromStr("0.0015")
+	params := valKeeper.GetParams(s.Ctx)
+	params.TakerFeeParams.DefaultTakerFee = initialFee
+	valKeeper.SetParams(s.Ctx, params)
+
+	// Measure gas on first call (cache miss) and second call (cache hit) via value receiver.
+	ctx1 := s.Ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	fee1 := valKeeper.GetDefaultTakerFee(ctx1)
+	gas1 := ctx1.GasMeter().GasConsumed()
+
+	ctx2 := s.Ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	fee2 := valKeeper.GetDefaultTakerFee(ctx2)
+	gas2 := ctx2.GasMeter().GasConsumed()
+
+	s.Require().Equal(initialFee, fee1)
+	s.Require().Equal(initialFee, fee2)
+	// Must remain strictly gas-neutral (still performs the same KVStore GetRaw read).
+	s.Require().Equal(gas1, gas2)
+	s.Require().Positive(gas1)
+
+	// Updating DefaultTakerFee via params must immediately reflect on subsequent value-receiver calls.
+	updatedFee := osmomath.MustNewDecFromStr("0.0025")
+	params.TakerFeeParams.DefaultTakerFee = updatedFee
+	valKeeper.SetParams(s.Ctx, params)
+
+	fee3 := valKeeper.GetDefaultTakerFee(s.Ctx)
+	s.Require().Equal(updatedFee, fee3)
+
+	// Verify whitelist cache updates properly when params change through value receiver.
+	tokenIn := sdk.NewCoin(apptesting.ETH, osmomath.NewInt(1_000_000))
+	s.FundAcc(s.TestAccs[0], sdk.NewCoins(tokenIn))
+
+	// First call: not whitelisted -> taker fee charged.
+	afterFee, feeCharged, err := valKeeper.ChargeTakerFee(s.Ctx, tokenIn, apptesting.USDC, s.TestAccs[0], true)
+	s.Require().NoError(err)
+	s.Require().True(feeCharged.Amount.IsPositive())
+	s.Require().True(afterFee.Amount.LT(tokenIn.Amount))
+
+	// Whitelist sender -> cache invalidates and taker fee is bypassed.
+	params.TakerFeeParams.ReducedFeeWhitelist = []string{s.TestAccs[0].String()}
+	valKeeper.SetParams(s.Ctx, params)
+
+	afterFee2, feeCharged2, err := valKeeper.ChargeTakerFee(s.Ctx, tokenIn, apptesting.USDC, s.TestAccs[0], true)
+	s.Require().NoError(err)
+	s.Require().True(feeCharged2.Amount.IsZero())
+	s.Require().Equal(tokenIn, afterFee2)
 }

@@ -3,6 +3,7 @@ package poolmanager
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	gogotypes "github.com/cosmos/gogoproto/types"
@@ -15,19 +16,28 @@ import (
 	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 )
 
+type cachedDefaultTakerFee struct {
+	rawBz []byte
+	val   osmomath.Dec
+}
+
+type cachedReducedTakerFeeWhitelist struct {
+	rawBz []byte
+	set   map[string]struct{}
+}
+
 type Keeper struct {
 	storeKey storetypes.StoreKey
 
-	gammKeeper           types.PoolModuleI
-	concentratedKeeper   types.ConcentratedI
-	cosmwasmpoolKeeper   types.PoolModuleI
-	poolIncentivesKeeper types.PoolIncentivesKeeperI
-	bankKeeper           types.BankI
-	accountKeeper        types.AccountI
-	communityPoolKeeper  types.CommunityPoolI
-	stakingKeeper        types.StakingKeeper
-	protorevKeeper       types.ProtorevKeeper
-	wasmKeeper           types.WasmKeeper
+	gammKeeper          types.PoolModuleI
+	concentratedKeeper  types.ConcentratedI
+	cosmwasmpoolKeeper  types.PoolModuleI
+	bankKeeper          types.BankI
+	accountKeeper       types.AccountI
+	communityPoolKeeper types.CommunityPoolI
+	stakingKeeper       types.StakingKeeper
+	protorevKeeper      types.ProtorevKeeper
+	wasmKeeper          types.WasmKeeper
 
 	// routes is a map to get the pool module by id.
 	routes map[types.PoolType]types.PoolModuleI
@@ -45,8 +55,8 @@ type Keeper struct {
 
 	paramSpace paramtypes.Subspace
 
-	defaultTakerFeeBz  []byte
-	defaultTakerFeeVal osmomath.Dec
+	defaultTakerFeeCache          *atomic.Pointer[cachedDefaultTakerFee]
+	reducedTakerFeeWhitelistCache *atomic.Pointer[cachedReducedTakerFeeWhitelist]
 
 	cachedTakerFeeShareAgreementMap          map[string]types.TakerFeeShareAgreement
 	cachedRegisteredAlloyPoolByAlloyDenomMap map[string]types.AlloyContractTakerFeeShareState
@@ -88,6 +98,8 @@ func NewKeeper(storeKey storetypes.StoreKey, paramSpace paramtypes.Subspace, gam
 		protorevKeeper:                           protorevKeeper,
 		wasmKeeper:                               wasmKeeper,
 		cachedPoolModules:                        cachedPoolModules,
+		defaultTakerFeeCache:                     &atomic.Pointer[cachedDefaultTakerFee]{},
+		reducedTakerFeeWhitelistCache:            &atomic.Pointer[cachedReducedTakerFeeWhitelist]{},
 		cachedTakerFeeShareAgreementMap:          cachedTakerFeeShareAgreementMap,
 		cachedRegisteredAlloyPoolByAlloyDenomMap: cachedRegisteredAlloyPoolMap,
 	}
@@ -95,6 +107,12 @@ func NewKeeper(storeKey storetypes.StoreKey, paramSpace paramtypes.Subspace, gam
 
 func (k *Keeper) ResetCaches() {
 	k.cachedPoolModules = &sync.Map{}
+	if k.defaultTakerFeeCache != nil {
+		k.defaultTakerFeeCache.Store(nil)
+	}
+	if k.reducedTakerFeeWhitelistCache != nil {
+		k.reducedTakerFeeWhitelistCache.Store(nil)
+	}
 }
 
 // GetParams returns the total set of poolmanager parameters.
@@ -215,11 +233,6 @@ func (k Keeper) SetNextPoolId(ctx sdk.Context, poolId uint64) {
 	osmoutils.MustSet(store, types.KeyNextGlobalPoolId, &gogotypes.UInt64Value{Value: poolId})
 }
 
-// SetPoolIncentivesKeeper sets pool incentives keeper
-func (k *Keeper) SetPoolIncentivesKeeper(poolIncentivesKeeper types.PoolIncentivesKeeperI) {
-	k.poolIncentivesKeeper = poolIncentivesKeeper
-}
-
 // SetStakingKeeper sets staking keeper
 func (k *Keeper) SetStakingKeeper(stakingKeeper types.StakingKeeper) {
 	k.stakingKeeper = stakingKeeper
@@ -235,20 +248,18 @@ func (k *Keeper) SetWasmKeeper(wasmKeeper types.WasmKeeper) {
 	k.wasmKeeper = wasmKeeper
 }
 
-// BeginBlock sets the poolmanager caches if they are empty
+// BeginBlock reloads the poolmanager caches from the store.
+//
+// The caches are only ever written here. Message handlers and EndBlock write the store alone, so a write made
+// on a context that is later discarded (a failed transaction or proposal, a simulation) cannot leave an entry
+// behind in memory. Reloading on every block keeps every node's cache equal to its committed state, regardless
+// of when the node was last restarted. A change to the store therefore takes effect in the block after it.
 func (k *Keeper) BeginBlock(ctx sdk.Context) {
-	// Here, the only time in which these caches are empty is during the start up of the node.
-	// Once the node has started up and runs the first BeginBlock of the poolmanager module,
-	// it will populate the caches. Every single subsequent BeginBlock, this logic will be a no-op.
-	if len(k.cachedTakerFeeShareAgreementMap) == 0 || len(k.cachedRegisteredAlloyPoolByAlloyDenomMap) == 0 {
-		err := k.setTakerFeeShareAgreementsMapCached(ctx)
-		if err != nil {
-			ctx.Logger().Error(fmt.Errorf("%w", types.ErrSetTakerFeeShareAgreementsMapCached).Error())
-		}
-		err = k.setAllRegisteredAlloyedPoolsByDenomCached(ctx)
-		if err != nil {
-			ctx.Logger().Error(fmt.Errorf("%w", types.ErrSetAllRegisteredAlloyedPoolsByDenomCached).Error())
-		}
+	if err := k.setTakerFeeShareAgreementsMapCached(ctx); err != nil {
+		ctx.Logger().Error(fmt.Errorf("%w: %w", types.ErrSetTakerFeeShareAgreementsMapCached, err).Error())
+	}
+	if err := k.setAllRegisteredAlloyedPoolsByDenomCached(ctx); err != nil {
+		ctx.Logger().Error(fmt.Errorf("%w: %w", types.ErrSetAllRegisteredAlloyedPoolsByDenomCached, err).Error())
 	}
 }
 

@@ -125,7 +125,7 @@ func openState(home, backend string, height int64, chainID string) (*state, erro
 		return nil, fmt.Errorf("opening application db: %w", err)
 	}
 	// Fast-node upgrades would rebuild IAVL indexes and commit them to application.db on load.
-	app := osmosis.NewOsmosisApp(log.NewNopLogger(), db, nil, true, map[int64]bool{}, home, 0, opts, osmosis.EmptyWasmOpts, baseapp.SetIAVLDisableFastNode(true))
+	app := osmosis.NewOsmosisApp(log.NewNopLogger(), db, nil, true, map[int64]bool{}, home, opts, osmosis.EmptyWasmOpts, baseapp.SetIAVLDisableFastNode(true))
 	closeApp := func() { _ = app.Close() }
 
 	if app.LastBlockHeight() == 0 {

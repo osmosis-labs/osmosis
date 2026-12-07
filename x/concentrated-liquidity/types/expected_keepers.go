@@ -44,11 +44,6 @@ type GAMMKeeper interface {
 	GetTotalPoolShares(ctx sdk.Context, poolId uint64) (osmomath.Int, error)
 }
 
-type PoolIncentivesKeeper interface {
-	GetPoolGaugeId(ctx sdk.Context, poolId uint64, lockableDuration time.Duration) (uint64, error)
-	GetLongestLockableDuration(ctx sdk.Context) (time.Duration, error)
-}
-
 type IncentivesKeeper interface {
 	AddToGaugeRewards(ctx sdk.Context, owner sdk.AccAddress, coins sdk.Coins, gaugeID uint64) error
 }
@@ -64,11 +59,6 @@ type LockupKeeper interface {
 	CreateLockNoSend(ctx sdk.Context, owner sdk.AccAddress, coins sdk.Coins, duration time.Duration) (lockuptypes.PeriodLock, error)
 	SlashTokensFromLockByID(ctx sdk.Context, lockID uint64, coins sdk.Coins) (*lockuptypes.PeriodLock, error)
 	GetLockedDenom(ctx sdk.Context, denom string, duration time.Duration) osmomath.Int
-}
-
-// CommunityPoolKeeper defines the contract needed to be fulfilled for distribution keeper.
-type CommunityPoolKeeper interface {
-	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
 }
 
 // ContractKeeper handles logic related to CosmWasm contract interactions.
