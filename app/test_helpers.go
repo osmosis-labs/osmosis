@@ -164,7 +164,6 @@ func SetupWithCustomHomeAndChainId(isCheckTx bool, dir, chainId string, t ...*te
 		true,
 		map[int64]bool{},
 		dir,
-		0,
 		appOpts,
 		EmptyWasmOpts,
 		baseapp.SetChainID(chainId),
@@ -212,7 +211,7 @@ func SetupTestingAppWithLevelDb(isCheckTx bool) (app *OsmosisApp, cleanupFn func
 		panic(err)
 	}
 
-	app = NewOsmosisApp(log.NewNopLogger(), db, nil, true, map[int64]bool{}, DefaultNodeHome, 5, sims.EmptyAppOptions{}, EmptyWasmOpts, baseapp.SetChainID("osmosis-1"))
+	app = NewOsmosisApp(log.NewNopLogger(), db, nil, true, map[int64]bool{}, DefaultNodeHome, sims.EmptyAppOptions{}, EmptyWasmOpts, baseapp.SetChainID("osmosis-1"))
 	if !isCheckTx {
 		genesisState := GenesisStateWithValSet(app)
 		stateBytes, err := json.MarshalIndent(genesisState, "", " ")
