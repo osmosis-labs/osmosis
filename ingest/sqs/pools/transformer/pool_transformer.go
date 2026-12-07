@@ -195,7 +195,7 @@ func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.Bl
 	return allPoolsParsed, denomPairToTakerFeeMap, nil
 }
 
-// convertPool converts a pool to the standard SQS pool type.
+// convertPoolWithCaches converts a pool to the standard SQS pool type.
 // It instruments the pool with chain native balances and OSMO based TVL.
 // If error occurs in TVL estimation, it is silently skipped and the error flag
 // set to true in the pool model.
@@ -203,15 +203,6 @@ func (pi *poolTransformer) Transform(ctx sdk.Context, blockPools commondomain.Bl
 // - TVL is calculated using spot price. TODO: use TWAP (https://app.clickup.com/t/86a182835)
 // - TVL does not account for token precision.
 // (https://app.clickup.com/t/86a18287v)
-func (pi *poolTransformer) convertPool(
-	ctx sdk.Context,
-	pool poolmanagertypes.PoolI,
-	denomPriceInfoMap map[string]osmomath.BigDec,
-	denomPairToTakerFeeMap ingesttypes.TakerFeeMap,
-) (sqsPool ingesttypes.PoolI, err error) {
-	return pi.convertPoolWithCaches(ctx, pool, denomPriceInfoMap, nil, nil, denomPairToTakerFeeMap)
-}
-
 func (pi *poolTransformer) convertPoolWithCaches(
 	ctx sdk.Context,
 	pool poolmanagertypes.PoolI,
@@ -388,7 +379,7 @@ func filterBalances(originalBalances sdk.Coins, poolDenomsMap map[string]struct{
 	return filteredBalances
 }
 
-// computeUOSMOPoolLiquidityCap computes the pool liquidity cap in UOSMO.
+// computeUOSMOPoolLiquidityCapWithCaches computes the pool liquidity cap in UOSMO.
 // For each denom balance has the following cases:
 // 1. The balance is UOSMO. In that case, it is added to the total.
 // 2. Routing information is present in priceInfoMap for the denom. In that case, the spot price is used to convert the balance to UOSMO.
@@ -398,10 +389,6 @@ func filterBalances(originalBalances sdk.Coins, poolDenomsMap map[string]struct{
 // 6. If there is no method to compute pool liquidity cap for this denom, we silently skip it and return a non-empty error string.
 // The routing information is updated in the cases where it was not present before calling this function.
 // Returns the pool liquidity cap in UOSMO and an error string if there was an error in computing the pool liquidity cap.
-func (pi *poolTransformer) computeUOSMOPoolLiquidityCap(ctx sdk.Context, balances sdk.Coins, denomPriceMap map[string]osmomath.BigDec) (osmomath.Int, string) {
-	return pi.computeUOSMOPoolLiquidityCapWithCaches(ctx, balances, denomPriceMap, nil, nil)
-}
-
 func (pi *poolTransformer) computeUOSMOPoolLiquidityCapWithCaches(
 	ctx sdk.Context,
 	balances sdk.Coins,
@@ -518,15 +505,11 @@ func (pi *poolTransformer) computeUOSMOPoolLiquidityCapWithCaches(
 	return poolLiquidityCap, poolLiquidityCapErrorStr
 }
 
-// computeUSDCPoolLiquidityCapFromUOSMO computes the pool liquidity cap in USDC from UOSMO.
+// computeUSDCPoolLiquidityCapFromUOSMOWithCache computes the pool liquidity cap in USDC from UOSMO.
 // If the pool liquidity cap in UOSMO is zero, it returns zero.
 // Otherwise, it calculates the spot price from UOSMO to USDC and converts the pool liquidity cap to USDC.
 // Returns the pool liquidity cap in USDC and an error string if there was an error in computing the pool liquidity cap.
 // If there was an error in computing the spot price, the error string is set to the error message and zero is returned.
-func (pi *poolTransformer) computeUSDCPoolLiquidityCapFromUOSMO(ctx sdk.Context, poolLiquidityCapUOSMO osmomath.Int) (osmomath.Int, string) {
-	return pi.computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx, poolLiquidityCapUOSMO, nil)
-}
-
 func (pi *poolTransformer) computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx sdk.Context, poolLiquidityCapUOSMO osmomath.Int, usdcPriceCache *usdcSpotPriceCache) (osmomath.Int, string) {
 	if !poolLiquidityCapUOSMO.IsZero() {
 		usdcQuotePrice, err := usdcPriceCache.get(ctx, pi)

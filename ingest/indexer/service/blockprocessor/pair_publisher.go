@@ -44,6 +44,16 @@ func (p PairPublisher) PublishPoolPairs(ctx sdk.Context, pools []poolmanagertype
 	// and avoid querying the chain for the same pair multiple times.
 	denomPairToTakerFeeMap := make(map[string]osmomath.Dec)
 
+	// Retain the first error and keep attempting the remaining pairs, so that one failing pair
+	// (e.g. an undecodable taker fee record or a transient publish failure) does not drop
+	// unrelated pairs that would not be retried on a later block.
+	var firstErr error
+	recordErr := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+
 	// Read chain state sequentially (Cosmos SDK KVStore/gas meter is not goroutine-safe)
 	// and publish asynchronously via the cached batched PubSub topic.
 	for _, pool := range pools {
@@ -73,7 +83,8 @@ func (p PairPublisher) PublishPoolPairs(ctx sdk.Context, pools []poolmanagertype
 					var err error
 					takerFee, err = p.poolManagerKeeper.GetTradingPairTakerFee(ctx, denomI, denomJ)
 					if err != nil {
-						return err
+						recordErr(err)
+						continue
 					}
 					denomPairToTakerFeeMap[takerFeeKey] = takerFee
 				}
@@ -95,15 +106,16 @@ func (p PairPublisher) PublishPoolPairs(ctx sdk.Context, pools []poolmanagertype
 				}
 
 				if pair.IdxDenom0 == pair.IdxDenom1 {
-					return fmt.Errorf("denom0 and denom1 index are the same for pair %v", pair)
+					recordErr(fmt.Errorf("denom0 and denom1 index are the same for pair %v", pair))
+					continue
 				}
 
 				if err := p.client.PublishPair(ctx, pair); err != nil {
-					return err
+					recordErr(err)
 				}
 			}
 		}
 	}
 
-	return nil
+	return firstErr
 }

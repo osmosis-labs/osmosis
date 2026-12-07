@@ -64,7 +64,7 @@ type groupWeightSyncCache struct {
 func (k Keeper) AllocateAcrossGauges(ctx sdk.Context, activeGroups []types.Group) error {
 	cache := &groupWeightSyncCache{}
 	for _, group := range activeGroups {
-		group, err := k.syncGroupWeightsWithCache(ctx, group, cache)
+		updatedGroup, err := k.syncGroupWeightsWithCache(ctx, group, cache)
 		if err != nil {
 			telemetry.IncrCounterWithLabels([]string{types.SyncGroupGaugeFailureMetricName}, 1, []metrics.Label{
 				{
@@ -78,6 +78,7 @@ func (k Keeper) AllocateAcrossGauges(ctx sdk.Context, activeGroups []types.Group
 			})
 			continue
 		}
+		group = updatedGroup
 
 		// Get the groupGauge corresponding to the group.
 		groupGauge, err := k.GetGaugeByID(ctx, group.GroupGaugeId)
@@ -575,18 +576,12 @@ func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Grou
 	return updatedGroup, nil
 }
 
-// syncVolumeSplitGroup syncs a group according to volume splitting policy.
-// It mutates the passed in object and sets the updated value in state.
-// If there is an error, the passed in object is not mutated.
+// syncVolumeSplitGroupWithCache syncs a group according to volume splitting policy.
+// It returns the updated group and sets it in state.
 //
 // It returns an error if:
 // - the volume for any linked pool is zero or cannot be found
 // - the cumulative volume for any linked pool has decreased (should never happen)
-func (k Keeper) syncVolumeSplitGroup(ctx sdk.Context, group types.Group) error {
-	_, err := k.syncVolumeSplitGroupWithCache(ctx, group, nil)
-	return err
-}
-
 func (k Keeper) syncVolumeSplitGroupWithCache(ctx sdk.Context, group types.Group, cache *groupWeightSyncCache) (types.Group, error) {
 	updatedGroup, err := k.calculateGroupWeightsWithCache(ctx, group, cache)
 	if err != nil {

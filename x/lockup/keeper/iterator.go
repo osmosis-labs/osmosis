@@ -1,7 +1,6 @@
 package keeper
 
 import (
-	"fmt"
 	"time"
 
 	db "github.com/cosmos/cosmos-db"
@@ -203,20 +202,17 @@ func (k Keeper) getLocksFromIteratorWithLimit(ctx sdk.Context, limit int, iterat
 }
 
 // unlockFromIterator gets up to numToUnlock locks from the iterator (or all if numToUnlock <= 0),
-// then unlocks those matured locks without re-fetching them from the store.
+// then unlocks those matured locks.
 func (k Keeper) unlockFromIterator(ctx sdk.Context, numToUnlock int, iterator db.Iterator) {
 	// Note: this function is only used by WithdrawMaturedLocks in EndBlocker
 	// and has no conflicts with synthetic lockups.
 	locks := k.getLocksFromIteratorWithLimit(ctx, numToUnlock, iterator)
-	curTime := ctx.BlockTime()
 	for _, lock := range locks {
-		if !lock.IsUnlocking() {
-			panic(fmt.Errorf("lock hasn't started unlocking yet"))
-		}
-		if curTime.Before(lock.EndTime) {
-			panic(fmt.Errorf("lock is not unlockable yet: %s >= %s", curTime.String(), lock.EndTime.String()))
-		}
-		if err := k.unlockMaturedLockInternalLogic(ctx, lock); err != nil {
+		// Re-read each lock by ID before payout rather than reusing the prefetched value:
+		// an earlier payout in this batch can trigger a before-send hook that modifies or
+		// deletes a later lock (e.g. via MsgForceUnlock), so paying from the prefetched
+		// copy could pay out more than the lock currently holds.
+		if err := k.UnlockMaturedLock(ctx, lock.ID); err != nil {
 			panic(err)
 		}
 	}

@@ -116,9 +116,20 @@ func (p *PubSubClient) publish(ctx context.Context, message any, topicId string)
 		return err
 	}
 
-	topic.Publish(ctx, &pubsub.Message{
+	result := topic.Publish(ctx, &pubsub.Message{
 		Data: msgBytes,
 	})
+
+	// Scheduling failures (e.g. pubsub.ErrOverflow when the shared topic buffer is full, or
+	// pubsub.ErrTopicStopped after Close) are set on the result before Publish returns.
+	// Surface them without blocking on the server ack so batching is preserved.
+	select {
+	case <-result.Ready():
+		if _, err := result.Get(ctx); err != nil {
+			return err
+		}
+	default:
+	}
 
 	return nil
 }

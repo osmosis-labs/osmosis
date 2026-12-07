@@ -138,7 +138,9 @@ func (k Keeper) RefreshIntermediaryDelegationAmounts(context context.Context, ac
 					assetErrCache[acc.Denom] = assetErr
 				}
 				if assetErr != nil {
-					refreshedAmount = osmomath.ZeroInt()
+					// Match GetExpectedDelegationAmount, which returns a nil Int on error. Do not
+					// substitute zero here: that would undelegate and burn an existing delegation.
+					refreshedAmount = osmomath.Int{}
 					err = assetErr
 				} else {
 					decAmt := multiplier.Mul(totalSuperfluidDelegation.ToLegacyDec())

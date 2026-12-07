@@ -163,6 +163,12 @@ func (suite *KeeperTestSuite) TestIsArbTxLooseAuthz_FastPathAndEdgeCases() {
 			expectedArb: true,
 		},
 		{
+			name:        "arb contract swap with unicode-escaped swap key is not fast-rejected",
+			msgJSON:     `{"swap":{"input_coin":{"denom":"uosmo","amount":"100"},"output_denom":"uosmo"}}`,
+			fundDenom:   "uosmo",
+			expectedArb: true,
+		},
+		{
 			name:          "arb multi-msg contract swap with different swap in denom",
 			msgJSON:       `{"swap":{"input_coin":{"denom":"uatom","amount":"100"},"output_denom":"uusdc"}}`,
 			fundDenom:     "uatom",
