@@ -39,9 +39,3 @@ func (routes SwapAmountOutRoutes) Validate() error {
 
 	return nil
 }
-
-type MultihopRoute interface {
-	Length() int
-	PoolIds() []uint64
-	IntermediateDenoms() []string
-}

@@ -42,6 +42,7 @@ var (
 	PositionToLockPrefix                  = []byte{0x0D}
 	FullRangeLiquidityPrefix              = []byte{0x0E}
 	LockToPositionPrefix                  = []byte{0x10}
+	// 0x0F and 0x11 are retired (balancer full range, concentrated lock); do not reuse.
 
 	KeyNextGlobalIncentiveRecordId = []byte{0x12}
 

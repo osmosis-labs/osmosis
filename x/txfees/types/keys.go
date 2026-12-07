@@ -44,4 +44,9 @@ const (
 var (
 	BaseDenomKey         = []byte("base_denom")
 	FeeTokensStorePrefix = []byte("fee_tokens")
+
+	// Deprecated: the v21 tx fee tracker wrote these keys and they still hold data in
+	// mainnet state. Nothing reads or writes them now; do not reuse the names.
+	KeyTxFeeProtorevTracker            = []byte("txfee_protorev_tracker")
+	KeyTxFeeProtorevTrackerStartHeight = []byte("txfee_protorev_tracker_start_height")
 )
