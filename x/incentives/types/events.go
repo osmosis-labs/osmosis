@@ -8,11 +8,10 @@ const (
 	TypeEvtDistribution     = "distribution"
 	TypeEvtForceFinishGauge = "force_finish_gauge"
 
-	AttributeGaugeID     = "gauge_id"
-	AttributeGroupID     = "group_id"
-	AttributeLockedDenom = "denom"
-	AttributeReceiver    = "receiver"
-	AttributeAmount      = "amount"
+	AttributeGaugeID  = "gauge_id"
+	AttributeGroupID  = "group_id"
+	AttributeReceiver = "receiver"
+	AttributeAmount   = "amount"
 
 	// CommunityPoolReceiver is the receiver attribute value of coins sent to the community pool.
 	CommunityPoolReceiver = "community_pool"

@@ -217,14 +217,6 @@ func (k Keeper) DeleteAllMaturedSyntheticLocks(ctx sdk.Context) {
 	}
 }
 
-func (k Keeper) GetUnderlyingLock(ctx sdk.Context, synthlock types.SyntheticLock) types.PeriodLock {
-	lock, err := k.GetLockByID(ctx, synthlock.UnderlyingLockId)
-	if err != nil {
-		panic(err) // Synthetic lock MUST have underlying lock
-	}
-	return *lock
-}
-
 func (k Keeper) setSyntheticLockupObject(ctx sdk.Context, synthLock *types.SyntheticLock) error {
 	store := ctx.KVStore(k.storeKey)
 	bz, err := proto.Marshal(synthLock)

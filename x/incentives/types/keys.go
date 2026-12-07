@@ -15,9 +15,6 @@ var (
 	// QuerierRoute defines the module's query routing key.
 	QuerierRoute = ModuleName
 
-	// MemStoreKey defines the in-memory store key.
-	MemStoreKey = "mem_capability"
-
 	// KeyPrefixTimestamp defines prefix key for timestamp iterator key.
 	KeyPrefixTimestamp = []byte{0x01}
 

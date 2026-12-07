@@ -38,9 +38,6 @@ type BlockSDKAnteHandlerParams struct {
 
 // Link to default ante handler used by cosmos sdk:
 // https://github.com/cosmos/cosmos-sdk/blob/v0.43.0/x/auth/ante/ante.go#L41
-// N.B. There is a sister file called `ante_no_seq.go` that is used for e2e testing.
-// It leaves out the `IncrementSequenceDecorator` which is not needed for e2e testing.
-// If you make a change here, make sure to make the same change in `ante_no_seq.go`.
 func NewAnteHandler(
 	appOpts servertypes.AppOptions,
 	wasmConfig wasmtypes.NodeConfig,
@@ -49,7 +46,6 @@ func NewAnteHandler(
 	smartAccountKeeper *smartaccountkeeper.Keeper,
 	bankKeeper txfeestypes.BankKeeper,
 	txFeesKeeper *txfeeskeeper.Keeper,
-	spotPriceCalculator txfeestypes.SpotPriceCalculator,
 	sigGasConsumer ante.SignatureVerificationGasConsumer,
 	signModeHandler *txsigning.HandlerMap,
 	channelKeeper *ibckeeper.Keeper,
