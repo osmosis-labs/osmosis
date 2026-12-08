@@ -4,6 +4,8 @@ project_name: osmosisd
 
 env:
   - CGO_ENABLED=1
+  # Build from the root go.mod only. In workspace mode Go also applies the replace directives of every module in go.work.
+  - GOWORK=off
 
 builds:
   - id: osmosisd-linux-amd64
