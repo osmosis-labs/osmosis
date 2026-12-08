@@ -934,63 +934,66 @@ func (s *KeeperTestSuite) TestSplitLock() {
 			true,
 		},
 		{
-			"error: force unlock",
+			"happy path: unlocking lock with force unlock",
 			defaultAmount,
 			true,
-			false,
-			false,
 			true,
+			false,
+			false,
 		},
 	}
 	for _, tc := range testCases {
-		s.SetupTest()
-		defaultDuration := time.Minute
-		defaultEndTime := time.Time{}
-		lock := types.NewPeriodLock(
-			1,
-			s.TestAccs[0],
-			s.TestAccs[0].String(),
-			defaultDuration,
-			defaultEndTime,
-			defaultAmount,
-		)
-		if tc.isUnlocking {
-			lock.EndTime = s.Ctx.BlockTime()
-		}
-		if tc.useDifferentRewardAddress {
-			lock.RewardReceiverAddress = s.TestAccs[1].String()
-		}
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			defaultDuration := time.Minute
+			defaultEndTime := time.Time{}
+			lock := types.NewPeriodLock(
+				1,
+				s.TestAccs[0],
+				s.TestAccs[0].String(),
+				defaultDuration,
+				defaultEndTime,
+				defaultAmount,
+			)
+			if tc.isUnlocking {
+				lock.EndTime = s.Ctx.BlockTime()
+			}
+			if tc.useDifferentRewardAddress {
+				lock.RewardReceiverAddress = s.TestAccs[1].String()
+			}
 
-		// manually set last lock id to 1
-		s.App.LockupKeeper.SetLastLockID(s.Ctx, 1)
-		// System under test
-		newLock, err := s.App.LockupKeeper.SplitLock(s.Ctx, lock, tc.amountToSplit, tc.isForceUnlock)
-		if tc.expectedErr {
-			s.Require().Error(err)
-			return
-		}
-		s.Require().NoError(err)
+			// manually set last lock id to 1
+			s.App.LockupKeeper.SetLastLockID(s.Ctx, 1)
+			// System under test
+			newLock, err := s.App.LockupKeeper.SplitLock(s.Ctx, lock, tc.amountToSplit, tc.isForceUnlock)
+			if tc.expectedErr {
+				s.Require().Error(err)
+				return
+			}
+			s.Require().NoError(err)
 
-		// check if the new lock has correct states
-		s.Require().Equal(newLock.ID, lock.ID+1)
-		s.Require().Equal(newLock.Owner, lock.Owner)
-		s.Require().Equal(newLock.Duration, lock.Duration)
-		s.Require().Equal(newLock.EndTime, lock.EndTime)
-		s.Require().Equal(newLock.RewardReceiverAddress, lock.RewardReceiverAddress)
-		s.Require().True(newLock.Coins.Equal(tc.amountToSplit))
+			// check if the new lock has correct states
+			s.Require().Equal(newLock.ID, lock.ID+1)
+			s.Require().Equal(newLock.Owner, lock.Owner)
+			s.Require().Equal(newLock.Duration, lock.Duration)
+			s.Require().Equal(newLock.EndTime, lock.EndTime)
+			s.Require().Equal(newLock.RewardReceiverAddress, lock.RewardReceiverAddress)
+			s.Require().True(newLock.Coins.Equal(tc.amountToSplit))
 
-		// now check if the old lock has correctly updated state
-		updatedOriginalLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
-		s.Require().Equal(updatedOriginalLock.ID, lock.ID)
-		s.Require().Equal(updatedOriginalLock.Owner, lock.Owner)
-		s.Require().Equal(updatedOriginalLock.Duration, lock.Duration)
-		s.Require().Equal(updatedOriginalLock.EndTime, lock.EndTime)
-		s.Require().Equal(updatedOriginalLock.RewardReceiverAddress, lock.RewardReceiverAddress)
-		s.Require().True(updatedOriginalLock.Coins.Equal(lock.Coins.Sub(tc.amountToSplit...)))
+			// now check if the old lock has correctly updated state
+			updatedOriginalLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
+			s.Require().NoError(err)
+			s.Require().Equal(updatedOriginalLock.ID, lock.ID)
+			s.Require().Equal(updatedOriginalLock.Owner, lock.Owner)
+			s.Require().Equal(updatedOriginalLock.Duration, lock.Duration)
+			s.Require().Equal(updatedOriginalLock.EndTime, lock.EndTime)
+			s.Require().Equal(updatedOriginalLock.RewardReceiverAddress, lock.RewardReceiverAddress)
+			s.Require().True(updatedOriginalLock.Coins.Equal(lock.Coins.Sub(tc.amountToSplit...)))
 
-		// check that last lock id has incremented properly
-		lastLockId := s.App.LockupKeeper.GetLastLockID(s.Ctx)
-		s.Require().Equal(lastLockId, newLock.ID)
+			// check that last lock id has incremented properly
+			lastLockId := s.App.LockupKeeper.GetLastLockID(s.Ctx)
+			s.Require().Equal(lastLockId, newLock.ID)
+		})
 	}
 }
 

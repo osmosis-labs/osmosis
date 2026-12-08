@@ -32,16 +32,6 @@ func (e InvalidLowerUpperTickError) Error() string {
 	return fmt.Sprintf("Lower tick must be lesser than upper. Got lower: %d, upper: %d", e.LowerTick, e.UpperTick)
 }
 
-type InvalidDirectionError struct {
-	PoolTick   int64
-	TargetTick int64
-	ZeroForOne bool
-}
-
-func (e InvalidDirectionError) Error() string {
-	return fmt.Sprintf("Given zero for one (%t) does not match swap direction. Pool tick at %d, target tick at %d", e.ZeroForOne, e.PoolTick, e.TargetTick)
-}
-
 type NotPositiveRequireAmountError struct {
 	Amount string
 }
@@ -65,17 +55,6 @@ type TimeElapsedNotPositiveError struct {
 
 func (e TimeElapsedNotPositiveError) Error() string {
 	return fmt.Sprintf("Time elapsed must both be positive. Got: timeElapsed (%s)", e.TimeElapsed)
-}
-
-type PositionNotFoundError struct {
-	PoolId    uint64
-	LowerTick int64
-	UpperTick int64
-	JoinTime  time.Time
-}
-
-func (e PositionNotFoundError) Error() string {
-	return fmt.Sprintf("position not found. pool id (%d), lower tick (%d), upper tick (%d), join time (%s)", e.PoolId, e.LowerTick, e.UpperTick, e.JoinTime)
 }
 
 type PositionIdNotFoundError struct {
@@ -211,16 +190,6 @@ func (e TickSpacingError) Error() string {
 	return fmt.Sprintf("lowerTick (%d) and upperTick (%d) must be divisible by the pool's tickSpacing parameter (%d)", e.LowerTick, e.UpperTick, e.TickSpacing)
 }
 
-type TickSpacingBoundaryError struct {
-	TickSpacing        uint64
-	TickSpacingMinimum uint64
-	TickSpacingMaximum uint64
-}
-
-func (e TickSpacingBoundaryError) Error() string {
-	return fmt.Sprintf("requested tickSpacing (%d) is not between the minimum (%d) and maximum (%d)", e.TickSpacing, e.TickSpacingMinimum, e.TickSpacingMaximum)
-}
-
 type InitialLiquidityZeroError struct {
 	Amount0 osmomath.Int
 	Amount1 osmomath.Int
@@ -274,14 +243,6 @@ func (e PriceBoundError) Error() string {
 	return fmt.Sprintf("provided price (%s) must be between %s and %s", e.ProvidedPrice, e.MinSpotPrice, e.MaxSpotPrice)
 }
 
-type SpotPriceNegativeError struct {
-	ProvidedPrice osmomath.Dec
-}
-
-func (e SpotPriceNegativeError) Error() string {
-	return fmt.Sprintf("provided price (%s) must be positive", e.ProvidedPrice)
-}
-
 type SqrtPriceNegativeError struct {
 	ProvidedSqrtPrice osmomath.BigDec
 }
@@ -296,17 +257,6 @@ type InvalidSpreadFactorError struct {
 
 func (e InvalidSpreadFactorError) Error() string {
 	return fmt.Sprintf("invalid spread factor(%s), must be in [0, 1) range", e.ActualSpreadFactor)
-}
-
-type PositionAlreadyExistsError struct {
-	PoolId    uint64
-	LowerTick int64
-	UpperTick int64
-	JoinTime  time.Time
-}
-
-func (e PositionAlreadyExistsError) Error() string {
-	return fmt.Sprintf("position already exists with same poolId %d, lowerTick %d, upperTick %d, JoinTime %s", e.PoolId, e.LowerTick, e.UpperTick, e.JoinTime)
 }
 
 type IncentiveRecordNotFoundError struct {
@@ -337,36 +287,6 @@ type IncentiveInsufficientBalanceError struct {
 
 func (e IncentiveInsufficientBalanceError) Error() string {
 	return fmt.Sprintf("sender has insufficient balance to create this incentive record. Pool id (%d), incentive denom (%s), incentive amount needed (%s)", e.PoolId, e.IncentiveDenom, e.IncentiveAmount)
-}
-
-type ErrInvalidBalancerPoolLiquidityError struct {
-	ClPoolId              uint64
-	BalancerPoolId        uint64
-	BalancerPoolLiquidity sdk.Coins
-}
-
-func (e ErrInvalidBalancerPoolLiquidityError) Error() string {
-	return fmt.Sprintf("canonical balancer pool for CL pool is invalid. CL pool id (%d), Balancer pool ID (%d), Balancer pool assets (%s)", e.ClPoolId, e.BalancerPoolId, e.BalancerPoolLiquidity)
-}
-
-type BalancerRecordNotFoundError struct {
-	ClPoolId       uint64
-	BalancerPoolId uint64
-	UptimeIndex    uint64
-}
-
-func (e BalancerRecordNotFoundError) Error() string {
-	return fmt.Sprintf("record not found on CL accumulators for given balancer pool. CL pool id (%d), Balancer pool ID (%d), Uptime index (%d)", e.ClPoolId, e.BalancerPoolId, e.UptimeIndex)
-}
-
-type BalancerRecordNotClearedError struct {
-	ClPoolId       uint64
-	BalancerPoolId uint64
-	UptimeIndex    uint64
-}
-
-func (e BalancerRecordNotClearedError) Error() string {
-	return fmt.Sprintf("balancer record was not cleared after reward claiming. CL pool id (%d), Balancer pool ID (%d), Uptime index (%d)", e.ClPoolId, e.BalancerPoolId, e.UptimeIndex)
 }
 
 type InvalidIncentiveCoinError struct {
@@ -406,34 +326,12 @@ func (e InvalidUptimeIndexError) Error() string {
 	return fmt.Sprintf("attempted to find index for an unsupported min uptime. Specified min uptime (%s), supported uptimes (%s)", e.MinUptime, e.SupportedUptimes)
 }
 
-type QueryRangeUnsupportedError struct {
-	RequestedRange osmomath.Int
-	MaxRange       osmomath.Int
-}
-
-func (e QueryRangeUnsupportedError) Error() string {
-	return fmt.Sprintf("tick range given (%s) is greater than max range supported(%s)", e.RequestedRange, e.MaxRange)
-}
-
 type ValueNotFoundForKeyError struct {
 	Key []byte
 }
 
 func (e ValueNotFoundForKeyError) Error() string {
 	return fmt.Sprintf("value not found for key (%x)", e.Key)
-}
-
-type InvalidKeyComponentError struct {
-	KeyStr                string
-	KeySeparator          string
-	NumComponentsExpected int
-	ComponentsExpectedStr string
-}
-
-func (e InvalidKeyComponentError) Error() string {
-	return fmt.Sprintf(`invalid key (%s), must have at least (%d) components:
-	(%s),
-	all separated by (%s)`, e.KeyStr, e.NumComponentsExpected, e.ComponentsExpectedStr, e.KeySeparator)
 }
 
 type InvalidPrefixError struct {
@@ -597,17 +495,6 @@ func (e PositionsNotInSamePoolError) Error() string {
 	return fmt.Sprintf("positions not in same pool, position 1 pool id (%d), position 2 pool id (%d)", e.Position1PoolId, e.Position2PoolId)
 }
 
-type PositionsNotInSameTickRangeError struct {
-	Position1TickLower int64
-	Position1TickUpper int64
-	Position2TickLower int64
-	Position2TickUpper int64
-}
-
-func (e PositionsNotInSameTickRangeError) Error() string {
-	return fmt.Sprintf("positions not in same tick range, position 1 tick lower (%d), position 1 tick upper (%d), position 2 tick lower (%d), position 2 tick upper (%d)", e.Position1TickLower, e.Position1TickUpper, e.Position2TickLower, e.Position2TickUpper)
-}
-
 type InvalidDiscountRateError struct {
 	DiscountRate osmomath.Dec
 }
@@ -682,15 +569,6 @@ type MatchingDenomError struct {
 
 func (e MatchingDenomError) Error() string {
 	return fmt.Sprintf("received matching denoms (%s), must be different", e.Denom)
-}
-
-type UnauthorizedQuoteDenomError struct {
-	ProvidedQuoteDenom    string
-	AuthorizedQuoteDenoms []string
-}
-
-func (e UnauthorizedQuoteDenomError) Error() string {
-	return fmt.Sprintf("attempted to create pool with unauthorized quote denom (%s), must be one of the following: (%s)", e.ProvidedQuoteDenom, e.AuthorizedQuoteDenoms)
 }
 
 type UnauthorizedSpreadFactorError struct {
@@ -836,14 +714,6 @@ func (e SqrtRootCalculationError) Error() string {
 	return fmt.Sprintf("issue calculating square root of price limit %s", e.SqrtPriceLimit)
 }
 
-type TickToSqrtPriceConversionError struct {
-	NextTick int64
-}
-
-func (e TickToSqrtPriceConversionError) Error() string {
-	return fmt.Sprintf("could not convert next tick  to nextSqrtPrice (%v)", e.NextTick)
-}
-
 type SwapNoProgressError struct {
 	PoolId           uint64
 	UserProvidedCoin sdk.Coin
@@ -887,15 +757,6 @@ type ComputedSqrtPriceInequalityError struct {
 
 func (e ComputedSqrtPriceInequalityError) Error() string {
 	return fmt.Sprintf("edge case has occurred when swapping at tick boundaries, with izZeroForOne (%t), NextInitializedTickSqrtPrice (%s), computedSqrtPrice (%s). Please try again with a different swap amount", e.IsZeroForOne, e.NextInitializedTickSqrtPrice, e.ComputedSqrtPrice)
-}
-
-type NumberOfTicksExceedsMaxError struct {
-	NumberOfTicks    uint64
-	MaxNumberOfTicks uint64
-}
-
-func (e NumberOfTicksExceedsMaxError) Error() string {
-	return fmt.Sprintf("number of ticks exceeds max ticks. Provided number of ticks (%d), max ticks (%d)", e.NumberOfTicks, e.MaxNumberOfTicks)
 }
 
 type DuplicatePositionIdsError struct {
