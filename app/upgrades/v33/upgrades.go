@@ -28,7 +28,9 @@ import (
 //   - recovers the HUAHUA held by gauges 1954-1959 (see HuahuaStuckGauges),
 //   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
 //     (see pruneStaleGauges),
-//   - raises every validator's commission to MinCommissionRate (see raiseMinCommission).
+//   - raises every validator's commission to MinCommissionRate (see raiseMinCommission),
+//   - migrates native WBTC held by user accounts and IBC transfer escrows to allBTC on mainnet (see
+//     MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
@@ -82,6 +84,12 @@ func CreateUpgradeHandler(
 		} else {
 			write()
 			sdkCtx.Logger().Info("v33 upgrade: minimum commission raised", "min_commission_rate", MinCommissionRate.String(), "validators_modified", raised)
+		}
+
+		if sdkCtx.ChainID() == MainnetChainID {
+			migrateWBTCAndLog(sdkCtx, keepers)
+		} else {
+			sdkCtx.Logger().Info("v33 upgrade: skipping WBTC to allBTC migration on non-mainnet chain", "chain_id", sdkCtx.ChainID())
 		}
 
 		return migrations, nil
