@@ -102,7 +102,7 @@ func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers
 		}
 
 		// Undelegating all shares, rather than an amount of tokens, leaves no dust delegation behind.
-		coins, err := keepers.StakingKeeper.InstantUndelegate(ctx, accAddr, valAddr, delegation.Shares)
+		coins, err := keepers.SuperfluidKeeper.InstantUndelegate(ctx, accAddr, valAddr, delegation.Shares)
 		if err != nil {
 			return 0, 0, osmomath.Int{}, fmt.Errorf("intermediary account %s: %w", accAddr, err)
 		}
