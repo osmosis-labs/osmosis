@@ -45,6 +45,10 @@ const (
 
 	// FlagRejectConfigDefaults defines a flag to reject some select defaults that override what is in the config file.
 	FlagRejectConfigDefaults = "reject-config-defaults"
+
+	// flagDeprecatedCrisisSkipAssertInvariants is the start flag of the removed x/crisis module. It is
+	// still accepted, and ignored, so that existing node start scripts keep working.
+	flagDeprecatedCrisisSkipAssertInvariants = "x-crisis-skip-assert-invariants"
 )
 
 type printInfo struct {

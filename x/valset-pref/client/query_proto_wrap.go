@@ -13,10 +13,6 @@ type Querier struct {
 	K validatorprefkeeper.Keeper
 }
 
-func NewQuerier(k validatorprefkeeper.Keeper) Querier {
-	return Querier{k}
-}
-
 func (q Querier) UserValidatorPreferences(ctx sdk.Context, req queryproto.UserValidatorPreferencesRequest) (*queryproto.UserValidatorPreferencesResponse, error) {
 	validatorSet, found := q.K.GetValidatorSetPreference(ctx, req.Address)
 	if !found {

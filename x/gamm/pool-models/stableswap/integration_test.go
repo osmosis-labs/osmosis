@@ -31,17 +31,22 @@ func (s *TestSuite) TestSetScalingFactors() {
 	s.SetupTest()
 	pk1 := ed25519.GenPrivKey().PubKey()
 	addr1 := sdk.AccAddress(pk1.Address())
+	pk2 := ed25519.GenPrivKey().PubKey()
+	addr2 := sdk.AccAddress(pk2.Address())
 	nextPoolId := s.App.GAMMKeeper.GetNextPoolId(s.Ctx)
 	defaultCreatePoolMsg := *baseCreatePoolMsgGen(addr1)
 	defaultCreatePoolMsg.ScalingFactorController = defaultCreatePoolMsg.Sender
-	defaultAdjustSFMsg := stableswap.NewMsgStableSwapAdjustScalingFactors(defaultCreatePoolMsg.Sender, nextPoolId, []uint64{1, 1})
+	updatedScalingFactors := []uint64{2, 3}
+	defaultAdjustSFMsg := stableswap.NewMsgStableSwapAdjustScalingFactors(defaultCreatePoolMsg.Sender, nextPoolId, updatedScalingFactors)
+	unauthorizedAdjustSFMsg := stableswap.NewMsgStableSwapAdjustScalingFactors(addr2.String(), nextPoolId, updatedScalingFactors)
 
 	tests := map[string]struct {
 		createMsg  stableswap.MsgCreateStableswapPool
 		setMsg     stableswap.MsgStableSwapAdjustScalingFactors
 		expectPass bool
 	}{
-		"valid_msg": {defaultCreatePoolMsg, defaultAdjustSFMsg, true},
+		"valid_msg":           {defaultCreatePoolMsg, defaultAdjustSFMsg, true},
+		"unauthorized_sender": {defaultCreatePoolMsg, unauthorizedAdjustSFMsg, false},
 	}
 
 	for name, tc := range tests {
@@ -52,8 +57,20 @@ func (s *TestSuite) TestSetScalingFactors() {
 			s.FundAcc(sender, tc.createMsg.InitialPoolLiquidity.Sort())
 			_, err := s.RunMsg(&tc.createMsg)
 			s.Require().NoError(err)
+
 			_, err = s.RunMsg(&tc.setMsg)
-			s.Require().NoError(err)
+			poolI, getErr := s.App.GAMMKeeper.GetPool(s.Ctx, nextPoolId)
+			s.Require().NoError(getErr)
+			pool, ok := poolI.(*stableswap.Pool)
+			s.Require().True(ok)
+
+			if tc.expectPass {
+				s.Require().NoError(err)
+				s.Require().Equal(tc.setMsg.ScalingFactors, pool.GetScalingFactors())
+			} else {
+				s.Require().Error(err)
+				s.Require().Equal(tc.createMsg.ScalingFactors, pool.GetScalingFactors())
+			}
 		})
 	}
 }
