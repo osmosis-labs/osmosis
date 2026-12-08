@@ -441,6 +441,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.GAMMKeeper,
 		appKeepers.IncentivesKeeper,
 		appKeepers.LockupKeeper,
+		appKeepers.DistrKeeper,
 		appKeepers.ContractKeeper,
 		appKeepers.GetSubspace(concentratedliquiditytypes.ModuleName),
 	)
