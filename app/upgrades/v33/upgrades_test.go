@@ -377,21 +377,25 @@ func (s *UpgradeTestSuite) TestPruneStaleGaugesSkipped() {
 			// The rest of the upgrade was applied.
 			proportions := s.App.MintKeeper.GetParams(s.Ctx).DistributionProportions
 			s.Require().True(proportions.PoolIncentives.IsZero())
-			s.Require().Equal(osmomath.MustNewDecFromStr("0.5"), proportions.CommunityPool)
+			s.Require().True(proportions.DeveloperRewards.IsZero())
+			s.Require().Equal(osmomath.MustNewDecFromStr("0.333333333333333333"), proportions.Staking)
+			s.Require().Equal(osmomath.MustNewDecFromStr("0.666666666666666667"), proportions.CommunityPool)
 		})
 	}
 }
 
-// TestMovePoolIncentivesProportionToCommunityPool checks that a non-zero mint pool incentives proportion
-// is added to the community pool proportion, so that the mint parameters stay valid.
-func (s *UpgradeTestSuite) TestMovePoolIncentivesProportionToCommunityPool() {
+// TestSimplifyMintDistributionPoolIncentivesOnly checks that a non-zero mint pool incentives proportion
+// is added to the community pool proportion when there is no developer rewards share to rescale, so the
+// mint parameters stay valid and the epoch provisions are unchanged.
+func (s *UpgradeTestSuite) TestSimplifyMintDistributionPoolIncentivesOnly() {
 	// Set the proportions without validation, as they were stored before the validation existed.
 	s.App.MintKeeper.SetParam(s.Ctx, minttypes.KeyPoolAllocationRatio, minttypes.DistributionProportions{
 		Staking:          osmomath.MustNewDecFromStr("0.25"),
 		PoolIncentives:   osmomath.MustNewDecFromStr("0.45"),
-		DeveloperRewards: osmomath.MustNewDecFromStr("0.25"),
-		CommunityPool:    osmomath.MustNewDecFromStr("0.05"),
+		DeveloperRewards: osmomath.ZeroDec(),
+		CommunityPool:    osmomath.MustNewDecFromStr("0.30"),
 	})
+	minterBefore := s.App.MintKeeper.GetMinter(s.Ctx)
 
 	s.runUpgrade()
 
@@ -399,10 +403,11 @@ func (s *UpgradeTestSuite) TestMovePoolIncentivesProportionToCommunityPool() {
 	s.Require().Equal(minttypes.DistributionProportions{
 		Staking:          osmomath.MustNewDecFromStr("0.25"),
 		PoolIncentives:   osmomath.ZeroDec(),
-		DeveloperRewards: osmomath.MustNewDecFromStr("0.25"),
-		CommunityPool:    osmomath.MustNewDecFromStr("0.5"),
+		DeveloperRewards: osmomath.ZeroDec(),
+		CommunityPool:    osmomath.MustNewDecFromStr("0.75"),
 	}, params.DistributionProportions)
 	s.Require().NoError(params.Validate())
+	s.Require().Equal(minterBefore, s.App.MintKeeper.GetMinter(s.Ctx))
 }
 
 // createGauge creates an active, non-group lock gauge with the given fields and funds the incentives module with its coins.

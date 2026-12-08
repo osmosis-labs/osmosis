@@ -98,7 +98,6 @@ func (AppModuleBasic) RegisterInterfaces(registry codectypes.InterfaceRegistry) 
 type AppModule struct {
 	AppModuleBasic
 
-	ak     types.AccountKeeper
 	bk     types.BankKeeper
 	keeper keeper.Keeper
 }
@@ -112,12 +111,11 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 }
 
 func NewAppModule(cdc codec.Codec, keeper keeper.Keeper,
-	accountKeeper types.AccountKeeper, bankKeeper types.BankKeeper,
+	bankKeeper types.BankKeeper,
 ) AppModule {
 	return AppModule{
 		AppModuleBasic: AppModuleBasic{cdc: cdc},
 		keeper:         keeper,
-		ak:             accountKeeper,
 		bk:             bankKeeper,
 	}
 }

@@ -44,11 +44,6 @@ type BankKeeper interface {
 	GetAllBalances(ctx context.Context, addr sdk.AccAddress) sdk.Coins
 }
 
-// CommunityPoolKeeper defines the contract needed to be fulfilled for distribution keeper.
-type CommunityPoolKeeper interface {
-	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
-}
-
 // ConcentratedLiquidityKeeper defines the contract needed to be fulfilled for the concentrated liquidity keeper.
 type ConcentratedLiquidityKeeper interface {
 	SetParams(ctx sdk.Context, params cltypes.Params)
