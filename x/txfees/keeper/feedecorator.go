@@ -79,7 +79,7 @@ func (mfd MempoolFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate b
 					return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "msg size is too large")
 				}
 
-				if len([]byte(transferMsg.Memo)) > 400000 { // 400KB
+				if len(transferMsg.Memo) > 400000 { // 400KB
 					return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "memo is too large")
 				}
 
@@ -96,7 +96,7 @@ func (mfd MempoolFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate b
 					return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "packet data is too large")
 				}
 
-				if len([]byte(icaMsg.Owner)) > 65000 { // 65KB
+				if len(icaMsg.Owner) > 65000 { // 65KB
 					return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "owner address is too large")
 				}
 			}

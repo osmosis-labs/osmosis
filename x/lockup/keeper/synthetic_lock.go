@@ -199,6 +199,38 @@ func (k Keeper) DeleteSyntheticLockup(ctx sdk.Context, lockID uint64, synthdenom
 	return nil
 }
 
+// deleteSyntheticLockupWithObject deletes a synthetic lockup using the already-unmarshaled
+// SyntheticLock object, avoiding redundant KVStore Has/Get/Unmarshal cycles in EndBlocker.
+func (k Keeper) deleteSyntheticLockupWithObject(ctx sdk.Context, synthLock types.SyntheticLock) error {
+	lock, err := k.GetLockByID(ctx, synthLock.UnderlyingLockId)
+	if err != nil {
+		return err
+	}
+
+	// update lock for synthetic lock
+	lock.EndTime = synthLock.EndTime
+
+	store := ctx.KVStore(k.storeKey)
+	if !synthLock.EndTime.Equal(time.Time{}) {
+		store.Delete(syntheticLockTimeStoreKey(synthLock.UnderlyingLockId, synthLock.SynthDenom, synthLock.EndTime))
+	}
+	store.Delete(syntheticLockStoreKey(synthLock.UnderlyingLockId, synthLock.SynthDenom))
+
+	// delete lock refs from the unlocking queue
+	err = k.deleteSyntheticLockRefs(ctx, *lock, synthLock)
+	if err != nil {
+		return err
+	}
+
+	// remove from accumulation store
+	coin, err := lock.SingleCoin()
+	if err != nil {
+		return err
+	}
+	k.accumulationStore(ctx, synthLock.SynthDenom).Decrease(accumulationKey(lock.Duration), coin.Amount)
+	return nil
+}
+
 // DeleteAllMaturedSyntheticLocks deletes all matured synthetic locks.
 func (k Keeper) DeleteAllMaturedSyntheticLocks(ctx sdk.Context) {
 	iterator := k.iteratorBeforeTime(ctx, combineKeys(types.KeyPrefixSyntheticLockTimestamp), ctx.BlockTime())
@@ -209,7 +241,7 @@ func (k Keeper) DeleteAllMaturedSyntheticLocks(ctx sdk.Context) {
 		if err != nil {
 			panic(err)
 		}
-		err = k.DeleteSyntheticLockup(ctx, synthLock.UnderlyingLockId, synthLock.SynthDenom)
+		err = k.deleteSyntheticLockupWithObject(ctx, synthLock)
 		if err != nil {
 			// TODO: When underlying lock is deleted for a reason while synthetic lockup exists, panic could happen
 			panic(err)

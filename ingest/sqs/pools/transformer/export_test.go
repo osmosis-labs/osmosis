@@ -24,7 +24,7 @@ type (
 )
 
 func (pi *poolTransformer) ConvertPool(ctx sdk.Context, pool poolmanagertypes.PoolI, priceInfoMap map[string]osmomath.BigDec, denomPairToTakerFeeMap ingesttypes.TakerFeeMap) (ingesttypes.PoolI, error) {
-	return pi.convertPool(ctx, pool, priceInfoMap, denomPairToTakerFeeMap)
+	return pi.convertPoolWithCaches(ctx, pool, priceInfoMap, nil, nil, denomPairToTakerFeeMap)
 }
 
 func RetrieveTakerFeeToMapIfNotExists(ctx sdk.Context, denoms []string, denomPairToTakerFeeMap ingesttypes.TakerFeeMap, poolManagerKeeper commondomain.PoolManagerKeeper) error {
@@ -32,7 +32,7 @@ func RetrieveTakerFeeToMapIfNotExists(ctx sdk.Context, denoms []string, denomPai
 }
 
 func (pi *poolTransformer) ComputeUOSMOPoolLiquidityCap(ctx sdk.Context, balances sdk.Coins, priceInfoMap map[string]osmomath.BigDec) (osmomath.Int, string) {
-	return pi.computeUOSMOPoolLiquidityCap(ctx, balances, priceInfoMap)
+	return pi.computeUOSMOPoolLiquidityCapWithCaches(ctx, balances, priceInfoMap, nil, nil)
 }
 
 func FilterBalances(originalBalances sdk.Coins, poolDenomsMap map[string]struct{}) sdk.Coins {
@@ -44,7 +44,7 @@ func GetPoolDenomsMap(poolDenoms []string) map[string]struct{} {
 }
 
 func (pi *poolTransformer) ComputeUSDCPoolLiquidityCapFromUOSMO(ctx sdk.Context, poolLiquidityCapUOSMO osmomath.Int) (osmomath.Int, string) {
-	return pi.computeUSDCPoolLiquidityCapFromUOSMO(ctx, poolLiquidityCapUOSMO)
+	return pi.computeUSDCPoolLiquidityCapFromUOSMOWithCache(ctx, poolLiquidityCapUOSMO, nil)
 }
 
 func (pi *poolTransformer) UpdateAlloyTransmuterInfo(ctx sdk.Context, poolId uint64, contractAddress sdk.AccAddress, cosmWasmPoolModel *sqscosmwasmpool.CosmWasmPoolModel, poolDenoms *[]string) error {

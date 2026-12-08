@@ -150,6 +150,8 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 			continue
 		}
 
+		// NOTE: this is also reached from MsgServer.SetBaseDenoms (a tx path), so the
+		// store reads here must stay identical to preserve tx gas consumption.
 		coins, err := k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
 		if err != nil {
 			return err
