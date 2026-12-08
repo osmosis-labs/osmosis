@@ -287,8 +287,6 @@ func NewOsmosisApp(
 	bApp.SetCommitMultiStoreTracer(traceStore)
 	bApp.SetVersion(version.Version)
 	bApp.SetInterfaceRegistry(interfaceRegistry)
-	// Set before any msg service is registered: the router applies it to every registered route.
-	bApp.MsgServiceRouter().SetCircuit(disabledMsgsCircuitBreaker{})
 
 	app := &OsmosisApp{
 		AppKeepers:        keepers.AppKeepers{},
