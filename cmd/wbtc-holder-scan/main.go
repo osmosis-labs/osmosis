@@ -28,10 +28,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"cosmossdk.io/log"
 	storetypes "cosmossdk.io/store/types"
+	tmdb "github.com/cometbft/cometbft-db"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	sm "github.com/cometbft/cometbft/state"
+	tmstore "github.com/cometbft/cometbft/store"
 	dbm "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/client/flags"
@@ -60,6 +64,7 @@ func run() error {
 	out := flag.String("out", "wbtc-scan", "output directory")
 	backend := flag.String("db-backend", "", "goleveldb or pebbledb; default: app-db-backend from app.toml, else goleveldb")
 	height := flag.Int64("height", 0, "state version to read; 0 reads the latest committed height")
+	blockTimeFlag := flag.String("block-time", "", "override block timestamp (RFC3339); default: loaded from blockstore.db or state.db")
 	chainID := flag.String("chain-id", "osmosis-1", "chain ID set on the read context")
 	cfg := Config{}
 	flag.StringVar(&cfg.Denom, "denom", defaultDenom, "denom to scan")
@@ -70,7 +75,16 @@ func run() error {
 		return errors.New("--home is required")
 	}
 
-	st, err := openState(*home, *backend, *height, *chainID)
+	var overrideTime time.Time
+	if *blockTimeFlag != "" {
+		var err error
+		overrideTime, err = time.Parse(time.RFC3339, *blockTimeFlag)
+		if err != nil {
+			return fmt.Errorf("invalid --block-time %q (expected RFC3339): %w", *blockTimeFlag, err)
+		}
+	}
+
+	st, err := openState(*home, *backend, *height, overrideTime, *chainID)
 	if err != nil {
 		return err
 	}
@@ -106,13 +120,18 @@ type state struct {
 // requested version. The cache is never written back, so the database is not modified. Node
 // options from app.toml are deliberately not loaded, so no SQS, indexer or telemetry service
 // starts; only the database backend is read from it.
-func openState(home, backend string, height int64, chainID string) (*state, error) {
+func openState(home, backend string, height int64, overrideTime time.Time, chainID string) (*state, error) {
 	opts := viper.New()
 	opts.Set(flags.FlagHome, home)
-	if backend == "" {
-		backend = appTomlBackend(home)
+	appBackend := backend
+	if appBackend == "" {
+		appBackend = appTomlBackend(home)
 	}
-	opts.Set("app-db-backend", backend)
+	cmtBackend := backend
+	if cmtBackend == "" {
+		cmtBackend = configTomlBackend(home, appBackend)
+	}
+	opts.Set("app-db-backend", appBackend)
 
 	// dbm.NewDB creates a database that does not exist, which would make a wrong --home look like
 	// a chain with no holders.
@@ -136,6 +155,14 @@ func openState(home, backend string, height int64, chainID string) (*state, erro
 	if height == 0 {
 		height = app.LastBlockHeight()
 	}
+	bt := overrideTime
+	if bt.IsZero() {
+		bt, err = loadBlockTime(home, cmtBackend, height)
+		if err != nil {
+			closeApp()
+			return nil, err
+		}
+	}
 	var ms storetypes.CacheMultiStore
 	if height == app.LastBlockHeight() {
 		ms = cms.CacheMultiStore()
@@ -148,8 +175,48 @@ func openState(home, backend string, height int64, chainID string) (*state, erro
 		appHash = strings.ToUpper(hex.EncodeToString(cms.LastCommitID().Hash))
 	}
 
-	ctx := sdk.NewContext(ms, cmtproto.Header{Height: height, ChainID: chainID}, false, log.NewNopLogger())
+	ctx := sdk.NewContext(ms, cmtproto.Header{Height: height, Time: bt, ChainID: chainID}, false, log.NewNopLogger())
 	return &state{ctx: ctx, app: app, appHash: appHash, close: closeApp}, nil
+}
+
+// loadBlockTime returns the committed block timestamp for height from blockstore.db, falling back
+// to state.db when height matches its LastBlockHeight. The timestamp is required both by wasmd's
+// QuerySmart (NewEnv panics on a zero time) and by bank's SpendableCoin for vesting calculations.
+func loadBlockTime(home, backend string, height int64) (time.Time, error) {
+	dataDir := filepath.Join(home, "data")
+	if _, err := os.Stat(filepath.Join(dataDir, "blockstore.db")); err == nil {
+		bsDB, err := tmdb.NewDB("blockstore", tmdb.BackendType(backend), dataDir)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("opening blockstore db: %w", err)
+		}
+		meta := tmstore.NewBlockStore(bsDB).LoadBlockMeta(height)
+		_ = bsDB.Close()
+		if meta != nil && !meta.Header.Time.IsZero() {
+			return meta.Header.Time, nil
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "state.db")); err == nil {
+		stDB, err := tmdb.NewDB("state", tmdb.BackendType(backend), dataDir)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("opening state db: %w", err)
+		}
+		st, loadErr := sm.NewStore(stDB, sm.StoreOptions{}).Load()
+		_ = stDB.Close()
+		if loadErr == nil && st.LastBlockHeight == height && !st.LastBlockTime.IsZero() {
+			return st.LastBlockTime, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("could not load block timestamp for height %d from blockstore.db or state.db (pass --block-time to override)", height)
+}
+
+// configTomlBackend returns db_backend from the node's config.toml, or fallback if unset.
+func configTomlBackend(home, fallback string) string {
+	v := viper.New()
+	v.SetConfigFile(filepath.Join(home, "config", "config.toml"))
+	if err := v.ReadInConfig(); err == nil && v.GetString("db_backend") != "" {
+		return v.GetString("db_backend")
+	}
+	return fallback
 }
 
 // appTomlBackend returns app-db-backend from the node's app.toml, or goleveldb if unset.

@@ -327,6 +327,8 @@ func category(h Holder) string {
 		return "ica_host_account"
 	case hasTagPrefix(h.Tags, "ibc_escrow:"):
 		return categoryIBCEscrow
+	case hasTagPrefix(h.Tags, "cl_pool:"):
+		return "cl_pool"
 	case hasTagPrefix(h.Tags, "cl_spread_rewards:"):
 		return "cl_spread_rewards"
 	case hasTagPrefix(h.Tags, "cl_incentives:"):

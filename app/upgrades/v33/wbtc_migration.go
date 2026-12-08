@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
+	icatypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/types"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
@@ -125,15 +126,15 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 // are applied together or not at all, so the limiters are never left lifted.
 //
 // An error is returned, with no state changed, if the transmuter fails pre-flight (it does not
-// accept WBTC, m.Admin is not its admin, or a WBTC limiter has an unknown type), or the limiters
-// cannot be lifted or restored.
+// accept WBTC 1:1 with the alloyed denom, m.Admin is not its admin, or a WBTC limiter has an
+// unknown type), or the limiters cannot be lifted or restored.
 func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration) (WBTCMigrationResult, error) {
 	noResult := WBTCMigrationResult{Total: osmomath.ZeroInt(), EscrowsTotal: osmomath.ZeroInt()}
 	transmuterAddr, err := sdk.AccAddressFromBech32(m.Transmuter)
 	if err != nil {
 		return noResult, fmt.Errorf("transmuter address: %w", err)
 	}
-	if err := checkTransmuterAcceptsDenom(ctx, keepers, transmuterAddr, m.WBTCDenom); err != nil {
+	if err := checkTransmuterAcceptsDenom(ctx, keepers, transmuterAddr, m.WBTCDenom, m.AlloyedDenom); err != nil {
 		return noResult, err
 	}
 	if err := checkTransmuterAdmin(ctx, keepers, transmuterAddr, m.Admin); err != nil {
@@ -375,9 +376,10 @@ func setLimiterBounds(ctx sdk.Context, keepers *keepers.AppKeepers, transmuter, 
 	return nil
 }
 
-// checkTransmuterAcceptsDenom returns an error unless transmuter is a contract that lists denom in
-// its asset configs.
-func checkTransmuterAcceptsDenom(ctx sdk.Context, keepers *keepers.AppKeepers, transmuter sdk.AccAddress, denom string) error {
+// checkTransmuterAcceptsDenom returns an error unless transmuter is a contract that lists both
+// denom and alloyedDenom in its asset configs with equal normalization factors, so join_pool
+// exchanges them 1:1.
+func checkTransmuterAcceptsDenom(ctx sdk.Context, keepers *keepers.AppKeepers, transmuter sdk.AccAddress, denom, alloyedDenom string) error {
 	if !keepers.WasmKeeper.HasContractInfo(ctx, transmuter) {
 		return fmt.Errorf("transmuter %s is not a contract", transmuter)
 	}
@@ -385,12 +387,25 @@ func checkTransmuterAcceptsDenom(ctx sdk.Context, keepers *keepers.AppKeepers, t
 	if err := querySmart(ctx, keepers, transmuter, `{"list_asset_configs": {}}`, &resp); err != nil {
 		return err
 	}
+	var denomFactor, alloyedFactor string
 	for _, config := range resp.AssetConfigs {
-		if config.Denom == denom {
-			return nil
+		switch config.Denom {
+		case denom:
+			denomFactor = config.NormalizationFactor
+		case alloyedDenom:
+			alloyedFactor = config.NormalizationFactor
 		}
 	}
-	return fmt.Errorf("transmuter %s does not accept %s", transmuter, denom)
+	if denomFactor == "" {
+		return fmt.Errorf("transmuter %s does not accept %s", transmuter, denom)
+	}
+	if alloyedFactor == "" {
+		return fmt.Errorf("transmuter %s does not list alloyed denom %s", transmuter, alloyedDenom)
+	}
+	if denomFactor != alloyedFactor {
+		return fmt.Errorf("transmuter %s normalization factor mismatch: %s has %s, %s has %s (expected 1:1)", transmuter, denom, denomFactor, alloyedDenom, alloyedFactor)
+	}
+	return nil
 }
 
 // wbtcIssuerMembers returns the merchants and the custodian of the WBTC controller contract issuer.
@@ -445,9 +460,10 @@ func querySmart(ctx sdk.Context, keepers *keepers.AppKeepers, contract sdk.AccAd
 
 // collectHolders returns the addresses with a balance of denom: those in the bank denom index, in
 // address order, followed by the addresses of unindexed that are not in the index and still hold
-// denom. Holders are not capped: one that is not a user account is skipped by a single account
-// lookup, so spreading dust to many addresses costs the upgrade little, and a cap would let anyone
-// cancel the migration by exceeding it.
+// denom. Holders are not capped: a cap would let anyone cancel the migration by exceeding it.
+// Fresh addresses without a public key are skipped by a single account lookup, whereas dusting
+// existing accounts that already have a public key triggers a join_pool execution per account in
+// the upgrade block.
 func collectHolders(ctx sdk.Context, keepers *keepers.AppKeepers, denom string, unindexed []sdk.AccAddress) ([]sdk.AccAddress, error) {
 	holders := make([]sdk.AccAddress, 0, 2048)
 	seen := make(map[string]struct{}, 2048)
@@ -482,16 +498,20 @@ func collectHolders(ctx sdk.Context, keepers *keepers.AppKeepers, denom string, 
 }
 
 // isUserAccount reports whether addr is an account controlled by a key: an existing account with a
-// public key that is neither a module account nor a wasm contract. Accounts without a public key are
-// protocol accounts (pools, CL spread reward and incentive addresses, ICA host accounts, contracts,
-// and IBC transfer escrows, which are converted separately by convertIBCEscrows) whose balance is
-// owed to others, or accounts that have never signed a transaction.
+// public key that is not a module account, an ICA host account, or a wasm contract. Accounts
+// without a public key are protocol accounts (pools, CL spread reward and incentive addresses, ICA
+// host accounts, contracts, and IBC transfer escrows, which are converted separately by
+// convertIBCEscrows) whose balance is owed to others, or accounts that have never signed a
+// transaction.
 func isUserAccount(ctx sdk.Context, keepers *keepers.AppKeepers, addr sdk.AccAddress) bool {
 	acc := keepers.AccountKeeper.GetAccount(ctx, addr)
 	if acc == nil || acc.GetPubKey() == nil {
 		return false
 	}
 	if _, isModule := acc.(sdk.ModuleAccountI); isModule {
+		return false
+	}
+	if _, isICA := acc.(*icatypes.InterchainAccount); isICA {
 		return false
 	}
 	return !keepers.WasmKeeper.HasContractInfo(ctx, addr)

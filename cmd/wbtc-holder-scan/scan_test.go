@@ -2,10 +2,17 @@ package main
 
 import (
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"cosmossdk.io/collections"
 	"cosmossdk.io/math"
+	tmdb "github.com/cometbft/cometbft-db"
+	"github.com/cometbft/cometbft/crypto/ed25519"
+	sm "github.com/cometbft/cometbft/state"
+	cmttypes "github.com/cometbft/cometbft/types"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
@@ -92,4 +99,40 @@ func (s *ScanTestSuite) userWithPubKey() sdk.AccAddress {
 	s.Require().NoError(acc.SetPubKey(pub))
 	s.App.AccountKeeper.SetAccount(s.Ctx, acc)
 	return addr
+}
+
+func (s *ScanTestSuite) TestCategoryClassifiesCLPool() {
+	h := Holder{AccountType: "*types.BaseAccount", Tags: []string{"cl_pool:123"}}
+	s.Require().Equal("cl_pool", category(h))
+}
+
+func (s *ScanTestSuite) TestLoadBlockTimeFromStateDB() {
+	home := s.T().TempDir()
+	dataDir := filepath.Join(home, "data")
+	s.Require().NoError(os.MkdirAll(dataDir, 0o755))
+
+	wantTime := time.Date(2026, 11, 17, 12, 34, 56, 0, time.UTC)
+	valSet := cmttypes.NewValidatorSet([]*cmttypes.Validator{cmttypes.NewValidator(ed25519.GenPrivKey().PubKey(), 1)})
+	stDB, err := tmdb.NewDB("state", tmdb.GoLevelDBBackend, dataDir)
+	s.Require().NoError(err)
+	stStore := sm.NewStore(stDB, sm.StoreOptions{})
+	s.Require().NoError(stStore.Save(sm.State{
+		Version:         sm.InitStateVersion,
+		ChainID:         "osmosis-1",
+		InitialHeight:   1,
+		LastBlockHeight: 42,
+		LastBlockTime:   wantTime,
+		NextValidators:  valSet,
+		Validators:      valSet,
+		LastValidators:  valSet,
+		ConsensusParams: *cmttypes.DefaultConsensusParams(),
+	}))
+	s.Require().NoError(stDB.Close())
+
+	got, err := loadBlockTime(home, string(tmdb.GoLevelDBBackend), 42)
+	s.Require().NoError(err)
+	s.Require().True(wantTime.Equal(got), "got %s, want %s", got, wantTime)
+
+	_, err = loadBlockTime(home, string(tmdb.GoLevelDBBackend), 41)
+	s.Require().Error(err)
 }

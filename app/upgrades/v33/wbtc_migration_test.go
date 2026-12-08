@@ -10,6 +10,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
+	icatypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/types"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
 
@@ -621,4 +622,39 @@ func (s *UpgradeTestSuite) requireEscrowConversionEvent(converted, escrows strin
 		v33.AttributeKeyEscrows:   escrows,
 		v33.AttributeKeyAmount:    amount.String(),
 	}, attrs)
+}
+
+// TestMigrateWBTCToAllBTCSkipsICAHostAccountWithPubKey checks that an ICA host account is skipped
+// even if it has a public key set, matching wbtc-holder-scan's classification.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCSkipsICAHostAccountWithPubKey() {
+	transmuter, alloyed := s.prepareWBTCTransmuter()
+
+	pub := secp256k1.GenPrivKey().PubKey()
+	icaAddr := sdk.AccAddress(pub.Address())
+	baseAcc := authtypes.NewBaseAccount(icaAddr, pub, s.App.AccountKeeper.NextAccountNumber(s.Ctx), 0)
+	icaAcc := icatypes.NewInterchainAccount(baseAcc, "cosmos1owner")
+	s.App.AccountKeeper.SetAccount(s.Ctx, icaAcc)
+	s.FundAcc(icaAddr, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 1_500)))
+
+	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
+	s.Require().Equal(0, result.Migrated)
+	s.Require().Equal(0, result.Failed)
+	s.Require().Equal(osmomath.NewInt(1_500), s.App.BankKeeper.GetBalance(s.Ctx, icaAddr, v33.WBTCDenom).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, icaAddr, alloyed).IsZero())
+}
+
+// TestMigrateWBTCToAllBTCRejectsNonOneToOneNormalizationFactor checks that pre-flight fails loudly
+// when WBTC and the alloyed denom do not share the same normalization factor.
+func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCRejectsNonOneToOneNormalizationFactor() {
+	pool := s.PrepareCustomTransmuterPoolV3WithNormalization(s.TestAccs[0], []string{v33.WBTCDenom, otherBTCDenom}, []string{"10", "1"}, []uint16{1, 1})
+	transmuter := pool.GetContractAddress()
+	alloyed := "factory/" + transmuter + "/alloyed/" + apptesting.DefaultAlloyedSubDenom
+
+	user := s.newUser()
+	s.FundAcc(user, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 1_000)))
+
+	_, err := v33.MigrateWBTCToAllBTC(s.Ctx, &s.App.AppKeepers, s.wbtcMigration(transmuter, alloyed, nil, nil))
+	s.Require().ErrorContains(err, "normalization factor mismatch")
+	s.Require().Equal(osmomath.NewInt(1_000), s.App.BankKeeper.GetBalance(s.Ctx, user, v33.WBTCDenom).Amount)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, user, alloyed).IsZero())
 }
