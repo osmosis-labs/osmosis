@@ -1413,10 +1413,10 @@ func (s *TestSuite) TestTwapLog() {
 			osmoassert.ConditionalPanic(s.T(), tc.expectPanic, func() {
 				result := twap.TwapLog(tc.price)
 
-				smallestAdditiveTolerance.CompareBigDec(
+				s.Require().Equal(0, smallestAdditiveTolerance.CompareBigDec(
 					osmomath.BigDecFromDec(tc.expected),
 					osmomath.BigDecFromDec(result),
-				)
+				))
 			})
 		})
 	}
