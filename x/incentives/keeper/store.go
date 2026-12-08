@@ -124,18 +124,17 @@ func (k Keeper) GetAllGroupsGauges(ctx sdk.Context) ([]types.Gauge, error) {
 	store := ctx.KVStore(k.storeKey)
 	prefixStore := prefix.NewStore(store, types.KeyPrefixGroup)
 	iter := prefixStore.Iterator(nil, nil)
+	defer iter.Close()
 
 	var gauges []types.Gauge
 	for ; iter.Valid(); iter.Next() {
 		group, err := k.ParseGroupFromBz(iter.Value())
 		if err != nil {
-			iter.Close()
 			panic(fmt.Errorf("invalid group key (%s): %v", string(iter.Key()), err))
 		}
 
 		gauge, err := k.GetGaugeByID(ctx, group.GroupGaugeId)
 		if err != nil {
-			iter.Close()
 			return nil, err
 		}
 		gauges = append(gauges, *gauge)
@@ -148,18 +147,17 @@ func (k Keeper) GetAllGroupsWithGauge(ctx sdk.Context) ([]types.GroupsWithGauge,
 	store := ctx.KVStore(k.storeKey)
 	prefixStore := prefix.NewStore(store, types.KeyPrefixGroup)
 	iter := prefixStore.Iterator(nil, nil)
+	defer iter.Close()
 
 	var groupsWithGauge []types.GroupsWithGauge
 	for ; iter.Valid(); iter.Next() {
 		group, err := k.ParseGroupFromBz(iter.Value())
 		if err != nil {
-			iter.Close()
 			panic(fmt.Errorf("invalid group key (%s): %v", string(iter.Key()), err))
 		}
 
 		gauge, err := k.GetGaugeByID(ctx, group.GroupGaugeId)
 		if err != nil {
-			iter.Close()
 			return nil, err
 		}
 		groupsWithGauge = append(groupsWithGauge, types.GroupsWithGauge{

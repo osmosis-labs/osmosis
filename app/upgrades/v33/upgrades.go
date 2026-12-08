@@ -17,11 +17,13 @@ import (
 	incentiveskeeper "github.com/osmosis-labs/osmosis/v32/x/incentives/keeper"
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
 	mintkeeper "github.com/osmosis-labs/osmosis/v32/x/mint/keeper"
+	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
 )
 
 // CreateUpgradeHandler returns the v33 upgrade handler. After the module migrations it:
-//   - moves any mint pool incentives proportion to the community pool, since minted coins are no
-//     longer allocated to pool incentives (first, before anything else touches the mint parameters),
+//   - leaves staking and the community pool as the only mint recipients and clears the deprecated
+//     developer rewards receivers (first, before anything else touches the mint parameters; see
+//     simplifyMintDistribution),
 //   - moves the OSMO balances of OsmoBurnSourceAddresses to the burn address on mainnet,
 //   - recovers the HUAHUA held by gauges 1954-1959 (see HuahuaStuckGauges),
 //   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
@@ -44,9 +46,12 @@ func CreateUpgradeHandler(
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
 
 		// Must run before any other step that reads or validates the mint parameters: the mint
-		// parameters now require a zero pool incentives proportion, so validating them before this
-		// move fails on chains where it is non-zero (osmo-test-5).
-		movePoolIncentivesProportionToCommunityPool(sdkCtx, keepers.MintKeeper)
+		// parameters now require zero pool incentives and developer rewards proportions, so validating
+		// them before this step fails on chains where either is non-zero (osmo-test-5). It changes the
+		// mint schedule, so a failure halts the upgrade.
+		if err := simplifyMintDistribution(sdkCtx, keepers.MintKeeper); err != nil {
+			return nil, err
+		}
 
 		if sdkCtx.ChainID() == MainnetChainID {
 			if err := moveOsmoToBurnAddress(sdkCtx, keepers); err != nil {
@@ -153,20 +158,59 @@ func recoverHuahuaFromStuckGauges(ctx sdk.Context, incentivesKeeper *incentivesk
 	return recovered, nil
 }
 
-// movePoolIncentivesProportionToCommunityPool adds the mint pool incentives proportion to the community pool
-// proportion and zeroes it, so that the mint parameters satisfy the new validation. It is a no-op on mainnet,
-// where the proportion is already zero.
-func movePoolIncentivesProportionToCommunityPool(ctx sdk.Context, mintKeeper *mintkeeper.Keeper) {
+// simplifyMintDistribution leaves staking and the community pool as the only mint recipients, since
+// minted coins are no longer allocated to pool incentives or developer rewards. It always clears the
+// deprecated developer rewards receivers.
+//
+// Developer rewards used to be paid by over-minting the full epoch provisions, burning the developer
+// share and paying the same amount out of the developer vesting module account, so only
+// (1 - developer_rewards) of the provisions was new supply. If that share is non-zero (osmo-test-5),
+// the epoch provisions are scaled by that factor and the staking proportion is rescaled by its inverse,
+// so the amount of newly minted OSMO and the staking amount per epoch are unchanged. Circulating
+// supply (supply with offset) grows by the developer share less per epoch, because that share is no
+// longer paid out of the offset-excluded developer vesting module account. The community pool takes
+// the remainder, which absorbs the pool incentives share, so the proportions sum to exactly one.
+//
+// On mainnet, where proposal 1053 already set the proportions to 0 / 0 / 0 / 1, only the receivers
+// change. The developer vesting module account and its balance are left untouched.
+func simplifyMintDistribution(ctx sdk.Context, mintKeeper *mintkeeper.Keeper) error {
 	params := mintKeeper.GetParams(ctx)
-	proportions := params.DistributionProportions
-	if proportions.PoolIncentives.IsZero() {
-		return
+	old := params.DistributionProportions
+	oldReceivers := len(params.WeightedDeveloperRewardsReceivers)
+
+	inflationFactor := osmomath.OneDec().Sub(old.DeveloperRewards)
+	if !inflationFactor.IsPositive() {
+		return fmt.Errorf("developer rewards proportion %s leaves no inflation to rescale", old.DeveloperRewards)
 	}
 
-	proportions.CommunityPool = proportions.CommunityPool.Add(proportions.PoolIncentives)
-	proportions.PoolIncentives = osmomath.ZeroDec()
-	params.DistributionProportions = proportions
+	staking := old.Staking.Quo(inflationFactor)
+	params.DistributionProportions = minttypes.DistributionProportions{
+		Staking:          staking,
+		PoolIncentives:   osmomath.ZeroDec(),
+		DeveloperRewards: osmomath.ZeroDec(),
+		CommunityPool:    osmomath.OneDec().Sub(staking),
+	}
+	params.WeightedDeveloperRewardsReceivers = []minttypes.WeightedAddress{}
+	if err := params.Validate(); err != nil {
+		return fmt.Errorf("v33 mint params are invalid: %w", err)
+	}
+
+	minter := mintKeeper.GetMinter(ctx)
+	oldEpochProvisions := minter.EpochProvisions
+	if !old.DeveloperRewards.IsZero() {
+		minter.EpochProvisions = oldEpochProvisions.Mul(inflationFactor)
+		if err := minter.Validate(); err != nil {
+			return fmt.Errorf("rescaled minter is invalid: %w", err)
+		}
+		mintKeeper.SetMinter(ctx, minter)
+	}
 	mintKeeper.SetParams(ctx, params)
+
+	ctx.Logger().Info("v33 upgrade: simplified mint distribution",
+		"old_proportions", old.String(), "new_proportions", params.DistributionProportions.String(),
+		"cleared_developer_rewards_receivers", oldReceivers,
+		"old_epoch_provisions", oldEpochProvisions.String(), "new_epoch_provisions", minter.EpochProvisions.String())
+	return nil
 }
 
 // pruneStaleGaugesOnMainnet runs pruneStaleGauges on mainnet only: the stale gauge set, and
