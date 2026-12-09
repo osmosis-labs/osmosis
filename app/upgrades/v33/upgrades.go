@@ -101,9 +101,9 @@ func CreateUpgradeHandler(
 				"store_keys_deleted", cleaned.deletedKeys)
 		}
 
-		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, or
-		// whose vesting schedule is invalid, are converted to base accounts. A failure is logged and
-		// nothing is changed.
+		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, that
+		// have nothing left to vest, or whose vesting schedule is invalid, are converted to base
+		// accounts. A failure is logged and nothing is changed.
 		cacheCtx, write = sdkCtx.CacheContext()
 		convertedAccounts, err := convertClawbackVestingAccounts(cacheCtx, keepers.AccountKeeper)
 		if err != nil {

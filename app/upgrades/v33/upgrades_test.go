@@ -721,8 +721,9 @@ func gaugeIDSet(gauges []incentivestypes.Gauge) []uint64 {
 	return ids
 }
 
-// TestUpgradeClawbackVestingAccounts checks that the upgrade converts fully vested clawback vesting
-// accounts to base accounts, keeping their balances, and leaves accounts still vesting unchanged.
+// TestUpgradeClawbackVestingAccounts checks that the upgrade converts fully vested and clawed-back
+// clawback vesting accounts to base accounts, keeping their balances, and leaves accounts still
+// vesting unchanged.
 func (s *UpgradeTestSuite) TestUpgradeClawbackVestingAccounts() {
 	funder := s.TestAccs[0]
 	s.FundAcc(funder, sdk.NewCoins(sdk.NewInt64Coin("uosmo", 10_000)))
@@ -735,28 +736,40 @@ func (s *UpgradeTestSuite) TestUpgradeClawbackVestingAccounts() {
 		addr          sdk.AccAddress
 		start         int64
 		periods       []vestingtypes.Period
+		clawBack      bool
 		wantConverted bool
 	}{
 		{sdk.AccAddress([]byte("valid_schedule______")), now - 10, []vestingtypes.Period{
 			{Length: 1_000_000_000, Amount: grant},
-		}, false},
+		}, false, false},
 		{sdk.AccAddress([]byte("zero_period_________")), now - 10, []vestingtypes.Period{
 			{Length: 1, Amount: sdk.Coins{sdk.NewInt64Coin("uosmo", 0)}},
 			{Length: 1_000_000_000, Amount: grant},
-		}, false},
+		}, false, false},
 		{sdk.AccAddress([]byte("fully_vested________")), now - 1_000, []vestingtypes.Period{
 			{Length: 100, Amount: grant},
-		}, true},
+		}, false, true},
+		// The funder clawed back everything: no periods or original vesting coins are left, but
+		// EndTime is still in the future. This is the shape of the clawback accounts on mainnet.
+		{sdk.AccAddress([]byte("clawed_back_________")), now - 10, []vestingtypes.Period{
+			{Length: 1_000_000_000, Amount: grant},
+		}, true, true},
 	}
 	before := map[string]sdk.AccountI{}
+	balances := map[string]sdk.Coins{}
 	for _, sc := range schedules {
 		_, err := msgServer.CreateClawbackVestingAccount(s.Ctx, &vestingtypes.MsgCreateClawbackVestingAccount{
 			FromAddress: funder.String(), ToAddress: sc.addr.String(), StartTime: sc.start, LockupPeriods: sc.periods, VestingPeriods: sc.periods,
 		})
 		s.Require().NoError(err)
+		if sc.clawBack {
+			_, err = msgServer.Clawback(s.Ctx, &vestingtypes.MsgClawback{FunderAddress: funder.String(), Address: sc.addr.String()})
+			s.Require().NoError(err)
+		}
 		acc := s.App.AccountKeeper.GetAccount(s.Ctx, sc.addr)
 		s.Require().IsType(&vestingtypes.ClawbackVestingAccount{}, acc)
 		before[sc.addr.String()] = acc
+		balances[sc.addr.String()] = s.App.BankKeeper.GetAllBalances(s.Ctx, sc.addr)
 	}
 
 	s.runUpgrade()
@@ -765,7 +778,8 @@ func (s *UpgradeTestSuite) TestUpgradeClawbackVestingAccounts() {
 		after := s.App.AccountKeeper.GetAccount(s.Ctx, sc.addr)
 		if sc.wantConverted {
 			s.Require().Equal(before[sc.addr.String()].(*vestingtypes.ClawbackVestingAccount).BaseAccount, after, sc.addr.String())
-			s.Require().Equal(grant, s.App.BankKeeper.SpendableCoins(s.Ctx, sc.addr), sc.addr.String())
+			spendable := s.App.BankKeeper.SpendableCoins(s.Ctx, sc.addr)
+			s.Require().True(balances[sc.addr.String()].Equal(spendable), "%s: spendable %s", sc.addr, spendable)
 		} else {
 			s.Require().Equal(before[sc.addr.String()], after, sc.addr.String())
 		}
