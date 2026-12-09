@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"cosmossdk.io/core/address"
@@ -190,7 +191,10 @@ func parseParams(b []byte) (params, error) {
 // (activation height, expiry time, recovery address, fee payer count,
 // list_count, list_sha256 and test or release mode).
 func MustConfig(ac address.Codec, blocked map[string]bool, logger log.Logger) *core.Config {
-	cfg, p, err := parseConfig(listedFile, paramsFile, ac, blocked, testBuild)
+	cfg, p, err := embeddedConfig(ac)
+	if err == nil {
+		err = checkBlocked(cfg, ac, blocked)
+	}
 	if err != nil {
 		panic("recovery lock config: " + err.Error())
 	}
@@ -218,6 +222,61 @@ func MustConfig(ac address.Codec, blocked map[string]bool, logger log.Logger) *c
 		)
 	}
 	return cfg
+}
+
+// embeddedCache holds the parsed embedded configuration per address codec.
+// Its inputs (listed.txt, params.json, testBuild) are compiled in and
+// core.Config is read only after construction, so every app built in one
+// process can share one parse. Tests that build many apps would otherwise
+// repeat the full parse of the list for each one.
+var embeddedCache = struct {
+	sync.Mutex
+	byCodec map[string]embeddedParsed
+}{byCodec: map[string]embeddedParsed{}}
+
+type embeddedParsed struct {
+	cfg *core.Config
+	p   params
+}
+
+// embeddedConfig parses and validates the embedded configuration once per
+// address codec (without the blocked address check, which MustConfig runs
+// on every call). Failures are not cached.
+func embeddedConfig(ac address.Codec) (*core.Config, params, error) {
+	// the encoding of a fixed address identifies the codec (its prefix)
+	key, err := ac.BytesToString(make([]byte, core.AddrLen))
+	if err != nil {
+		return nil, params{}, err
+	}
+	embeddedCache.Lock()
+	defer embeddedCache.Unlock()
+	if e, ok := embeddedCache.byCodec[key]; ok {
+		return e.cfg, e.p, nil
+	}
+	cfg, p, err := parseConfig(listedFile, paramsFile, ac, nil, testBuild)
+	if err != nil {
+		return nil, p, err
+	}
+	embeddedCache.byCodec[key] = embeddedParsed{cfg: cfg, p: p}
+	return cfg, p, nil
+}
+
+// checkBlocked refuses a configuration in which a blocked address is listed,
+// is the recovery address or is a fee payer. It decodes each blocked key
+// instead of re-encoding every listed address. Keys this codec cannot decode
+// (sanctioned addresses keyed by 0x hex) cannot match a listed address and
+// are skipped, as in build.
+func checkBlocked(cfg *core.Config, ac address.Codec, blocked map[string]bool) error {
+	for k := range blocked {
+		b, err := ac.StringToBytes(k)
+		if err != nil {
+			continue
+		}
+		if cfg.IsListed(b) || cfg.IsRecovery(b) || cfg.IsFeePayer(b) {
+			return fmt.Errorf("%q is a module account or blocked address", k)
+		}
+	}
+	return nil
 }
 
 // checkEstimate cross-checks the activation height against the activation
