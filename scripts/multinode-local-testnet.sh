@@ -39,8 +39,6 @@ osmosisd collect-gentxs --home=$HOME/.osmosisd/validator1
 # update staking genesis
 update_genesis '.app_state["staking"]["params"]["unbonding_time"]="240s"'
 
-# update crisis variable to uosmo
-update_genesis '.app_state["crisis"]["constant_fee"]["denom"]="uosmo"'
 
 # update gov genesis
 update_genesis '.app_state["gov"]["voting_params"]["voting_period"]="60s"'

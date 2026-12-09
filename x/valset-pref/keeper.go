@@ -10,7 +10,6 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v32/x/valset-pref/types"
@@ -20,21 +19,18 @@ import (
 
 type Keeper struct {
 	storeKey           storetypes.StoreKey
-	paramSpace         paramtypes.Subspace
 	stakingKeeper      types.StakingInterface
 	distirbutionKeeper types.DistributionKeeper
 	lockupKeeper       types.LockupKeeper
 }
 
 func NewKeeper(storeKey storetypes.StoreKey,
-	paramSpace paramtypes.Subspace,
 	stakingKeeper types.StakingInterface,
 	distirbutionKeeper types.DistributionKeeper,
 	lockupKeeper types.LockupKeeper,
 ) Keeper {
 	return Keeper{
 		storeKey:           storeKey,
-		paramSpace:         paramSpace,
 		stakingKeeper:      stakingKeeper,
 		distirbutionKeeper: distirbutionKeeper,
 		lockupKeeper:       lockupKeeper,

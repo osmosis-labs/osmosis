@@ -483,7 +483,7 @@ func (s *KeeperTestSuite) TestGetValsetRatios() {
 				s.Require().NoError(err)
 				validator, err := s.App.StakingKeeper.GetValidator(s.Ctx, valAddr)
 				s.Require().NoError(err)
-				validator.Equal(&val)
+				s.Require().True(validator.Equal(&val))
 			}
 
 			s.Require().Equal(valRatios, test.expectedValRatios)
@@ -694,6 +694,26 @@ func (s *KeeperTestSuite) TestUndelegateFromValSetErrorCase1() {
 
 	err = s.App.ValidatorSetPreferenceKeeper.UndelegateFromValidatorSet(s.Ctx, delegator.String(), coinToUnStake)
 	s.Require().NoError(err)
+
+	expectedUnbondingAmts := []osmomath.Int{
+		osmomath.NewInt(55_000_000),
+		osmomath.NewInt(55_000_000),
+		osmomath.NewInt(45_000_000),
+		osmomath.NewInt(45_000_000),
+	}
+
+	for i, val := range valPreferences {
+		valAddr, err := sdk.ValAddressFromBech32(val.ValOperAddress)
+		s.Require().NoError(err)
+
+		_, err = s.App.StakingKeeper.GetDelegation(s.Ctx, delegator, valAddr)
+		s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
+
+		ubd, err := s.App.StakingKeeper.GetUnbondingDelegation(s.Ctx, delegator, valAddr)
+		s.Require().NoError(err)
+		s.Require().Len(ubd.Entries, 1)
+		s.Require().Equal(expectedUnbondingAmts[i], ubd.Entries[0].Balance)
+	}
 }
 
 // setValidatorStatus sets a validator's jailed flag and bond status directly, to simulate a

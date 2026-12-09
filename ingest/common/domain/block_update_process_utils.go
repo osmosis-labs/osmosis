@@ -30,8 +30,12 @@ func (b *BlockUpdateProcessUtils) ProcessBlockChangeSet() error {
 	}
 
 	for _, kv := range b.ChangeSet {
-		for _, listener := range b.WriteListeners[b.StoreKeyMap[kv.StoreKey]] {
-			if err := listener.OnWrite(b.StoreKeyMap[kv.StoreKey], kv.Key, kv.Value, kv.Delete); err != nil {
+		storeKey, ok := b.StoreKeyMap[kv.StoreKey]
+		if !ok {
+			continue
+		}
+		for _, listener := range b.WriteListeners[storeKey] {
+			if err := listener.OnWrite(storeKey, kv.Key, kv.Value, kv.Delete); err != nil {
 				return err
 			}
 		}

@@ -21,9 +21,11 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
 	v33 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v33"
+	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
 	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
 	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
 )
 
 const v33UpgradeHeight = int64(10)
@@ -375,21 +377,25 @@ func (s *UpgradeTestSuite) TestPruneStaleGaugesSkipped() {
 			// The rest of the upgrade was applied.
 			proportions := s.App.MintKeeper.GetParams(s.Ctx).DistributionProportions
 			s.Require().True(proportions.PoolIncentives.IsZero())
-			s.Require().Equal(osmomath.MustNewDecFromStr("0.5"), proportions.CommunityPool)
+			s.Require().True(proportions.DeveloperRewards.IsZero())
+			s.Require().Equal(osmomath.MustNewDecFromStr("0.333333333333333333"), proportions.Staking)
+			s.Require().Equal(osmomath.MustNewDecFromStr("0.666666666666666667"), proportions.CommunityPool)
 		})
 	}
 }
 
-// TestMovePoolIncentivesProportionToCommunityPool checks that a non-zero mint pool incentives proportion
-// is added to the community pool proportion, so that the mint parameters stay valid.
-func (s *UpgradeTestSuite) TestMovePoolIncentivesProportionToCommunityPool() {
+// TestSimplifyMintDistributionPoolIncentivesOnly checks that a non-zero mint pool incentives proportion
+// is added to the community pool proportion when there is no developer rewards share to rescale, so the
+// mint parameters stay valid and the epoch provisions are unchanged.
+func (s *UpgradeTestSuite) TestSimplifyMintDistributionPoolIncentivesOnly() {
 	// Set the proportions without validation, as they were stored before the validation existed.
 	s.App.MintKeeper.SetParam(s.Ctx, minttypes.KeyPoolAllocationRatio, minttypes.DistributionProportions{
 		Staking:          osmomath.MustNewDecFromStr("0.25"),
 		PoolIncentives:   osmomath.MustNewDecFromStr("0.45"),
-		DeveloperRewards: osmomath.MustNewDecFromStr("0.25"),
-		CommunityPool:    osmomath.MustNewDecFromStr("0.05"),
+		DeveloperRewards: osmomath.ZeroDec(),
+		CommunityPool:    osmomath.MustNewDecFromStr("0.30"),
 	})
+	minterBefore := s.App.MintKeeper.GetMinter(s.Ctx)
 
 	s.runUpgrade()
 
@@ -397,10 +403,11 @@ func (s *UpgradeTestSuite) TestMovePoolIncentivesProportionToCommunityPool() {
 	s.Require().Equal(minttypes.DistributionProportions{
 		Staking:          osmomath.MustNewDecFromStr("0.25"),
 		PoolIncentives:   osmomath.ZeroDec(),
-		DeveloperRewards: osmomath.MustNewDecFromStr("0.25"),
-		CommunityPool:    osmomath.MustNewDecFromStr("0.5"),
+		DeveloperRewards: osmomath.ZeroDec(),
+		CommunityPool:    osmomath.MustNewDecFromStr("0.75"),
 	}, params.DistributionProportions)
 	s.Require().NoError(params.Validate())
+	s.Require().Equal(minterBefore, s.App.MintKeeper.GetMinter(s.Ctx))
 }
 
 // createGauge creates an active, non-group lock gauge with the given fields and funds the incentives module with its coins.
@@ -502,6 +509,88 @@ func (s *UpgradeTestSuite) TestRaiseMinCommission() {
 	for _, val := range vals {
 		s.Require().True(val.Commission.Rate.GTE(v33.MinCommissionRate), val.OperatorAddress)
 	}
+}
+
+// TestSuperfluidCleanup exits a superfluid staked lock and a superfluid unbonding lock, burns the
+// intermediary account's OSMO and deletes all superfluid state.
+func (s *UpgradeTestSuite) TestSuperfluidCleanup() {
+	s.Ctx = s.Ctx.WithChainID("osmo-test-a")
+	// Separate owners, since locking the same denom and duration again adds to the existing lock.
+	owner, unbondingOwner := s.TestAccs[0], s.TestAccs[1]
+	bondDenom, err := s.App.StakingKeeper.BondDenom(s.Ctx)
+	s.Require().NoError(err)
+	poolID := s.PrepareBalancerPoolWithCoins(sdk.NewInt64Coin(bondDenom, 5_000_000), sdk.NewInt64Coin(apptesting.FOO, 5_000_000))
+	shareDenom := gammtypes.GetPoolShareDenom(poolID)
+	lockCoins := sdk.NewCoins(sdk.NewCoin(shareDenom, osmomath.NewInt(1_000_000_000_000_000_000)))
+	stakingParams, err := s.App.StakingKeeper.GetParams(s.Ctx)
+	s.Require().NoError(err)
+	// The intermediary account's gauge distributes to locks of the unbonding duration.
+	s.App.IncentivesKeeper.SetLockableDurations(s.Ctx, append(s.App.IncentivesKeeper.GetLockableDurations(s.Ctx), stakingParams.UnbondingTime))
+
+	valAddr := s.SetupValidator(stakingtypes.Bonded)
+	stakedLock := s.LockTokensNoFund(owner, lockCoins, stakingParams.UnbondingTime)
+	s.Require().NoError(s.SuperfluidDelegateToVal(owner, poolID, stakedLock, valAddr.String()))
+	// Superfluid undelegation deletes the connection and leaves a superfluid unbonding synthetic lock.
+	s.Require().NoError(s.App.BankKeeper.SendCoins(s.Ctx, owner, unbondingOwner, lockCoins))
+	unbondingLock := s.LockTokensNoFund(unbondingOwner, lockCoins, stakingParams.UnbondingTime)
+	s.Require().NoError(s.App.SuperfluidKeeper.SuperfluidDelegate(s.Ctx, unbondingOwner.String(), unbondingLock, valAddr.String()))
+	s.Require().NoError(s.App.SuperfluidKeeper.SuperfluidUndelegate(s.Ctx, unbondingOwner.String(), unbondingLock))
+	s.Require().Len(s.App.LockupKeeper.GetAllSyntheticLockups(s.Ctx), 2)
+
+	accs := s.App.SuperfluidKeeper.GetAllIntermediaryAccounts(s.Ctx)
+	s.Require().Len(accs, 1)
+	delegation, err := s.App.StakingKeeper.GetDelegation(s.Ctx, accs[0].GetAccAddress(), valAddr)
+	s.Require().NoError(err)
+	validator, err := s.App.StakingKeeper.GetValidator(s.Ctx, valAddr)
+	s.Require().NoError(err)
+	delegated := validator.TokensFromShares(delegation.Shares).TruncateInt()
+	s.Require().True(delegated.IsPositive())
+
+	s.App.SuperfluidKeeper.SetUnpoolAllowedPools(s.Ctx, []uint64{poolID})
+
+	supplyBefore := s.App.BankKeeper.GetSupply(s.Ctx, bondDenom).Amount
+	supplyWithOffsetBefore := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount
+	sharesBefore := s.App.BankKeeper.GetBalance(s.Ctx, owner, shareDenom).Amount
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, unbondingOwner, shareDenom).IsZero())
+
+	s.runUpgrade()
+
+	// Both owners have their locked shares back.
+	s.Require().Equal(sharesBefore.Add(lockCoins.AmountOf(shareDenom)), s.App.BankKeeper.GetBalance(s.Ctx, owner, shareDenom).Amount)
+	s.Require().Equal(lockCoins.AmountOf(shareDenom), s.App.BankKeeper.GetBalance(s.Ctx, unbondingOwner, shareDenom).Amount)
+	for _, lockID := range []uint64{stakedLock, unbondingLock} {
+		_, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lockID)
+		s.Require().Error(err)
+	}
+	s.Require().Empty(s.App.LockupKeeper.GetAllSyntheticLockups(s.Ctx))
+
+	// The intermediary account's OSMO is burned, with the supply offset restored.
+	_, err = s.App.StakingKeeper.GetDelegation(s.Ctx, accs[0].GetAccAddress(), valAddr)
+	s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
+	s.Require().Equal(supplyBefore.Sub(delegated), s.App.BankKeeper.GetSupply(s.Ctx, bondDenom).Amount)
+	s.Require().Equal(supplyWithOffsetBefore, s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount)
+
+	// Only the unpool whitelist is left in the superfluid store.
+	iterator := s.Ctx.KVStore(s.App.GetKey(superfluidtypes.StoreKey)).Iterator(nil, nil)
+	keys := [][]byte{}
+	for ; iterator.Valid(); iterator.Next() {
+		keys = append(keys, iterator.Key())
+	}
+	s.Require().NoError(iterator.Close())
+	s.Require().Equal([][]byte{superfluidtypes.KeyUnpoolAllowedPools}, keys)
+	s.Require().Equal([]uint64{poolID}, s.App.SuperfluidKeeper.GetUnpoolAllowedPools(s.Ctx))
+
+	// A new superfluid epoch starts on the emptied state, which runs the superfluid epoch work, including
+	// distributing the intermediary account's perpetual gauge, which now has no locks to pay. The first
+	// block starts epoch counting, the second starts epoch 2.
+	s.SetEpochStartTime()
+	s.Require().NotPanics(func() {
+		s.BeginNewBlock(false)
+		s.BeginNewBlock(true)
+	})
+	epochIdentifier := s.App.SuperfluidKeeper.GetEpochIdentifier(s.Ctx)
+	s.Require().Equal(int64(2), s.App.EpochsKeeper.GetEpochInfo(s.Ctx, epochIdentifier).CurrentEpoch)
+	s.Require().Empty(s.App.SuperfluidKeeper.GetAllIntermediaryAccounts(s.Ctx))
 }
 
 // prepareMainnetHuahuaGauges writes gauges 1954-1959 exactly as they are on mainnet, including the
