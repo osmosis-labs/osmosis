@@ -224,6 +224,38 @@ func (s *KeeperTestSuite) TestUpdateHighestLiquidityPoolsCosmwasmWeight() {
 	s.Require().Equal(cwPool.GetId(), highestLiquidityPoolId())
 }
 
+// TestUpdateHighestLiquidityPoolsSpreadFactorCap tests that a pool with a spread factor above MaxPairMapSpreadFactor is
+// not stored as the highest liquidity pool for a pair, at pool creation or by UpdateHighestLiquidityPools, even when it
+// is deeper than a pool within the cap.
+func (s *KeeperTestSuite) TestUpdateHighestLiquidityPoolsSpreadFactorCap() {
+	s.SetupPoolsTest()
+
+	createPool := func(amount int64, spreadFactor osmomath.Dec) uint64 {
+		coins := sdk.NewCoins(sdk.NewCoin("epochSf", osmomath.NewInt(amount)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(amount)))
+		s.FundAcc(s.TestAccs[1], coins)
+		return s.createGAMMPool(
+			[]balancer.PoolAsset{
+				{Token: coins[0], Weight: osmomath.NewInt(1)},
+				{Token: coins[1], Weight: osmomath.NewInt(1)},
+			},
+			spreadFactor,
+			osmomath.ZeroDec(),
+		)
+	}
+
+	// A pool at the cap, then a deeper pool just above it
+	atCapPoolId := createPool(10000, types.MaxPairMapSpreadFactor)
+	createPool(1000000, types.MaxPairMapSpreadFactor.Add(osmomath.NewDecWithPrec(1, 4)))
+
+	storedPoolId, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, appparams.BaseCoinUnit, "epochSf")
+	s.Require().NoError(err)
+	s.Require().Equal(atCapPoolId, storedPoolId)
+
+	baseDenomPools := map[string]map[string]keeper.LiquidityPoolStruct{"epochSf": {}}
+	s.Require().NoError(s.App.ProtoRevKeeper.UpdateHighestLiquidityPools(s.Ctx, baseDenomPools))
+	s.Require().Equal(atCapPoolId, baseDenomPools["epochSf"][appparams.BaseCoinUnit].PoolId)
+}
+
 func contains(baseDenoms []types.BaseDenom, denomToMatch string) bool {
 	for _, baseDenom := range baseDenoms {
 		if baseDenom.Denom == denomToMatch {
