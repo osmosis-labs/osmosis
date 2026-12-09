@@ -143,6 +143,8 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 	}
 
 	for _, pool := range pools {
+		// NOTE: this is also reached from MsgServer.SetBaseDenoms (a tx path), so the
+		// store reads here must stay identical to preserve tx gas consumption.
 		coins, err := k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
 		if err != nil {
 			// Skip a pool whose liquidity can't be read, so that the other pools are still ranked

@@ -33,12 +33,12 @@ type zeroForOneStrategy struct {
 
 var _ SwapStrategy = (*zeroForOneStrategy)(nil)
 
-func (s zeroForOneStrategy) ZeroForOne() bool { return true }
+func (s *zeroForOneStrategy) ZeroForOne() bool { return true }
 
 // GetSqrtTargetPrice returns the target square root price given the next tick square root price.
 // If the given nextTickSqrtPrice is less than the sqrt price limit, the sqrt price limit is returned.
 // Otherwise, the input nextTickSqrtPrice is returned.
-func (s zeroForOneStrategy) GetSqrtTargetPrice(nextTickSqrtPrice osmomath.BigDec) osmomath.BigDec {
+func (s *zeroForOneStrategy) GetSqrtTargetPrice(nextTickSqrtPrice osmomath.BigDec) osmomath.BigDec {
 	if nextTickSqrtPrice.LT(s.sqrtPriceLimit) {
 		return s.sqrtPriceLimit
 	}
@@ -64,7 +64,7 @@ func (s zeroForOneStrategy) GetSqrtTargetPrice(nextTickSqrtPrice osmomath.BigDec
 //
 // ZeroForOne details:
 // - zeroForOneStrategy assumes moving to the left of the current square root price.
-func (s zeroForOneStrategy) ComputeSwapWithinBucketOutGivenIn(sqrtPriceCurrent, sqrtPriceTarget osmomath.BigDec, liquidity, amountZeroInRemaining osmomath.Dec) (osmomath.BigDec, osmomath.Dec, osmomath.Dec, osmomath.Dec) {
+func (s *zeroForOneStrategy) ComputeSwapWithinBucketOutGivenIn(sqrtPriceCurrent, sqrtPriceTarget osmomath.BigDec, liquidity, amountZeroInRemaining osmomath.Dec) (osmomath.BigDec, osmomath.Dec, osmomath.Dec, osmomath.Dec) {
 	liquidityBigDec := osmomath.BigDecFromDec(liquidity)
 
 	// Estimate the amount of token zero needed until the target sqrt price is reached.
@@ -127,7 +127,7 @@ func (s zeroForOneStrategy) ComputeSwapWithinBucketOutGivenIn(sqrtPriceCurrent, 
 //
 // ZeroForOne details:
 // - zeroForOneStrategy assumes moving to the left of the current square root price.
-func (s zeroForOneStrategy) ComputeSwapWithinBucketInGivenOut(sqrtPriceCurrent, sqrtPriceTarget osmomath.BigDec, liquidity, amountOneRemainingOut osmomath.Dec) (osmomath.BigDec, osmomath.Dec, osmomath.Dec, osmomath.Dec) {
+func (s *zeroForOneStrategy) ComputeSwapWithinBucketInGivenOut(sqrtPriceCurrent, sqrtPriceTarget osmomath.BigDec, liquidity, amountOneRemainingOut osmomath.Dec) (osmomath.BigDec, osmomath.Dec, osmomath.Dec, osmomath.Dec) {
 	amountOneRemainingOutBigDec := osmomath.BigDecFromDec(amountOneRemainingOut)
 
 	// Estimate the amount of token one needed until the target sqrt price is reached.
@@ -184,14 +184,20 @@ func (s zeroForOneStrategy) ComputeSwapWithinBucketInGivenOut(sqrtPriceCurrent, 
 	return sqrtPriceNext, amountOneOut.Dec(), amountZeroInFinal, spreadRewardChargeTotal
 }
 
-func (s zeroForOneStrategy) getOneMinusSpreadFactor() osmomath.Dec {
+// getOneMinusSpreadFactor lazily computes and memoizes 1 - spreadFactor for the lifetime of the strategy
+// (a single swap). The returned Dec aliases the cached value across swap steps: callers MUST NOT
+// mutate it in place (no *Mut ops), or every subsequent swap step will use a corrupted value.
+func (s *zeroForOneStrategy) getOneMinusSpreadFactor() osmomath.Dec {
 	if s.oneMinusSpreadFactor.IsNil() {
 		s.oneMinusSpreadFactor = oneDec.Sub(s.spreadFactor)
 	}
 	return s.oneMinusSpreadFactor
 }
 
-func (s zeroForOneStrategy) getSpfOverOneMinusSpf() osmomath.Dec {
+// getSpfOverOneMinusSpf lazily computes and memoizes spreadFactor / (1 - spreadFactor). It is kept lazy
+// (not computed in New) so that a spread factor of 1 does not panic on paths that never need it.
+// The returned Dec aliases the cached value: callers MUST NOT mutate it in place.
+func (s *zeroForOneStrategy) getSpfOverOneMinusSpf() osmomath.Dec {
 	if s.spfOverOneMinusSpf.IsNil() {
 		s.spfOverOneMinusSpf = s.spreadFactor.QuoRoundUp(s.getOneMinusSpreadFactor())
 	}
@@ -213,7 +219,7 @@ func (s zeroForOneStrategy) getSpfOverOneMinusSpf() osmomath.Dec {
 // Returns an invalid iterator if no ticks smaller than currentTickIndex are initialized in the the store.
 // Panics if fails to parse tick index from bytes.
 // The caller is responsible for closing the iterator on success.
-func (s zeroForOneStrategy) InitializeNextTickIterator(ctx sdk.Context, poolId uint64, currentTickIndex int64) dbm.Iterator {
+func (s *zeroForOneStrategy) InitializeNextTickIterator(ctx sdk.Context, poolId uint64, currentTickIndex int64) dbm.Iterator {
 	store := ctx.KVStore(s.storeKey)
 	prefixBz := types.KeyTickPrefixByPoolId(poolId)
 	prefixStore := prefix.NewStore(store, prefixBz)
@@ -248,7 +254,7 @@ func (s zeroForOneStrategy) InitializeNextTickIterator(ctx sdk.Context, poolId u
 // When we move to the left, we must be crossing upper ticks first where
 // liquidity delta tracks the amount of liquidity being removed. So the sign must be
 // negative.
-func (s zeroForOneStrategy) SetLiquidityDeltaSign(deltaLiquidity osmomath.Dec) osmomath.Dec {
+func (s *zeroForOneStrategy) SetLiquidityDeltaSign(deltaLiquidity osmomath.Dec) osmomath.Dec {
 	return deltaLiquidity.Neg()
 }
 
@@ -259,7 +265,7 @@ func (s zeroForOneStrategy) SetLiquidityDeltaSign(deltaLiquidity osmomath.Dec) o
 // left on the range. As a result, we end up crossing the lower tick
 // that is inclusive. Therefore, we must decrease the next tick
 // by 1 additional unit so that it falls under the current range.
-func (s zeroForOneStrategy) UpdateTickAfterCrossing(nextTick int64) int64 {
+func (s *zeroForOneStrategy) UpdateTickAfterCrossing(nextTick int64) int64 {
 	return nextTick - 1
 }
 
@@ -270,7 +276,7 @@ func (s zeroForOneStrategy) UpdateTickAfterCrossing(nextTick int64) int64 {
 // zeroForOneStrategy assumes moving to the left of the current square root price.
 // Therefore, the following invariant must hold:
 // types.MinSqrtRatio <= sqrtPrice <= current square root price
-func (s zeroForOneStrategy) ValidateSqrtPrice(sqrtPrice osmomath.BigDec, currentSqrtPrice osmomath.BigDec) error {
+func (s *zeroForOneStrategy) ValidateSqrtPrice(sqrtPrice osmomath.BigDec, currentSqrtPrice osmomath.BigDec) error {
 	// check that the price limit is below the current sqrt price but not lower than the minimum sqrt price if we are swapping asset0 for asset1
 	if sqrtPrice.GT(currentSqrtPrice) || sqrtPrice.LT(types.MinSqrtPriceBigDec) {
 		return types.SqrtPriceValidationError{SqrtPriceLimit: sqrtPrice, LowerBound: types.MinSqrtPriceBigDec, UpperBound: currentSqrtPrice}

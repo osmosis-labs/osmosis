@@ -2,7 +2,6 @@ package types
 
 import (
 	fmt "fmt"
-	"time"
 
 	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 
@@ -53,19 +52,6 @@ func ValidateMinimumRiskFactor(i any) error {
 
 	if v.IsNegative() || v.GT(osmomath.NewDec(100)) {
 		return fmt.Errorf("minimum risk factor should be between 0 - 100: %s", v.String())
-	}
-
-	return nil
-}
-
-func ValidateUnbondingDuration(i any) error {
-	v, ok := i.(time.Duration)
-	if !ok {
-		return fmt.Errorf("invalid parameter type: %T", i)
-	}
-
-	if v == 0 {
-		return fmt.Errorf("unbonding duration should be positive: %s", v.String())
 	}
 
 	return nil

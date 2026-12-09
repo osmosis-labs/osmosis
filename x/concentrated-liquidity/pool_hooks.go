@@ -154,14 +154,12 @@ func (k Keeper) callPoolActionListener(ctx sdk.Context, msgBuilderFn msgBuilderF
 
 // --- Store helpers ---
 
-// nolint: unused
 // getPoolHookPrefixStore returns the substore for a specific pool ID where hook-related data is stored.
 func (k Keeper) getPoolHookPrefixStore(ctx sdk.Context, poolID uint64) store.KVStore {
 	store := ctx.KVStore(k.storeKey)
 	return prefix.NewStore(store, types.GetPoolPrefixStoreKey(poolID))
 }
 
-// nolint: unused
 // getPoolHookContract returns the contract address linked to the passed in action for a specific pool ID.
 // For instance, if poolId is `1` and actionPrefix is "beforeSwap", this will return the contract address
 // corresponding to the beforeSwap hook on pool 1.
