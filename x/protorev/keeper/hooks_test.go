@@ -525,6 +525,19 @@ func (s *KeeperTestSuite) TestGetComparablePoolLiquidity() {
 			expectPass: true,
 		},
 		{
+			name: "Return error for a pool holding a single coin",
+			param: param{
+				executePoolCreation: func() uint64 {
+					pool := s.PrepareConcentratedPool()
+					err := s.App.BankKeeper.SendCoins(s.Ctx, s.TestAccs[0], pool.GetAddress(), sdk.NewCoins(sdk.NewCoin("eth", osmomath.NewInt(10))))
+					s.Require().NoError(err)
+					return pool.GetId()
+				},
+				expectedComparableLiquidity: osmomath.Int{},
+			},
+			expectPass: false,
+		},
+		{
 			name: "Catch overflow error on liquidity multiplication",
 			param: param{
 				executePoolCreation: func() uint64 {

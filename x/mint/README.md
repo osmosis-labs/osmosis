@@ -1,8 +1,7 @@
 # Mint
 
 The `mint` module is responsible for creating tokens in a flexible way to reward
-validators, incentivize providing pool liquidity, provide funds for Osmosis governance,
-and pay developers to maintain and improve Osmosis.
+validators and fund the community pool.
 
 The module is also responsible for reducing the token creation and distribution by a set period
 until it reaches its maximum supply (see `reduction_factor` and `reduction_period_in_epochs`)
@@ -98,10 +97,10 @@ The minting module contains the following parameters:
 | reduction_period_in_epochs                 | int64        | 156                                    |
 | reduction_factor                           | string (dec) | "0.6666666666666"                      |
 | distribution_proportions.staking           | string (dec) | "0.4"                                  |
-| distribution_proportions.pool_incentives   | string (dec) | "0" (must be zero)                     |
-| distribution_proportions.developer_rewards | string (dec) | "0.2"                                  |
-| distribution_proportions.community_pool    | string (dec) | "0.4"                                  |
-| weighted_developer_rewards_receivers       | array        | [{"address": "osmoxx", "weight": "1"}] |
+| distribution_proportions.pool_incentives   | string (dec) | "0" (deprecated, must be zero)         |
+| distribution_proportions.developer_rewards | string (dec) | "0" (deprecated, must be zero)         |
+| distribution_proportions.community_pool    | string (dec) | "0.6"                                  |
+| weighted_developer_rewards_receivers       | array        | [] (deprecated)                        |
 | minting_rewards_distribution_start_epoch   | int64        | 10                                     |
 
 Below are all the network parameters for the `mint` module:
@@ -114,9 +113,9 @@ Below are all the network parameters for the `mint` module:
 - **`distribution_proportions`** - Categories in which the specified proportion of newly released tokens are distributed to
   - **`staking`** - Proportion of minted funds to incentivize staking OSMO
   - **`pool_incentives`** - Deprecated. Minted funds are no longer allocated to pool incentives, and this proportion must be zero
-  - **`developer_rewards`** - Proportion of minted funds to pay developers for their past and future work
+  - **`developer_rewards`** - Deprecated, must be `0`. Developer vesting is not part of mint distribution
   - **`community_pool`** - Proportion of minted funds to be set aside for the community pool
-- **`weighted_developer_rewards_receivers`** - Addresses that developer rewards will go to. The weight attached to an address is the percent of the developer rewards that the specific address will receive
+- **`weighted_developer_rewards_receivers`** - Deprecated and unused
 - **`minting_rewards_distribution_start_epoch`** - What epoch will start the rewards distribution to the aforementioned distribution categories
 
 ### Notes
@@ -126,10 +125,11 @@ Below are all the network parameters for the `mint` module:
 3. `epoch_identifier` defines the epoch identifier to be used for the mint module e.g. "weekly"
 4. `reduction_period_in_epochs` defines the number of epochs to pass to reduce the mint amount
 5. `reduction_factor` defines the reduction factor of tokens at every `reduction_period_in_epochs`
-6. `distribution_proportions` defines distribution rules for minted tokens, when the developer
-   rewards address is empty, it distributes tokens to the community pool.
-7. `weighted_developer_rewards_receivers` provides the addresses that receive developer
-   rewards by weight
+6. `distribution_proportions` defines distribution rules for minted tokens. The community pool
+   receives the remainder after rounding. `pool_incentives` and `developer_rewards` are deprecated
+   and must be `0`.
+7. `weighted_developer_rewards_receivers` is deprecated and unused. Developer vesting is not
+   part of mint distribution.
 8. `minting_rewards_distribution_start_epoch` defines the start epoch of minting to make sure
    minting start after initial pools are set
 
@@ -182,12 +182,7 @@ An example of the output:
       "developer_rewards": "0.000000000000000000",
       "community_pool": "1.000000000000000000"
     },
-    "weighted_developer_rewards_receivers": [
-      {
-        "address": "osmo1f3w7ved2murkx4rg9qw8fyk5mfk2285hzzsxh5",
-        "weight": "1.000000000000000000"
-      }
-    ],
+    "weighted_developer_rewards_receivers": [],
     "minting_rewards_distribution_start_epoch": "100000000"
   }
 }
@@ -306,16 +301,16 @@ The following tables show overall effects on different configurations of the `mi
 <td>string (dec)</td> 
 <td>string (dec)</td></tr> 
 <tr><td>Higher</td> 
-<td>More epoch provisions go to pool incentives than other categories</td> 
-<td>More epoch provisions go to developer rewards than other categories</td> 
+<td>Deprecated. Must be <code>0</code></td> 
+<td>Deprecated. Must be <code>0</code></td> 
 <td>More epoch provisions go to community pool than other categories</td></tr> 
 <tr><td>Lower</td> 
-<td>Less epoch provisions go to pool incentives than other categories</td> 
-<td>Less epoch provisions go to developer rewards than other categories</td> 
+<td>Deprecated. Must be <code>0</code></td> 
+<td>Deprecated. Must be <code>0</code></td> 
 <td>Less epoch provisions go to community pool than other categories</td></tr> 
 <tr><td>Constraints</td> 
-<td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td> 
-<td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td> 
+<td>Must be <code>0</code></td> 
+<td>Must be <code>0</code></td> 
 <td>Value has to be less or equal to <code>1</code> and all distribution categories combined must equal <code>1</code></td></tr> 
 <tr><td>Current configuration</td> 
 <td><code>0.000000000000000000</code> (0%)</td> 

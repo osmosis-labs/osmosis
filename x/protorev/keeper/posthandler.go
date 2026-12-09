@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	"github.com/osmosis-labs/osmosis/osmoutils"
+	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 
+	"cosmossdk.io/store/prefix"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	storetypes "cosmossdk.io/store/types"
@@ -36,6 +38,13 @@ func (protoRevDec ProtoRevDecorator) PostHandle(ctx sdk.Context, tx sdk.Tx, simu
 		return next(ctx, tx, simulate, success)
 	}
 
+	// Fast-path: check whether any swaps were recorded in the transient store before
+	// allocating a CacheContext or running AnteHandleCheck. Uses an isolated gas meter
+	// so this check never consumes tx gas.
+	if !protoRevDec.ProtoRevKeeper.hasSwapsToBackrun(ctx) {
+		return next(ctx, tx, simulate, success)
+	}
+
 	// Create a cache context to execute the posthandler such that
 	// 1. If there is an error, then the cache context is discarded
 	// 2. If there is no error, then the cache context is written to the main context with no gas consumed
@@ -51,13 +60,13 @@ func (protoRevDec ProtoRevDecorator) PostHandle(ctx sdk.Context, tx sdk.Tx, simu
 
 	// Check if the protorev posthandler can be executed
 	if err := protoRevDec.ProtoRevKeeper.AnteHandleCheck(cacheCtx); err != nil {
-		return next(ctx, tx, success, simulate)
+		return next(ctx, tx, simulate, success)
 	}
 
 	// Extract all of the pools that were swapped in the tx
 	swappedPools := protoRevDec.ProtoRevKeeper.ExtractSwappedPools(cacheCtx)
 	if len(swappedPools) == 0 {
-		return next(ctx, tx, success, simulate)
+		return next(ctx, tx, simulate, success)
 	}
 
 	// Attempt to execute arbitrage trades
@@ -149,6 +158,13 @@ func (k Keeper) ProtoRevTrade(ctx sdk.Context, swappedPools []SwapToBackrun) (er
 	}
 
 	return nil
+}
+
+// hasSwapsToBackrun returns true if any swaps to backrun are recorded in the transient store.
+// Uses an isolated infinite gas meter to ensure zero gas impact on the transaction.
+func (k Keeper) hasSwapsToBackrun(ctx sdk.Context) bool {
+	store := prefix.NewStore(ctx.WithGasMeter(storetypes.NewInfiniteGasMeter()).TransientStore(k.transientKey), types.KeyPrefixSwapsToBackrun)
+	return len(store.Get(types.KeyPrefixSwapsToBackrun)) > 0
 }
 
 // ExtractSwappedPools checks if there were any swaps made on pools and if so returns a list of all the pools that were

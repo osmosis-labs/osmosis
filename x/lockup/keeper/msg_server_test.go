@@ -416,46 +416,47 @@ func (s *KeeperTestSuite) TestMsgForceUnlock() {
 	}
 
 	for _, test := range tests {
-		// set up test
-		s.SetupTest()
-		s.App.LockupKeeper.SetParams(s.Ctx, test.forceUnlockAllowedAddress)
+		s.Run(test.name, func() {
+			// set up test
+			s.SetupTest()
+			s.App.LockupKeeper.SetParams(s.Ctx, test.forceUnlockAllowedAddress)
 
-		// prepare pool for superfluid staking cases
-		poolId := s.PrepareBalancerPoolWithCoins(sdk.NewCoin("stake", osmomath.NewInt(1000000000000)), sdk.NewCoin("foo", osmomath.NewInt(5000)))
+			// prepare pool for superfluid staking cases
+			poolId := s.PrepareBalancerPoolWithCoins(sdk.NewCoin("stake", osmomath.NewInt(1000000000000)), sdk.NewCoin("foo", osmomath.NewInt(5000)))
 
-		// lock tokens
-		msgServer := keeper.NewMsgServerImpl(s.App.LockupKeeper)
-		c := s.Ctx
+			// lock tokens
+			msgServer := keeper.NewMsgServerImpl(s.App.LockupKeeper)
+			c := s.Ctx
 
-		poolDenom := gammtypes.GetPoolShareDenom(poolId)
-		coinsToLock := sdk.Coins{sdk.NewCoin(poolDenom, defaultLockAmount)}
-		s.FundAcc(addr1, coinsToLock)
+			poolDenom := gammtypes.GetPoolShareDenom(poolId)
+			coinsToLock := sdk.Coins{sdk.NewCoin(poolDenom, defaultLockAmount)}
+			s.FundAcc(addr1, coinsToLock)
 
-		stakingParams, err := s.App.StakingKeeper.GetParams(s.Ctx)
-		s.Require().NoError(err)
-		unbondingDuration := stakingParams.UnbondingTime
-		resp, err := msgServer.LockTokens(c, types.NewMsgLockTokens(addr1, unbondingDuration, coinsToLock))
-		s.Require().NoError(err)
-
-		// setup env after lock tokens
-		test.postLockSetup()
-
-		// test force unlock
-		_, err = msgServer.ForceUnlock(c, types.NewMsgForceUnlock(addr1, resp.ID, sdk.Coins{sdk.NewCoin(poolDenom, test.forceUnlockAmount)}))
-		if test.expectPass {
+			stakingParams, err := s.App.StakingKeeper.GetParams(s.Ctx)
+			s.Require().NoError(err)
+			unbondingDuration := stakingParams.UnbondingTime
+			resp, err := msgServer.LockTokens(c, types.NewMsgLockTokens(addr1, unbondingDuration, coinsToLock))
 			s.Require().NoError(err)
 
-			// check that we have successfully force unlocked
-			balanceAfterForceUnlock := s.App.BankKeeper.GetBalance(s.Ctx, addr1, poolDenom)
-			s.Require().Equal(test.forceUnlockAmount, balanceAfterForceUnlock.Amount)
-		} else {
-			s.Require().Error(err)
+			// setup env after lock tokens
+			test.postLockSetup()
 
-			// check that we have successfully force unlocked
-			balanceAfterForceUnlock := s.App.BankKeeper.GetBalance(s.Ctx, addr1, poolDenom)
-			s.Require().NotEqual(test.forceUnlockAmount, balanceAfterForceUnlock.Amount)
-			return
-		}
+			// test force unlock
+			_, err = msgServer.ForceUnlock(c, types.NewMsgForceUnlock(addr1, resp.ID, sdk.Coins{sdk.NewCoin(poolDenom, test.forceUnlockAmount)}))
+			if test.expectPass {
+				s.Require().NoError(err)
+
+				// check that we have successfully force unlocked
+				balanceAfterForceUnlock := s.App.BankKeeper.GetBalance(s.Ctx, addr1, poolDenom)
+				s.Require().Equal(test.forceUnlockAmount, balanceAfterForceUnlock.Amount)
+			} else {
+				s.Require().Error(err)
+
+				// check that we have not force unlocked
+				balanceAfterForceUnlock := s.App.BankKeeper.GetBalance(s.Ctx, addr1, poolDenom)
+				s.Require().NotEqual(test.forceUnlockAmount, balanceAfterForceUnlock.Amount)
+			}
+		})
 	}
 }
 
@@ -467,9 +468,10 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 	}
 
 	tests := []struct {
-		name       string
-		param      param
-		expectPass bool
+		name        string
+		param       param
+		expectPass  bool
+		expectedErr error
 	}{
 		{
 			name: "happy path: change reward receiver address to another address",
@@ -483,11 +485,12 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 		{
 			name: "error: attempt to try changing to same owner",
 			param: param{
-				isOwner:                      false,
+				isOwner:                      true,
 				isRewardReceiverAddressOwner: true,
 				isLockOwner:                  true,
 			},
-			expectPass: false,
+			expectPass:  false,
+			expectedErr: types.ErrRewardReceiverIsSame,
 		},
 		{
 			name: "error: sender is not the owner of the lock",
@@ -496,59 +499,62 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 				isRewardReceiverAddressOwner: false,
 				isLockOwner:                  true,
 			},
-			expectPass: false,
+			expectPass:  false,
+			expectedErr: types.ErrNotLockOwner,
 		},
 	}
 
 	for _, test := range tests {
-		s.SetupTest()
+		s.Run(test.name, func() {
+			s.SetupTest()
 
-		defaultAmountInLock := sdk.NewCoins(sdk.NewInt64Coin("foo", 100))
-		s.FundAcc(s.TestAccs[0], defaultAmountInLock)
+			defaultAmountInLock := sdk.NewCoins(sdk.NewInt64Coin("foo", 100))
+			s.FundAcc(s.TestAccs[0], defaultAmountInLock)
 
-		lock, err := s.App.LockupKeeper.CreateLock(s.Ctx, s.TestAccs[0], defaultAmountInLock, time.Minute)
-		s.Require().NoError(err)
+			lock, err := s.App.LockupKeeper.CreateLock(s.Ctx, s.TestAccs[0], defaultAmountInLock, time.Minute)
+			s.Require().NoError(err)
 
-		// lock reward receiver address should initially be an empty string
-		s.Require().Equal(lock.RewardReceiverAddress, "")
+			// lock reward receiver address should initially be an empty string
+			s.Require().Equal(lock.RewardReceiverAddress, "")
 
-		msgServer := keeper.NewMsgServerImpl(s.App.LockupKeeper)
-		c := s.Ctx
+			msgServer := keeper.NewMsgServerImpl(s.App.LockupKeeper)
+			c := s.Ctx
 
-		owner := s.TestAccs[0]
-		if !test.param.isOwner {
-			owner = s.TestAccs[1]
-		}
+			owner := s.TestAccs[0]
+			if !test.param.isOwner {
+				owner = s.TestAccs[1]
+			}
 
-		rewardReceiver := s.TestAccs[0]
-		if !test.param.isRewardReceiverAddressOwner {
-			rewardReceiver = s.TestAccs[1]
-		}
+			rewardReceiver := s.TestAccs[0]
+			if !test.param.isRewardReceiverAddressOwner {
+				rewardReceiver = s.TestAccs[1]
+			}
 
-		lockId := lock.ID
-		if !test.param.isLockOwner {
-			lockId = lockId + 1
-		}
-		// System under test
-		msg := types.NewMsgSetRewardReceiverAddress(owner, rewardReceiver, lockId)
-		resp, err := msgServer.SetRewardReceiverAddress(c, msg)
-		if !test.expectPass {
-			s.Require().Error(err)
-			s.Require().Equal(resp.Success, false)
-			return
-		}
+			lockId := lock.ID
+			if !test.param.isLockOwner {
+				lockId = lockId + 1
+			}
+			// System under test
+			msg := types.NewMsgSetRewardReceiverAddress(owner, rewardReceiver, lockId)
+			resp, err := msgServer.SetRewardReceiverAddress(c, msg)
+			if !test.expectPass {
+				s.Require().Error(err)
+				s.Require().ErrorContains(err, test.expectedErr.Error())
+				s.Require().Equal(resp.Success, false)
+				return
+			}
 
-		s.Require().NoError(err)
-		s.Require().Equal(resp.Success, true)
+			s.Require().NoError(err)
+			s.Require().Equal(resp.Success, true)
 
-		// now check if the reward receiver address has been changed
-		newLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
-		s.Require().NoError(err)
-		if test.param.isRewardReceiverAddressOwner {
-			s.Require().Equal(newLock.RewardReceiverAddress, "")
-		} else {
-			s.Require().Equal(s.TestAccs[1].String(), newLock.RewardReceiverAddress)
-		}
-
+			// now check if the reward receiver address has been changed
+			newLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
+			s.Require().NoError(err)
+			if test.param.isRewardReceiverAddressOwner {
+				s.Require().Equal(newLock.RewardReceiverAddress, "")
+			} else {
+				s.Require().Equal(s.TestAccs[1].String(), newLock.RewardReceiverAddress)
+			}
+		})
 	}
 }

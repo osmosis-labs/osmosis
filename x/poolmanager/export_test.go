@@ -139,13 +139,11 @@ func (k Keeper) GetRegisteredAlloyedPoolFromPoolId(ctx sdk.Context, poolId uint6
 }
 
 // getCacheTrackers returns the cached trackers, used for testing.
-// nolint: unused
 func (k Keeper) GetCacheTrackers() (map[string]types.TakerFeeShareAgreement, map[string]types.AlloyContractTakerFeeShareState) {
 	return k.cachedTakerFeeShareAgreementMap, k.cachedRegisteredAlloyPoolByAlloyDenomMap
 }
 
 // setCacheTrackers sets the cached trackers, used for testing.
-// nolint: unused
 func (k *Keeper) SetCacheTrackers(takerFeeShareAgreement map[string]types.TakerFeeShareAgreement, registeredAlloyPoolToState map[string]types.AlloyContractTakerFeeShareState) {
 	if takerFeeShareAgreement != nil {
 		k.cachedTakerFeeShareAgreementMap = takerFeeShareAgreement

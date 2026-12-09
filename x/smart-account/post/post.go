@@ -76,6 +76,9 @@ func (ad AuthenticatorPostDecorator) PostHandle(
 	feeGranter := feeTx.FeeGranter()
 	fee := feeTx.GetFee()
 
+	// Cache tx-wide serialization (signers, signatures, encoded msgs, signBytes) across messages.
+	txAuthCache := authenticator.NewTxAuthenticationCache()
+
 	for msgIndex, msg := range tx.GetMsgs() {
 		// When using a smart account we enforce one signer per transaction in the AnteHandler,
 		// if the AnteHandler is updated to account for more signers the changes need to be reflected here.
@@ -99,7 +102,7 @@ func (ad AuthenticatorPostDecorator) PostHandle(
 		// We skip replay protection here as it was already checked on authenticate.
 		// TODO: Cache the authenticationRequest in the AnteHandler and reuse here.
 		// https://github.com/osmosis-labs/osmosis/issues/8371
-		authenticationRequest, err := authenticator.GenerateAuthenticationRequest(
+		authenticationRequest, err := authenticator.GenerateAuthenticationRequestWithCache(
 			ctx,
 			ad.cdc,
 			ad.accountKeeper,
@@ -113,6 +116,7 @@ func (ad AuthenticatorPostDecorator) PostHandle(
 			msgIndex,
 			simulate,
 			authenticator.NoReplayProtection,
+			txAuthCache,
 		)
 		if err != nil {
 			return sdk.Context{},
