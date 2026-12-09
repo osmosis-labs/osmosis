@@ -104,14 +104,13 @@ func (AppModuleBasic) GetQueryCmd() *cobra.Command {
 type AppModule struct {
 	AppModuleBasic
 
-	keeper             keeper.Keeper
-	accountKeeper      stakingtypes.AccountKeeper
-	bankKeeper         osmosimtypes.BankKeeper
-	stakingKeeper      types.StakingKeeper
-	lockupKeeper       types.LockupKeeper
-	gammKeeper         types.GammKeeper
-	epochKeeper        types.EpochKeeper
-	concentratedKeeper types.ConcentratedKeeper
+	keeper        keeper.Keeper
+	accountKeeper stakingtypes.AccountKeeper
+	bankKeeper    osmosimtypes.BankKeeper
+	stakingKeeper types.StakingKeeper
+	lockupKeeper  types.LockupKeeper
+	gammKeeper    types.GammKeeper
+	epochKeeper   types.EpochKeeper
 }
 
 func NewAppModule(keeper keeper.Keeper,
@@ -120,19 +119,17 @@ func NewAppModule(keeper keeper.Keeper,
 	lockupKeeper types.LockupKeeper,
 	gammKeeper types.GammKeeper,
 	epochKeeper types.EpochKeeper,
-	concentratedKeeper types.ConcentratedKeeper,
 ) AppModule {
 	return AppModule{
 		AppModuleBasic: NewAppModuleBasic(),
 		keeper:         keeper,
 
-		accountKeeper:      accountKeeper,
-		bankKeeper:         bankKeeper,
-		stakingKeeper:      stakingKeeper,
-		lockupKeeper:       lockupKeeper,
-		gammKeeper:         gammKeeper,
-		epochKeeper:        epochKeeper,
-		concentratedKeeper: concentratedKeeper,
+		accountKeeper: accountKeeper,
+		bankKeeper:    bankKeeper,
+		stakingKeeper: stakingKeeper,
+		lockupKeeper:  lockupKeeper,
+		gammKeeper:    gammKeeper,
+		epochKeeper:   epochKeeper,
 	}
 }
 

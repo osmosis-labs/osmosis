@@ -639,6 +639,19 @@ func TestMsgSetDenomPairTakerFee(t *testing.T) {
 			}),
 			expectError: true,
 		},
+		"valid: taker fee at the cap": {
+			msg: createMsg(func(msg types.MsgSetDenomPairTakerFee) types.MsgSetDenomPairTakerFee {
+				msg.DenomPairTakerFee[1].TakerFee = types.MaxDenomPairTakerFee
+				return msg
+			}),
+		},
+		"invalid: taker fee above the cap": {
+			msg: createMsg(func(msg types.MsgSetDenomPairTakerFee) types.MsgSetDenomPairTakerFee {
+				msg.DenomPairTakerFee[1].TakerFee = types.MaxDenomPairTakerFee.Add(osmomath.SmallestDec())
+				return msg
+			}),
+			expectError: true,
+		},
 	}
 
 	for name, tc := range tests {

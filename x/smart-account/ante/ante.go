@@ -131,6 +131,9 @@ func (ad AuthenticatorDecorator) AnteHandle(
 	// feesPaid is used to track when fee have been paid, this is to avoid the fee payer being charged twice
 	feesPaid := false
 
+	// Cache tx-wide serialization (signers, signatures, encoded msgs, signBytes) across messages.
+	txAuthCache := authenticator.NewTxAuthenticationCache()
+
 	// Authenticate the accounts of all messages
 	for msgIndex, msg := range msgs {
 		signers, _, err := ad.cdc.GetMsgV1Signers(msg)
@@ -158,7 +161,7 @@ func (ad AuthenticatorDecorator) AnteHandle(
 		}
 
 		// Generate the authentication request data
-		authenticationRequest, err := authenticator.GenerateAuthenticationRequest(
+		authenticationRequest, err := authenticator.GenerateAuthenticationRequestWithCache(
 			ctx,
 			ad.cdc,
 			ad.accountKeeper,
@@ -172,6 +175,7 @@ func (ad AuthenticatorDecorator) AnteHandle(
 			msgIndex,
 			simulate,
 			authenticator.SequenceMatch,
+			txAuthCache,
 		)
 		if err != nil {
 			return sdk.Context{},

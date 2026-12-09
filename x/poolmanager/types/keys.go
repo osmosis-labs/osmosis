@@ -130,7 +130,7 @@ func KeyTakerFeeShareDenomAccrualForTakerFeeChargedDenom(takerFeeShareDenom stri
 // KeyTakerFeeShareDenomAccrualForAllDenoms generates a key for a specific taker fee share denomination.
 // The key is used to store and retrieve the accrued value for all taker fee charged denominations for the given taker fee share denomination.
 func KeyTakerFeeShareDenomAccrualForAllDenoms(takerFeeShareDenom string) []byte {
-	return []byte(fmt.Sprintf("%s%s%s", TakerFeeSkimAccrualPrefix, KeySeparator, takerFeeShareDenom))
+	return []byte(fmt.Sprintf("%s%s%s%s", TakerFeeSkimAccrualPrefix, KeySeparator, takerFeeShareDenom, KeySeparator))
 }
 
 // FormatTakerFeeShareAgreementKey generates a key for a specific denomination.

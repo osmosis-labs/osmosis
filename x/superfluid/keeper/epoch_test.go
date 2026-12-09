@@ -119,7 +119,7 @@ func (s *KeeperTestSuite) TestUpdateOsmoEquivalentMultipliers() {
 				multiplier := superfluidKeeper.GetOsmoEquivalentMultiplier(ctx, tc.asset.Denom)
 
 				if !tc.expectedZeroMultipler {
-					s.Require().NotEqual(multiplier, osmomath.ZeroDec())
+					s.Require().Equal(tc.expectedMultiplier, multiplier)
 				} else {
 					// Zero on success is expected on CL errors since those are surrounded with `ApplyFuncIfNoError`
 					s.Require().Equal(multiplier, osmomath.ZeroDec())
