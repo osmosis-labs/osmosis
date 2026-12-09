@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"math/big"
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -1885,6 +1886,8 @@ func (s *KeeperTestSuite) TestSyncVolumeSplitGroup() {
 
 func (s *KeeperTestSuite) TestSyncGroupWeights() {
 	defaultVolumeOverwrite := []osmomath.Int{defaultVolumeAmount, defaultVolumeAmount}
+	// 2^256 - 1
+	maxIntVolume := osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 	tests := map[string]struct {
 		groupToSync     types.Group
 		volumeOverwrite []osmomath.Int
@@ -1911,6 +1914,24 @@ func (s *KeeperTestSuite) TestSyncGroupWeights() {
 
 			// No error occurs, implying that we fall back to the previous weights
 			expectedError: nil,
+		},
+		"pool volume since last sync too large to sum - pool gets zero weight, the rest of the group syncs": {
+			groupToSync: withSplittingPolicy(defaultGroup, types.ByVolume),
+
+			// The two volume deltas (800 and max Int - 200) sum to more than max Int.
+			volumeOverwrite: []osmomath.Int{osmomath.NewInt(1000), maxIntVolume},
+
+			expectedSyncedGroup: types.Group{
+				GroupGaugeId: defaultGroup.GroupGaugeId,
+				InternalGaugeInfo: types.InternalGaugeInfo{
+					TotalWeight: osmomath.NewInt(800),
+					GaugeRecords: []types.InternalGaugeRecord{
+						{GaugeId: defaultGaugeRecordOneRecord.GaugeId, CurrentWeight: osmomath.NewInt(800), CumulativeWeight: osmomath.NewInt(1000)},
+						{GaugeId: defaultGaugeRecordTwoRecords.GaugeId, CurrentWeight: osmomath.ZeroInt(), CumulativeWeight: maxIntVolume},
+					},
+				},
+				SplittingPolicy: types.ByVolume,
+			},
 		},
 
 		// Error catching

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"math/bits"
 	"strconv"
 	"time"
 
@@ -549,6 +550,9 @@ func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Grou
 		SplittingPolicy: group.SplittingPolicy,
 	}
 
+	// The sum of n weights of at most this many bits each fits in sdkmath.MaxBitLen bits.
+	maxVolumeDeltaBitLen := sdkmath.MaxBitLen - bits.Len(uint(len(group.InternalGaugeInfo.GaugeRecords)))
+
 	// Loop through gauge records and update their state to reflect new pool volumes
 	for i, gaugeRecord := range group.InternalGaugeInfo.GaugeRecords {
 		gauge, err := k.GetGaugeByID(ctx, gaugeRecord.GaugeId)
@@ -618,10 +622,19 @@ func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Grou
 			return types.Group{}, types.NoVolumeSinceLastSyncError{PoolID: poolId}
 		}
 
-		gaugeRecord.CurrentWeight = volumeDelta
-
 		// Snapshot cumulative volume
 		gaugeRecord.CumulativeWeight = cumulativePoolVolume
+
+		// A pool whose volume since the last sync is too large for the group's total weight to be summed
+		// gets zero weight for this sync, so that the other pools in the group still sync.
+		if volumeDeltaBitLen := volumeDelta.BigIntMut().BitLen(); volumeDeltaBitLen > maxVolumeDeltaBitLen {
+			ctx.Logger().Error("x/incentives: pool volume since the last sync is too large, pool gets zero weight for this sync", "group_gauge_id", group.GroupGaugeId, "pool_id", poolId, "volume_delta_bit_len", volumeDeltaBitLen, "height", ctx.BlockHeight())
+			gaugeRecord.CurrentWeight = zeroInt
+			updatedGroup.InternalGaugeInfo.GaugeRecords[i] = gaugeRecord
+			continue
+		}
+
+		gaugeRecord.CurrentWeight = volumeDelta
 
 		// Add new this diff to total weight
 		totalWeight = totalWeight.Add(volumeDelta)
