@@ -15,6 +15,8 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/cosmos/gogoproto/proto"
 
@@ -717,4 +719,55 @@ func gaugeIDSet(gauges []incentivestypes.Gauge) []uint64 {
 		ids[i] = g.Id
 	}
 	return ids
+}
+
+// TestUpgradeClawbackVestingAccounts checks that the upgrade converts fully vested clawback vesting
+// accounts to base accounts, keeping their balances, and leaves accounts still vesting unchanged.
+func (s *UpgradeTestSuite) TestUpgradeClawbackVestingAccounts() {
+	funder := s.TestAccs[0]
+	s.FundAcc(funder, sdk.NewCoins(sdk.NewInt64Coin("uosmo", 10_000)))
+
+	// Created with the vesting msg server directly, as the app no longer routes this message.
+	msgServer := vesting.NewMsgServerImpl(*s.App.AccountKeeper, s.App.BankKeeper)
+	now := s.Ctx.BlockTime().Unix()
+	grant := sdk.NewCoins(sdk.NewInt64Coin("uosmo", 1_000))
+	schedules := []struct {
+		addr          sdk.AccAddress
+		start         int64
+		periods       []vestingtypes.Period
+		wantConverted bool
+	}{
+		{sdk.AccAddress([]byte("valid_schedule______")), now - 10, []vestingtypes.Period{
+			{Length: 1_000_000_000, Amount: grant},
+		}, false},
+		{sdk.AccAddress([]byte("zero_period_________")), now - 10, []vestingtypes.Period{
+			{Length: 1, Amount: sdk.Coins{sdk.NewInt64Coin("uosmo", 0)}},
+			{Length: 1_000_000_000, Amount: grant},
+		}, false},
+		{sdk.AccAddress([]byte("fully_vested________")), now - 1_000, []vestingtypes.Period{
+			{Length: 100, Amount: grant},
+		}, true},
+	}
+	before := map[string]sdk.AccountI{}
+	for _, sc := range schedules {
+		_, err := msgServer.CreateClawbackVestingAccount(s.Ctx, &vestingtypes.MsgCreateClawbackVestingAccount{
+			FromAddress: funder.String(), ToAddress: sc.addr.String(), StartTime: sc.start, LockupPeriods: sc.periods, VestingPeriods: sc.periods,
+		})
+		s.Require().NoError(err)
+		acc := s.App.AccountKeeper.GetAccount(s.Ctx, sc.addr)
+		s.Require().IsType(&vestingtypes.ClawbackVestingAccount{}, acc)
+		before[sc.addr.String()] = acc
+	}
+
+	s.runUpgrade()
+
+	for _, sc := range schedules {
+		after := s.App.AccountKeeper.GetAccount(s.Ctx, sc.addr)
+		if sc.wantConverted {
+			s.Require().Equal(before[sc.addr.String()].(*vestingtypes.ClawbackVestingAccount).BaseAccount, after, sc.addr.String())
+			s.Require().Equal(grant, s.App.BankKeeper.SpendableCoins(s.Ctx, sc.addr), sc.addr.String())
+		} else {
+			s.Require().Equal(before[sc.addr.String()], after, sc.addr.String())
+		}
+	}
 }

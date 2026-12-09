@@ -101,6 +101,18 @@ func CreateUpgradeHandler(
 				"store_keys_deleted", cleaned.deletedKeys)
 		}
 
+		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, or
+		// whose vesting schedule is invalid, are converted to base accounts. A failure is logged and
+		// nothing is changed.
+		cacheCtx, write = sdkCtx.CacheContext()
+		convertedAccounts, err := convertClawbackVestingAccounts(cacheCtx, keepers.AccountKeeper)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: clawback vesting account conversion skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: clawback vesting accounts converted to base accounts", "count", len(convertedAccounts), "addresses", convertedAccounts)
+		}
+
 		return migrations, nil
 	}
 }
