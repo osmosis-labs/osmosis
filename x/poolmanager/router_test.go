@@ -993,24 +993,24 @@ func (s *KeeperTestSuite) TestRouteExactAmountOut_MaxInIncludesTakerFee() {
 	s.Require().NoError(err)
 	poolIn, err := swapModule.CalcInAmtGivenOut(s.Ctx, pool, tokenOut, FOO, pool.GetSpreadFactor(s.Ctx))
 	s.Require().NoError(err)
-	totalIn, _ := poolmanager.CalcTakerFeeExactOut(poolIn, takerFee)
-	s.Require().True(totalIn.Amount.GT(poolIn.Amount))
+	totalTokenIn, _ := poolmanager.CalcTakerFeeExactOut(poolIn, takerFee)
+	s.Require().True(totalTokenIn.Amount.GT(poolIn.Amount))
 
 	sender := s.TestAccs[1]
-	s.FundAcc(sender, sdk.NewCoins(sdk.NewCoin(FOO, totalIn.Amount.MulRaw(2))))
+	s.FundAcc(sender, sdk.NewCoins(sdk.NewCoin(FOO, totalTokenIn.Amount.MulRaw(2))))
 
 	// Max covers the pool input but not the taker fee: rejected.
 	// A cache context is used so the failed swap does not move the pool before the next call.
 	cacheCtx, _ := s.Ctx.CacheContext()
 	_, err = k.RouteExactAmountOut(cacheCtx, sender, route, poolIn.Amount, tokenOut)
-	s.Require().ErrorContains(err, types.PriceImpactProtectionExactOutError{Actual: totalIn.Amount, MaxAmount: poolIn.Amount}.Error())
+	s.Require().ErrorContains(err, types.PriceImpactProtectionExactOutError{Actual: totalTokenIn.Amount, MaxAmount: poolIn.Amount}.Error())
 
 	// Max equal to the input plus the taker fee: accepted, and exactly that amount is debited.
 	balanceBefore := s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO)
-	tokenInAmount, err := k.RouteExactAmountOut(s.Ctx, sender, route, totalIn.Amount, tokenOut)
+	tokenInAmount, err := k.RouteExactAmountOut(s.Ctx, sender, route, totalTokenIn.Amount, tokenOut)
 	s.Require().NoError(err)
-	s.Require().Equal(totalIn.Amount, tokenInAmount)
-	s.Require().Equal(totalIn.Amount, balanceBefore.Sub(s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO)).Amount)
+	s.Require().Equal(totalTokenIn.Amount, tokenInAmount)
+	s.Require().Equal(totalTokenIn.Amount, balanceBefore.Sub(s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO)).Amount)
 }
 
 // TestEstimateMultihopSwapExactAmountIn tests that the estimation done via `EstimateSwapExactAmountIn`
