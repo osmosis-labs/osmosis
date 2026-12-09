@@ -106,67 +106,18 @@ func (s *indexerStreamingService) publishBlock(ctx context.Context, req abci.Req
 	return s.client.PublishBlock(sdkCtx, block)
 }
 
-// setSpotPrice sets the spot price for the token swapped event in the event's attributes map
-// This approach ensures a reliable and consistent way to provide PriceNative data for token_swapped events.
-// Using the event's token amount to provide priceNative may introduce rounding errors, especially with small amounts.
-// Additionally, determining PriceNative from pool reserves is not applicable to all pool types (e.g., CL pools).
-// Please note the spot price is set in the event's attributes map, keyed by "quote_tokenin_base_tokenout",
-// which means it's a quote using tokenin denom using tokenout as the base denom, it may require reversing in the /events endpoint
-func (s *indexerStreamingService) setSpotPrice(ctx context.Context, event *abci.Event) error {
-	var poolId string
-	var tokensIn sdk.Coin
-	var tokensOut sdk.Coin
-	// Find the pool id, tokens in and tokens out from the event attributes
-	for _, attribute := range event.Attributes {
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyPoolId {
-			poolId = attribute.Value
-		}
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyTokensIn {
-			var err error
-			tokensIn, err = sdk.ParseCoinNormalized(attribute.Value)
-			if err != nil {
-				s.logger.Error("Error parsing tokens in", "error", err)
-				continue
-			}
-		}
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyTokensOut {
-			var err error
-			tokensOut, err = sdk.ParseCoinNormalized(attribute.Value)
-			if err != nil {
-				s.logger.Error("Error parsing tokens out", "error", err)
-				continue
-			}
-		}
-		if !tokensIn.IsNil() && !tokensOut.IsNil() && poolId != "" {
-			break
-		}
-	}
-	if poolId == "" || tokensIn.IsNil() || tokensOut.IsNil() {
-		return fmt.Errorf("pool ID, tokens in, or tokens out not found in token_swapped event")
-	}
-	poolIdUint, err := strconv.ParseUint(poolId, 10, 64)
-	if err != nil {
-		return fmt.Errorf("error parsing pool ID %v", err)
-	}
-	// Get the spot price from the pool manager keeper
-	spotPrice, err := s.keepers.PoolManagerKeeper.RouteCalculateSpotPrice(sdk.UnwrapSDKContext(ctx), poolIdUint, tokensIn.Denom, tokensOut.Denom)
-	if err != nil {
-		return fmt.Errorf("error getting spot price %v", err)
-	}
-	// Set the spot price in the event's attributes map
-	event.Attributes = append(event.Attributes, abci.EventAttribute{
-		Key:   "quote_tokenin_base_tokenout",
-		Value: spotPrice.String(),
-	})
-	return nil
-}
-
 // publishTxn iterates through the transactions in the block and publishes them to the indexer backend.
 func (s *indexerStreamingService) publishTxn(ctx context.Context, req abci.RequestFinalizeBlock, res abci.ResponseFinalizeBlock) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	txns := req.GetTxs()
 	// Iterate through the transactions in the block
 	for txnIndex, txByteArr := range txns {
+		txnResult := res.TxResults[txnIndex]
+		if txnResult.IsErr() {
+			// Skip if the transaction is not successful, before decoding or hashing the tx bytes.
+			continue
+		}
+
 		// Decode the transaction
 		tx, err := s.txDecoder(txByteArr)
 		if err != nil {
@@ -176,8 +127,8 @@ func (s *indexerStreamingService) publishTxn(ctx context.Context, req abci.Reque
 		txHash := strings.ToUpper(hex.EncodeToString(tmhash.Sum(txByteArr)))
 
 		// Gas data
-		gasWanted := res.TxResults[txnIndex].GasWanted
-		gasUsed := res.TxResults[txnIndex].GasUsed
+		gasWanted := txnResult.GasWanted
+		gasUsed := txnResult.GasUsed
 
 		// Fee data
 		feeTx, _ := tx.(sdk.FeeTx)
@@ -190,14 +141,10 @@ func (s *indexerStreamingService) publishTxn(ctx context.Context, req abci.Reque
 		// Looping through the transaction results, each result has a list of events to be looped through
 		var includedEvents []domain.EventWrapper
 
-		txnResult := res.TxResults[txnIndex]
-		if txnResult.IsErr() {
-			// Skip if the transaction is not successful, so that its corresponding events are not included in the publishing and not counted in by the dexscreener
-			continue
-		}
 		events := txnResult.GetEvents()
 
-		// Iterate through the events in the transaction
+		// Iterate through the events in the transaction.
+		// Filter by event.Type BEFORE cloning to avoid allocating copies of irrelevant events.
 		// Include these events only:
 		// - token_swapped
 		// - pool_joined
@@ -205,40 +152,31 @@ func (s *indexerStreamingService) publishTxn(ctx context.Context, req abci.Reque
 		// - create_position
 		// - withdraw_position
 		for i, event := range events {
-			clonedEvent := deepCloneEvent(&event)
-			// Add the token liquidity to the event
-			err := s.addTokenLiquidity(ctx, clonedEvent)
-			if err != nil {
-				s.logger.Error("Error adding token liquidity to event", "error", err)
-				return err
-			}
-			err = s.adjustTokenInAmountBySpreadFactor(ctx, clonedEvent)
-			if err != nil {
-				s.logger.Error("Error adjusting amount by spread factor", "error", err)
-				continue
-			}
-			eventType := clonedEvent.Type
-			if eventType == gammtypes.TypeEvtTokenSwapped {
-				// Set the spot price for the token swapped event in the event's attributes map
-				err := s.setSpotPrice(ctx, clonedEvent)
-				if err != nil {
-					s.logger.Error("Error setting spot price", "error", err)
+			switch event.Type {
+			case gammtypes.TypeEvtTokenSwapped:
+				clonedEvent := deepCloneEvent(&event)
+				fatalErr, skip := s.enrichTokenSwappedEvent(sdkCtx, clonedEvent)
+				if fatalErr != nil {
+					return fatalErr
+				}
+				if skip {
 					continue
 				}
-			}
-			if eventType == gammtypes.TypeEvtTokenSwapped || eventType == gammtypes.TypeEvtPoolJoined || eventType == gammtypes.TypeEvtPoolExited || eventType == concentratedliquiditytypes.TypeEvtCreatePosition || eventType == concentratedliquiditytypes.TypeEvtWithdrawPosition {
 				includedEvents = append(includedEvents, domain.EventWrapper{Index: i, Event: *clonedEvent})
-			}
-			// Track the newly created pool ID
-			// IMPORTANT NOTE:
-			// 1. Using event attributes in a transaction, ONLY pool ID of the newly created pool is available and being tracked by the underlying pool tracker.
-			// 2. For the other pool metadata of the newly created pool, such as denoms and fees, they are available and tracked thru OnWrite listeners in the common/writelistener package.
-			// 3. See: block_updates_indexer_block_process_strategy.go::publishCreatedPools for more details.
-			if eventType == poolmanagertypes.TypeEvtPoolCreated {
-				err := s.trackCreatedPoolID(event, sdkCtx.BlockHeight(), sdkCtx.BlockTime().UTC(), txHash)
-				if err != nil {
+			case gammtypes.TypeEvtPoolJoined,
+				gammtypes.TypeEvtPoolExited,
+				concentratedliquiditytypes.TypeEvtCreatePosition,
+				concentratedliquiditytypes.TypeEvtWithdrawPosition:
+				clonedEvent := deepCloneEvent(&event)
+				includedEvents = append(includedEvents, domain.EventWrapper{Index: i, Event: *clonedEvent})
+			case poolmanagertypes.TypeEvtPoolCreated:
+				// Track the newly created pool ID
+				// IMPORTANT NOTE:
+				// 1. Using event attributes in a transaction, ONLY pool ID of the newly created pool is available and being tracked by the underlying pool tracker.
+				// 2. For the other pool metadata of the newly created pool, such as denoms and fees, they are available and tracked thru OnWrite listeners in the common/writelistener package.
+				// 3. See: block_updates_indexer_block_process_strategy.go::publishCreatedPools for more details.
+				if err := s.trackCreatedPoolID(event, sdkCtx.BlockHeight(), sdkCtx.BlockTime().UTC(), txHash); err != nil {
 					s.logger.Error("Error tracking newly created pool ID %v. event skipped.", err)
-					continue
 				}
 			}
 		}
@@ -263,34 +201,95 @@ func (s *indexerStreamingService) publishTxn(ctx context.Context, req abci.Reque
 	return nil
 }
 
-// addTokenLiquidity adds the token liquidity to the event.
-// It refers to the pooled amount of each asset after a swap event has occurred.
-func (s *indexerStreamingService) addTokenLiquidity(ctx context.Context, event *abci.Event) error {
-	if event.Type != gammtypes.TypeEvtTokenSwapped {
-		return nil
-	}
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	var poolIdStr string
-	attributes := event.Attributes
-	// Find the pool id from the token_swapped
-	for _, attribute := range attributes {
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyPoolId {
-			poolIdStr = attribute.Value
+// tokenSwappedAttributes holds the raw token_swapped event attributes used for enrichment.
+type tokenSwappedAttributes struct {
+	poolID        string
+	tokensIn      string
+	tokensInIndex int
+	tokensOut     string
+}
+
+// parseTokenSwappedAttributes extracts the pool id, tokens in (and its index) and tokens out
+// from the event attributes in a single pass. The first occurrence of each key wins.
+func parseTokenSwappedAttributes(event *abci.Event) tokenSwappedAttributes {
+	attrs := tokenSwappedAttributes{tokensInIndex: -1}
+	for index, attribute := range event.Attributes {
+		switch {
+		case attribute.Key == concentratedliquiditytypes.AttributeKeyPoolId && attrs.poolID == "":
+			attrs.poolID = attribute.Value
+		case attribute.Key == concentratedliquiditytypes.AttributeKeyTokensIn && attrs.tokensInIndex < 0:
+			attrs.tokensIn = attribute.Value
+			attrs.tokensInIndex = index
+		case attribute.Key == concentratedliquiditytypes.AttributeKeyTokensOut && attrs.tokensOut == "":
+			attrs.tokensOut = attribute.Value
+		}
+		if attrs.poolID != "" && attrs.tokensInIndex >= 0 && attrs.tokensOut != "" {
 			break
 		}
 	}
-	if poolIdStr == "" {
-		return errors.New("pool id not found")
+	return attrs
+}
+
+// parsePoolID parses the pool id attribute value.
+func parsePoolID(poolIDStr string) (uint64, error) {
+	if poolIDStr == "" {
+		return 0, errors.New("pool id not found")
 	}
-	poolId, err := strconv.ParseUint(poolIdStr, 10, 64)
+	return strconv.ParseUint(poolIDStr, 10, 64)
+}
+
+// enrichTokenSwappedEvent consolidates liquidity enrichment, CL spread-factor adjustment,
+// and spot-price enrichment for a token_swapped event into a single attribute pass and pool lookup.
+// A non-nil fatalErr aborts transaction publishing; skip drops only this event.
+func (s *indexerStreamingService) enrichTokenSwappedEvent(sdkCtx sdk.Context, event *abci.Event) (fatalErr error, skip bool) {
+	attrs := parseTokenSwappedAttributes(event)
+
+	poolID, err := parsePoolID(attrs.poolID)
 	if err != nil {
-		return err
+		s.logger.Error("Error adding token liquidity to event", "error", err)
+		return err, false
 	}
-	coins, err := s.keepers.PoolManagerKeeper.GetTotalPoolLiquidity(sdkCtx, poolId)
+
+	pool, err := s.keepers.PoolManagerKeeper.GetPool(sdkCtx, poolID)
 	if err != nil {
-		return err
+		s.logger.Error("Error adding token liquidity to event", "error", err)
+		return err, false
 	}
-	// Store the liquidity of the token in the attributes map of the event, keyed by "liquidity_" + coin.Denom
+
+	if err := s.appendPoolLiquidity(sdkCtx, pool, event); err != nil {
+		s.logger.Error("Error adding token liquidity to event", "error", err)
+		return err, false
+	}
+
+	if err := adjustTokenInBySpreadFactor(sdkCtx, pool, attrs, event); err != nil {
+		s.logger.Error("Error adjusting amount by spread factor", "error", err)
+		return nil, true
+	}
+
+	if err := s.appendSpotPrice(sdkCtx, poolID, attrs, event); err != nil {
+		s.logger.Error("Error setting spot price", "error", err)
+		return nil, true
+	}
+
+	return nil, false
+}
+
+// appendPoolLiquidity adds the token liquidity to the event.
+// It refers to the pooled amount of each asset after a swap event has occurred,
+// keyed by "liquidity_" + denom.
+func (s *indexerStreamingService) appendPoolLiquidity(sdkCtx sdk.Context, pool poolmanagertypes.PoolI, event *abci.Event) error {
+	var coins sdk.Coins
+	if cfmmPool, ok := pool.(gammtypes.CFMMPoolI); ok {
+		// CFMM liquidity is held in the already-loaded pool object; avoid re-fetching it.
+		coins = cfmmPool.GetTotalPoolLiquidity(sdkCtx)
+	} else {
+		var err error
+		coins, err = s.keepers.PoolManagerKeeper.GetTotalPoolLiquidity(sdkCtx, pool.GetId())
+		if err != nil {
+			return err
+		}
+	}
+
 	for _, coin := range coins {
 		event.Attributes = append(event.Attributes, abci.EventAttribute{
 			Key:   "liquidity_" + coin.Denom,
@@ -300,59 +299,57 @@ func (s *indexerStreamingService) addTokenLiquidity(ctx context.Context, event *
 	return nil
 }
 
-// adjustAmountBySpreadFactor adjusts the amount by the spread factor.
-// This is done to adjust the amount of tokens in the token_swapped event by the spread factor,
-// as the amount in the event is the amount AFTER the spread factor is applied.
-// therefore, we need to adjust the amount by the spread factor to get the amount BEFORE the spread factor is applied.
-// NOTE: This applies to CL pools only
-func (s *indexerStreamingService) adjustTokenInAmountBySpreadFactor(ctx context.Context, event *abci.Event) error {
-	if event.Type != gammtypes.TypeEvtTokenSwapped {
-		return nil
-	}
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	var poolIdStr string
-	var afterTokensIn string
-	var afterTokensInIndex int
-	attributes := event.Attributes
-	// Find the pool id and tokens in attributes from the token_swapped
-	for index, attribute := range attributes {
-		if poolIdStr != "" && afterTokensIn != "" {
-			break
-		}
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyPoolId {
-			poolIdStr = attribute.Value
-		}
-		if attribute.Key == concentratedliquiditytypes.AttributeKeyTokensIn {
-			afterTokensIn = attribute.Value
-			afterTokensInIndex = index
-		}
-	}
-	if poolIdStr == "" || afterTokensIn == "" {
+// adjustTokenInBySpreadFactor adjusts the tokens in amount by the spread factor.
+// The amount in the event is the amount AFTER the spread factor is applied,
+// so we adjust it to get the amount BEFORE the spread factor is applied.
+// NOTE: The adjustment applies to CL pools only, but tokens in is required for all pools.
+func adjustTokenInBySpreadFactor(sdkCtx sdk.Context, pool poolmanagertypes.PoolI, attrs tokenSwappedAttributes, event *abci.Event) error {
+	if attrs.tokensInIndex < 0 || attrs.tokensIn == "" {
 		return errors.New("pool id or tokens in not found")
 	}
-	poolId, err := strconv.ParseInt(poolIdStr, 10, 64)
-	if err != nil {
-		return errors.New("failed to parse pool id")
-	}
-	// Get the pool, pool type and its spread factor
-	pool, err := s.keepers.PoolManagerKeeper.GetPool(sdkCtx, uint64(poolId))
-	if err != nil {
-		return errors.New("failed to get pool")
-	}
-	poolType := pool.GetType()
-	// Adjustment required only for CL pools
-	if poolType != poolmanagertypes.Concentrated {
+	if pool.GetType() != poolmanagertypes.Concentrated {
 		return nil
 	}
-	spreadFactor := pool.GetSpreadFactor(sdkCtx)
-	coins, err := sdk.ParseCoinsNormalized(afterTokensIn)
-	if err != nil {
+	coins, err := sdk.ParseCoinsNormalized(attrs.tokensIn)
+	if err != nil || len(coins) == 0 {
 		return errors.New("failed to parse tokens in")
 	}
-	tokenInAmount := coins[0].Amount.ToLegacyDec()
+	spreadFactor := pool.GetSpreadFactor(sdkCtx)
 	// Adjust the amount by the spread factor, i.e. before = after/(1 - spreadFactor)
-	adjustedAmt := tokenInAmount.Quo(oneDec.Sub(spreadFactor))
-	attributes[afterTokensInIndex].Value = adjustedAmt.String() + coins[0].Denom
+	adjustedAmt := coins[0].Amount.ToLegacyDec().Quo(oneDec.Sub(spreadFactor))
+	event.Attributes[attrs.tokensInIndex].Value = adjustedAmt.String() + coins[0].Denom
+	return nil
+}
+
+// appendSpotPrice sets the spot price for the token swapped event in the event's attributes map.
+// This approach ensures a reliable and consistent way to provide PriceNative data for token_swapped events.
+// Using the event's token amount to provide priceNative may introduce rounding errors, especially with small amounts.
+// Additionally, determining PriceNative from pool reserves is not applicable to all pool types (e.g., CL pools).
+// The spot price is keyed by "quote_tokenin_base_tokenout", i.e. a quote using the tokenin denom with the
+// tokenout denom as base; it may require reversing in the /events endpoint.
+//
+// The spot price goes through the pool manager route (not the pool object directly) so that module-level
+// validation applies, e.g. CL pools without positions return an error instead of panicking on a zero price.
+func (s *indexerStreamingService) appendSpotPrice(sdkCtx sdk.Context, poolID uint64, attrs tokenSwappedAttributes, event *abci.Event) error {
+	if attrs.tokensIn == "" || attrs.tokensOut == "" {
+		return errors.New("pool ID, tokens in, or tokens out not found in token_swapped event")
+	}
+	tokensIn, err := sdk.ParseCoinNormalized(attrs.tokensIn)
+	if err != nil {
+		return fmt.Errorf("error parsing tokens in: %w", err)
+	}
+	tokensOut, err := sdk.ParseCoinNormalized(attrs.tokensOut)
+	if err != nil {
+		return fmt.Errorf("error parsing tokens out: %w", err)
+	}
+	spotPrice, err := s.keepers.PoolManagerKeeper.RouteCalculateSpotPrice(sdkCtx, poolID, tokensIn.Denom, tokensOut.Denom)
+	if err != nil {
+		return fmt.Errorf("error getting spot price: %w", err)
+	}
+	event.Attributes = append(event.Attributes, abci.EventAttribute{
+		Key:   "quote_tokenin_base_tokenout",
+		Value: spotPrice.String(),
+	})
 	return nil
 }
 

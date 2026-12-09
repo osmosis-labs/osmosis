@@ -3,7 +3,6 @@ package poolmanager
 import (
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -19,8 +18,6 @@ import (
 )
 
 var (
-	// 1 << 256 - 1 where 256 is the max bit length defined for osmomath.Int
-	intMaxValue = osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 	// lessPoolIFunc is used for sorting pools by poolID
 	lessPoolIFunc = func(i, j types.PoolI) bool {
 		return i.GetId() < j.GetId()
@@ -358,12 +355,24 @@ func (k Keeper) multihopEstimateOutGivenExactAmountInInternal(
 // to poolID's pool type. This function is responsible for computing the optimal output amount
 // for a given input amount when swapping tokens, taking into account the current price of the
 // tokens in the pool and any slippage.
-// Transaction succeeds if the calculated tokenInAmount of the first pool is less than the defined
-// tokenInMaxAmount defined.
+// Transaction succeeds if the tokenInAmount of the first pool, including the taker fee charged on it,
+// is at most tokenInMaxAmount.
 func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 	sender sdk.AccAddress,
 	route []types.SwapAmountOutRoute,
 	tokenInMaxAmount osmomath.Int,
+	tokenOut sdk.Coin,
+) (tokenInAmount osmomath.Int, err error) {
+	return k.routeExactAmountOut(ctx, sender, route, &tokenInMaxAmount, tokenOut)
+}
+
+// routeExactAmountOut implements RouteExactAmountOut. If tokenInMaxAmount is nil, the first pool's
+// max is its own estimated input (taker fee included) and no route-level max check is done;
+// split routes use this and check the summed input against the user's max themselves.
+func (k Keeper) routeExactAmountOut(ctx sdk.Context,
+	sender sdk.AccAddress,
+	route []types.SwapAmountOutRoute,
+	tokenInMaxAmount *osmomath.Int,
 	tokenOut sdk.Coin,
 ) (tokenInAmount osmomath.Int, err error) {
 	isMultiHopRouted, routeSpreadFactor, sumOfSpreadFactors := false, osmomath.Dec{}, osmomath.Dec{}
@@ -391,7 +400,9 @@ func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 	if len(insExpected) == 0 {
 		return osmomath.Int{}, nil
 	}
-	insExpected[0] = tokenInMaxAmount
+	if tokenInMaxAmount != nil {
+		insExpected[0] = *tokenInMaxAmount
+	}
 
 	totalTakerFeesCharged := sdk.Coins{}
 	denomsInvolvedInRoute := []string{tokenOut.Denom}
@@ -455,6 +466,11 @@ func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 		}
 	}
 
+	// The amount debited from the sender, taker fee included, must be at most the max.
+	if tokenInMaxAmount != nil && tokenInAmount.GT(*tokenInMaxAmount) {
+		return osmomath.Int{}, types.PriceImpactProtectionExactOutError{Actual: tokenInAmount, MaxAmount: *tokenInMaxAmount}
+	}
+
 	// Run taker fee skim logic
 	err = k.TakerFeeSkim(ctx, denomsInvolvedInRoute, totalTakerFeesCharged)
 	if err != nil {
@@ -490,21 +506,17 @@ func (k Keeper) SplitRouteExactAmountOut(
 		return osmomath.Int{}, err
 	}
 
-	var (
-		// We start the multihop min amount as int max value
-		// that is defined as one under the max bit length of osmomath.Int
-		// which is 256. This is to ensure that we utilize price impact protection
-		// on the total of in amount from all multihop paths.
-		multihopStartTokenInMaxAmount = intMaxValue
-		totalInAmount                 = osmomath.ZeroInt()
-	)
+	totalInAmount := osmomath.ZeroInt()
 
 	for _, multihopRoute := range route {
-		tokenOutAmount, err := k.RouteExactAmountOut(
+		// No per-route max: each route's first pool is bounded by its own estimated input,
+		// and price impact protection applies to the total in amount from all multihop paths.
+		// A finite first-pool max matters for cosmwasm pools, which escrow the max from the sender.
+		tokenOutAmount, err := k.routeExactAmountOut(
 			ctx,
 			sender,
 			types.SwapAmountOutRoutes(multihopRoute.Pools),
-			multihopStartTokenInMaxAmount,
+			nil,
 			sdk.NewCoin(tokenOutDenom, multihopRoute.TokenOutAmount))
 		if err != nil {
 			return osmomath.Int{}, err
@@ -740,7 +752,6 @@ func (k Keeper) TotalLiquidity(ctx sdk.Context) (sdk.Coins, error) {
 	return totalLiquidity, nil
 }
 
-// nolint: unused
 // trackVolume converts the input token into OSMO units and adds it to the global tracked volume for the given pool ID.
 // Fails quietly if an OSMO paired pool cannot be found, although this should only happen in rare scenarios where OSMO is
 // removed as a base denom from the protorev module (which this function relies on).

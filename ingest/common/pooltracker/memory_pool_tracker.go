@@ -45,8 +45,9 @@ func (pt *poolBlockUpdateTracker) TrackCosmWasm(pool poolmanagertypes.PoolI) {
 }
 
 // TrackCosmWasmPoolsAddressToPoolMap implements PoolTracker.
+// Keyed by raw address bytes to allow zero-allocation lookups from bank store keys.
 func (pt *poolBlockUpdateTracker) TrackCosmWasmPoolsAddressToPoolMap(pool poolmanagertypes.PoolI) {
-	pt.cosmwasmPoolsAddressToPoolMap[pool.GetAddress().String()] = pool
+	pt.cosmwasmPoolsAddressToPoolMap[string(pool.GetAddress())] = pool
 }
 
 // TrackConcentratedPoolIDTickChange implements PoolTracker.

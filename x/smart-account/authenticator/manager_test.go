@@ -80,16 +80,23 @@ func TestUnregisterAuthenticator(t *testing.T) {
 
 func TestGetRegisteredAuthenticators(t *testing.T) {
 	am := authenticator.NewAuthenticatorManager()
+	am.RegisterAuthenticator(MockAuthenticator{"type1"})
+	am.RegisterAuthenticator(MockAuthenticator{"type3"})
+
 	expectedAuthTypes := []string{"type1", "type3"}
 	unexpectedAuthTypes := []string{"type2"}
 
 	authenticators := am.GetRegisteredAuthenticators()
+	require.Len(t, authenticators, len(expectedAuthTypes))
 
+	registeredTypes := make([]string, 0, len(authenticators))
 	for _, auth := range authenticators {
 		authType := auth.Type()
 		require.Contains(t, expectedAuthTypes, authType)
 		require.NotContains(t, unexpectedAuthTypes, authType)
+		registeredTypes = append(registeredTypes, authType)
 	}
+	require.ElementsMatch(t, expectedAuthTypes, registeredTypes)
 }
 
 // Second mock that always fails authentication
