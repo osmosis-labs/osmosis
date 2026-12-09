@@ -67,7 +67,6 @@ import (
 	authtxconfig "github.com/cosmos/cosmos-sdk/x/auth/tx/config"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
-	"github.com/cosmos/cosmos-sdk/x/crisis"
 	genutilcli "github.com/cosmos/cosmos-sdk/x/genutil/client/cli"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 
@@ -383,7 +382,7 @@ func NewRootCmd() (*cobra.Command, params.EncodingConfig) {
 		WithViper("OSMOSIS")
 
 	tempDir := tempDir()
-	tempApp := osmosis.NewOsmosisApp(log.NewNopLogger(), cosmosdb.NewMemDB(), nil, true, map[int64]bool{}, tempDir, 5, sims.EmptyAppOptions{}, osmosis.EmptyWasmOpts, baseapp.SetChainID("osmosis-1"))
+	tempApp := osmosis.NewOsmosisApp(log.NewNopLogger(), cosmosdb.NewMemDB(), nil, true, map[int64]bool{}, tempDir, sims.EmptyAppOptions{}, osmosis.EmptyWasmOpts, baseapp.SetChainID("osmosis-1"))
 	defer func() {
 		if err := tempApp.Close(); err != nil {
 			panic(err)
@@ -693,6 +692,8 @@ func initAppConfig() (string, any) {
 		OTELConfig osmosis.OTELConfig `mapstructure:"otel"`
 
 		WasmConfig wasmtypes.NodeConfig `mapstructure:"wasm"`
+
+		VersionDBConfig VersionDBConfig `mapstructure:"versiondb"`
 	}
 
 	DefaultOsmosisMempoolConfig := OsmosisMempoolConfig{
@@ -801,6 +802,27 @@ enabled = "{{ .OTELConfig.Enabled }}"
 service-name = "{{ .OTELConfig.ServiceName }}"
 
 ###############################################################################
+###                         VersionDB Configuration                         ###
+###############################################################################
+
+[versiondb]
+
+# Archive nodes only. Stores every version of the state as flat key-value
+# pairs in data/versiondb and serves gRPC and LCD queries from it, so IAVL can
+# be pruned hard. Queries answered from versiondb carry no Merkle proof.
+# Needs a binary built with the "versiondb" build tag (RocksDB).
+#
+# versiondb must be seeded at the node's height before the first start, and
+# the node refuses to run when the two are out of step. Not supported while it
+# is enabled: state sync, "osmosisd rollback", and store upgrades that rename
+# a store.
+enable = {{ .VersionDBConfig.Enable }}
+
+# First height versiondb holds full state for: the height it was seeded at, or
+# 0 when it was built from genesis. Queries below it are rejected.
+earliest-version = {{ .VersionDBConfig.EarliestVersion }}
+
+###############################################################################
 ###                            Wasm Configuration                           ###
 ###############################################################################
 ` + wasmtypes.DefaultConfigTemplate()
@@ -841,6 +863,8 @@ func initRootCmd(rootCmd *cobra.Command, encodingConfig params.EncodingConfig, t
 		snapshot.Cmd(newApp),
 		pruning.Cmd(newApp, osmosis.DefaultNodeHome),
 	)
+
+	addVersionDBCommands(rootCmd, tempApp)
 
 	server.AddCommands(rootCmd, osmosis.DefaultNodeHome, newApp, createOsmosisAppAndExport, addModuleInitFlags)
 	server.AddTestnetCreatorCommand(rootCmd, newTestnetApp, addModuleInitFlags)
@@ -893,7 +917,12 @@ func initRootCmd(rootCmd *cobra.Command, encodingConfig params.EncodingConfig, t
 }
 
 func addModuleInitFlags(startCmd *cobra.Command) {
-	crisis.AddModuleInitFlags(startCmd)
+	// x/crisis was removed in v33. Keep accepting its start flag so existing node start scripts keep
+	// working; it has no effect.
+	startCmd.Flags().Bool(flagDeprecatedCrisisSkipAssertInvariants, false, "Deprecated: x/crisis was removed in v33; this flag has no effect")
+	if err := startCmd.Flags().MarkHidden(flagDeprecatedCrisisSkipAssertInvariants); err != nil {
+		panic(err)
+	}
 	wasm.AddModuleInitFlags(startCmd)
 	startCmd.Flags().Bool(FlagRejectConfigDefaults, false, "Reject some select recommended default values from being automatically set in the config.toml and app.toml")
 }
@@ -1046,7 +1075,6 @@ func newApp(logger log.Logger, db cosmosdb.DB, traceStore io.Writer, appOpts ser
 		baseapp.SetMinRetainBlocks(cast.ToUint64(appOpts.Get(server.FlagMinRetainBlocks))),
 		baseapp.SetHaltHeight(cast.ToUint64(appOpts.Get(server.FlagHaltHeight))),
 		baseapp.SetHaltTime(cast.ToUint64(appOpts.Get(server.FlagHaltTime))),
-		baseapp.SetMinRetainBlocks(cast.ToUint64(appOpts.Get(server.FlagMinRetainBlocks))),
 		baseapp.SetInterBlockCache(cache),
 		baseapp.SetTrace(cast.ToBool(appOpts.Get(server.FlagTrace))),
 		baseapp.SetIndexEvents(cast.ToStringSlice(appOpts.Get(server.FlagIndexEvents))),
@@ -1066,7 +1094,6 @@ func newApp(logger log.Logger, db cosmosdb.DB, traceStore io.Writer, appOpts ser
 	return osmosis.NewOsmosisApp(
 		logger, db, traceStore, true, skipUpgradeHeights,
 		cast.ToString(appOpts.Get(flags.FlagHome)),
-		cast.ToUint(appOpts.Get(server.FlagInvCheckPeriod)),
 		appOpts,
 		wasmOpts,
 		baseAppOptions...,
@@ -1113,7 +1140,7 @@ func createOsmosisAppAndExport(
 	encCfg.Marshaler = codec.NewProtoCodec(encCfg.InterfaceRegistry)
 	loadLatest := height == -1
 	homeDir := cast.ToString(appOpts.Get(flags.FlagHome))
-	app := osmosis.NewOsmosisApp(logger, db, traceStore, loadLatest, map[int64]bool{}, homeDir, 0, appOpts, osmosis.EmptyWasmOpts)
+	app := osmosis.NewOsmosisApp(logger, db, traceStore, loadLatest, map[int64]bool{}, homeDir, appOpts, osmosis.EmptyWasmOpts)
 
 	if !loadLatest {
 		if err := app.LoadHeight(height); err != nil {

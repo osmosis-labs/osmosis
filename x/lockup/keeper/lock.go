@@ -347,45 +347,6 @@ func (k Keeper) RebuildSuperfluidAccumulationStoresForDenom(ctx sdk.Context, den
 	}
 }
 
-func (k Keeper) ClearAccumulationStores(ctx sdk.Context) {
-	k.clearKeysByPrefix(ctx, types.KeyPrefixLockAccumulation)
-}
-
-func (k Keeper) BeginForceUnlockWithEndTime(ctx sdk.Context, lockID uint64, endTime time.Time) error {
-	lock, err := k.GetLockByID(ctx, lockID)
-	if err != nil {
-		return err
-	}
-	return k.beginForceUnlockWithEndTime(ctx, *lock, endTime)
-}
-
-func (k Keeper) beginForceUnlockWithEndTime(ctx sdk.Context, lock types.PeriodLock, endTime time.Time) error {
-	// remove lock refs from not unlocking queue if exists
-	err := k.deleteLockRefs(ctx, types.KeyPrefixNotUnlocking, lock)
-	if err != nil {
-		return err
-	}
-
-	// store lock with end time set
-	lock.EndTime = endTime
-	err = k.setLock(ctx, lock)
-	if err != nil {
-		return err
-	}
-
-	// add lock refs into unlocking queue
-	err = k.addLockRefs(ctx, lock)
-	if err != nil {
-		return err
-	}
-
-	if k.hooks != nil {
-		k.hooks.OnStartUnlock(ctx, lock.OwnerAddress(), lock.ID, lock.Coins, lock.Duration, lock.EndTime)
-	}
-
-	return nil
-}
-
 // UnlockMaturedLock finishes unlocking by sending back the locked tokens from the module accounts
 // to the owner. This method requires lock to be matured, having passed the endtime of the lock.
 func (k Keeper) UnlockMaturedLock(ctx sdk.Context, lockID uint64) error {

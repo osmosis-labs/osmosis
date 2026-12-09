@@ -14,11 +14,9 @@ const (
 	TypeEvtUnpoolId     = "unpool_pool_id"
 	AttributeNewLockIds = "new_lock_ids"
 
-	TypeEvtUnlockAndMigrateShares               = "unlock_and_migrate_shares"
 	TypeEvtCreateFullRangePositionAndSFDelegate = "full_range_position_and_delegate"
 	AttributeKeyPoolIdEntering                  = "pool_id_entering"
 	AttributeKeyPoolIdLeaving                   = "pool_id_leaving"
-	AttributeGammLockId                         = "gamm_lock_id"
 	AttributeConcentratedLockId                 = "concentrated_lock_id"
 	AttributeKeyPoolId                          = "pool_id"
 	AttributePositionId                         = "position_id"

@@ -4,6 +4,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/osmoutils"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
@@ -39,11 +40,11 @@ func (h EpochHooks) AfterEpochEnd(ctx sdk.Context, epochIdentifier string, epoch
 	if h.k.GetProtoRevEnabled(ctx) {
 		switch epochIdentifier {
 		case "day":
+			// Profit distribution and pool updates run independently, each in its own cache context,
+			// so that a failure in one is logged and does not revert the other.
+
 			// Calculate and distribute protorev profits
-			err := h.CalculateAndDistributeProfits(ctx)
-			if err != nil {
-				return err
-			}
+			_ = osmoutils.ApplyFuncIfNoError(ctx, h.CalculateAndDistributeProfits)
 
 			// Increment number of days since module genesis to properly calculate developer fees after cyclic arbitrage trades
 			if daysSinceGenesis, err := h.k.GetDaysSinceModuleGenesis(ctx); err != nil {
@@ -53,7 +54,7 @@ func (h EpochHooks) AfterEpochEnd(ctx sdk.Context, epochIdentifier string, epoch
 			}
 
 			// Update the pools in the store
-			return h.k.UpdatePools(ctx)
+			_ = osmoutils.ApplyFuncIfNoError(ctx, h.k.UpdatePools)
 		}
 	}
 
@@ -142,9 +143,13 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 	}
 
 	for _, pool := range pools {
+		// NOTE: this is also reached from MsgServer.SetBaseDenoms (a tx path), so the
+		// store reads here must stay identical to preserve tx gas consumption.
 		coins, err := k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
 		if err != nil {
-			return err
+			// Skip a pool whose liquidity can't be read, so that the other pools are still ranked
+			ctx.Logger().Error("protorev skipping pool it can't rank", "pool_id", pool.GetId(), "error", err.Error())
+			continue
 		}
 
 		// Pool must be active and the number of coins must be 2
@@ -152,9 +157,16 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 			tokenA := coins[0]
 			tokenB := coins[1]
 
+			liquidity, err := comparableLiquidityOfCoins(tokenA, tokenB)
+			if err != nil {
+				// Skip a pool whose liquidity can't be compared, so that the other pools are still ranked
+				ctx.Logger().Error("protorev skipping pool it can't rank", "pool_id", pool.GetId(), "error", err.Error())
+				continue
+			}
+
 			newPool := LiquidityPoolStruct{
 				PoolId:    pool.GetId(),
-				Liquidity: tokenA.Amount.Mul(tokenB.Amount),
+				Liquidity: liquidity,
 			}
 
 			// Update happens both ways to ensure the pools that contain multiple base denoms are properly updated

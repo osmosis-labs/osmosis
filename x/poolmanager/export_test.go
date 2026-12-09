@@ -1,6 +1,7 @@
 package poolmanager
 
 import (
+	"math/big"
 	"sync"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -10,7 +11,8 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
 )
 
-var IntMaxValue = intMaxValue
+// IntMaxValue is 1 << 256 - 1, where 256 is the max bit length defined for osmomath.Int.
+var IntMaxValue = osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 
 var CalculatePriceDeviation = calculatePriceDeviation
 
@@ -137,13 +139,11 @@ func (k Keeper) GetRegisteredAlloyedPoolFromPoolId(ctx sdk.Context, poolId uint6
 }
 
 // getCacheTrackers returns the cached trackers, used for testing.
-// nolint: unused
 func (k Keeper) GetCacheTrackers() (map[string]types.TakerFeeShareAgreement, map[string]types.AlloyContractTakerFeeShareState) {
 	return k.cachedTakerFeeShareAgreementMap, k.cachedRegisteredAlloyPoolByAlloyDenomMap
 }
 
 // setCacheTrackers sets the cached trackers, used for testing.
-// nolint: unused
 func (k *Keeper) SetCacheTrackers(takerFeeShareAgreement map[string]types.TakerFeeShareAgreement, registeredAlloyPoolToState map[string]types.AlloyContractTakerFeeShareState) {
 	if takerFeeShareAgreement != nil {
 		k.cachedTakerFeeShareAgreementMap = takerFeeShareAgreement
