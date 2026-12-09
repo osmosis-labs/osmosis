@@ -3,6 +3,7 @@ package poolmanager
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	gogotypes "github.com/cosmos/gogoproto/types"
@@ -14,6 +15,16 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 )
+
+type cachedDefaultTakerFee struct {
+	rawBz []byte
+	val   osmomath.Dec
+}
+
+type cachedReducedTakerFeeWhitelist struct {
+	rawBz []byte
+	set   map[string]struct{}
+}
 
 type Keeper struct {
 	storeKey storetypes.StoreKey
@@ -44,8 +55,8 @@ type Keeper struct {
 
 	paramSpace paramtypes.Subspace
 
-	defaultTakerFeeBz  []byte
-	defaultTakerFeeVal osmomath.Dec
+	defaultTakerFeeCache          *atomic.Pointer[cachedDefaultTakerFee]
+	reducedTakerFeeWhitelistCache *atomic.Pointer[cachedReducedTakerFeeWhitelist]
 
 	cachedTakerFeeShareAgreementMap          map[string]types.TakerFeeShareAgreement
 	cachedRegisteredAlloyPoolByAlloyDenomMap map[string]types.AlloyContractTakerFeeShareState
@@ -87,6 +98,8 @@ func NewKeeper(storeKey storetypes.StoreKey, paramSpace paramtypes.Subspace, gam
 		protorevKeeper:                           protorevKeeper,
 		wasmKeeper:                               wasmKeeper,
 		cachedPoolModules:                        cachedPoolModules,
+		defaultTakerFeeCache:                     &atomic.Pointer[cachedDefaultTakerFee]{},
+		reducedTakerFeeWhitelistCache:            &atomic.Pointer[cachedReducedTakerFeeWhitelist]{},
 		cachedTakerFeeShareAgreementMap:          cachedTakerFeeShareAgreementMap,
 		cachedRegisteredAlloyPoolByAlloyDenomMap: cachedRegisteredAlloyPoolMap,
 	}
@@ -94,6 +107,12 @@ func NewKeeper(storeKey storetypes.StoreKey, paramSpace paramtypes.Subspace, gam
 
 func (k *Keeper) ResetCaches() {
 	k.cachedPoolModules = &sync.Map{}
+	if k.defaultTakerFeeCache != nil {
+		k.defaultTakerFeeCache.Store(nil)
+	}
+	if k.reducedTakerFeeWhitelistCache != nil {
+		k.reducedTakerFeeWhitelistCache.Store(nil)
+	}
 }
 
 // GetParams returns the total set of poolmanager parameters.
