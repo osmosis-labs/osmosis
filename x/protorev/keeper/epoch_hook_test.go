@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -370,4 +371,35 @@ func (s *KeeperTestSuite) TestAfterEpochEnd() {
 			s.Require().Equal(arbProfitsNonBaseDenoms, protorevModuleAccount)
 		})
 	}
+}
+
+// TestAfterEpochEndSkipsUnrankablePool tests that the day hook skips a pool whose liquidity can't be ranked,
+// still ranks the other pools, and still distributes profits.
+func (s *KeeperTestSuite) TestAfterEpochEndSkipsUnrankablePool() {
+	s.SetupPoolsTest()
+
+	clPool := s.PrepareCustomConcentratedPool(s.TestAccs[0], "epochBig", appparams.BaseCoinUnit, apptesting.DefaultTickSpacing, osmomath.ZeroDec())
+	s.CreateFullRangePosition(clPool, sdk.NewCoins(sdk.NewCoin("epochBig", osmomath.NewInt(1_000_000)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(1_000_000))))
+	s.FundAcc(clPool.GetAddress(), sdk.NewCoins(sdk.NewCoin("epochBig", osmomath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 254)))))
+
+	// Clear the stored pairs so the hook has to rank the pools again
+	s.App.ProtoRevKeeper.DeleteAllPoolsForBaseDenom(s.Ctx, types.OsmosisDenomination)
+
+	devAccount := apptesting.CreateRandomAccounts(1)[0]
+	s.App.ProtoRevKeeper.SetDeveloperAccount(s.Ctx, devAccount)
+	profit := sdk.NewCoins(sdk.NewCoin(types.OsmosisDenomination, osmomath.NewInt(100_000_000)))
+	s.Require().NoError(s.App.BankKeeper.MintCoins(s.Ctx, types.ModuleName, profit))
+
+	s.Require().NoError(s.App.ProtoRevKeeper.EpochHooks().AfterEpochEnd(s.Ctx, "day", 1))
+
+	// The unrankable pool is skipped and the other pools are still ranked
+	_, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, types.OsmosisDenomination, "epochBig")
+	s.Require().Error(err)
+	poolId, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, types.OsmosisDenomination, "epochTwo")
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(50), poolId)
+
+	// Profits are still distributed
+	expectedDevProfit := profit.AmountOf(types.OsmosisDenomination).MulRaw(types.ProfitSplitPhase1).QuoRaw(100)
+	s.Require().Equal(expectedDevProfit, s.App.BankKeeper.GetBalance(s.Ctx, devAccount, types.OsmosisDenomination).Amount)
 }

@@ -42,7 +42,7 @@ func NewMultiEpochHooks(hooks ...EpochHooks) MultiEpochHooks {
 // AfterEpochEnd is called when epoch is going to be ended, epochNumber is the number of epoch that is ending.
 func (h MultiEpochHooks) AfterEpochEnd(ctx sdk.Context, epochIdentifier string, epochNumber int64) error {
 	for _, hook := range h {
-		panicCatchingEpochHook(ctx, hook.AfterEpochEnd, epochIdentifier, epochNumber, h.GetModuleName(), !isBeforeEpoch)
+		panicCatchingEpochHook(ctx, hook.AfterEpochEnd, epochIdentifier, epochNumber, hook.GetModuleName(), !isBeforeEpoch)
 	}
 	return nil
 }
@@ -66,7 +66,6 @@ func panicCatchingEpochHook(
 	wrappedHookFn := func(ctx sdk.Context) error {
 		return hookFn(ctx, epochIdentifier, epochNumber)
 	}
-	// TODO: Thread info for which hook this is, may be dependent on larger hook system refactoring
 	err := osmoutils.ApplyFuncIfNoError(ctx, wrappedHookFn)
 	if err != nil {
 		telemetry.IncrCounterWithLabels([]string{}, 1, []metrics.Label{
@@ -84,6 +83,15 @@ func panicCatchingEpochHook(
 			},
 		})
 
-		ctx.Logger().Error(fmt.Sprintf("error in epoch hook %v", err))
+		ctx.Logger().Error(fmt.Sprintf("error in epoch hook %v", err),
+			"module", moduleName, "identifier", epochIdentifier, "epoch_number", epochNumber, "is_before_hook", isBeforeEpoch)
+		ctx.EventManager().EmitEvent(sdk.NewEvent(
+			EventTypeEpochHookFailed,
+			sdk.NewAttribute(AttributeModule, moduleName),
+			sdk.NewAttribute(AttributeIdentifier, epochIdentifier),
+			sdk.NewAttribute(AttributeEpochNumber, strconv.FormatInt(epochNumber, 10)),
+			sdk.NewAttribute(AttributeIsBeforeHook, strconv.FormatBool(isBeforeEpoch)),
+			sdk.NewAttribute(AttributeError, err.Error()),
+		))
 	}
 }
