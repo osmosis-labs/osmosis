@@ -133,10 +133,12 @@ func (k Keeper) DeletePacketCallback(ctx sdk.Context, channel string, packetSequ
 	store.Delete(GetPacketCallbackKey(channel, packetSequence))
 }
 
-// StorePacketAckActor stores which contract is allowed to send an ack for the packet
+// StorePacketAckActor stores which contract is allowed to send an ack for the packet.
+// The packet was received here, so it is keyed by its destination (local) channel, the same channel
+// that EmitIBCAck is given and writes the acknowledgement on.
 func (k Keeper) StorePacketAckActor(ctx sdk.Context, packet channeltypes.Packet, contract string) {
 	store := ctx.KVStore(k.storeKey)
-	channel := packet.GetSourceChannel()
+	channel := packet.GetDestChannel()
 	packetSequence := packet.GetSequence()
 
 	val, err := GeneratePacketAckValue(packet, contract)
@@ -146,7 +148,8 @@ func (k Keeper) StorePacketAckActor(ctx sdk.Context, packet channeltypes.Packet,
 	store.Set(GetPacketAckKey(channel, packetSequence), val)
 }
 
-// GetPacketAckActor returns the bech32 addr  of the contract that is allowed to send an ack for the packet and the packet hash
+// GetPacketAckActor returns the bech32 addr  of the contract that is allowed to send an ack for the packet and the packet hash.
+// channel is the local channel the packet was received on.
 func (k Keeper) GetPacketAckActor(ctx sdk.Context, channel string, packetSequence uint64) (string, string) {
 	store := ctx.KVStore(k.storeKey)
 	rawData := store.Get(GetPacketAckKey(channel, packetSequence))
