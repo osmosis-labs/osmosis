@@ -62,7 +62,9 @@ During this time:
 
 ## Bug Bounty
 
-Osmosis no longer offers rewards for vulnerability reports. We still welcome responsible disclosure through the channels above.
+Osmosis no longer offers rewards for vulnerability reports. Our engineering team now uses AI agents alongside manual review to continuously audit and test the codebase, which has changed how we find and fix security issues.
+
+We are grateful to every researcher who has helped keep Osmosis safe over the years, and responsible disclosure remains very welcome. If you find a vulnerability, please report it through the channels above and we will work with you to address it.
 
 ## Feedback on this Policy
 
