@@ -930,7 +930,11 @@ func (k Keeper) distributeInternal(
 				continue
 			}
 			// update the amount for that address
-			lockRewards = append(lockRewards, lockReward{rewardReceiver: k.rewardReceiverOf(lock, distrInfo), coins: distrCoins})
+			rewardReceiver := k.rewardReceiverOf(lock, distrInfo)
+			if k.rewardReceiver != nil {
+				rewardReceiver = k.rewardReceiver(ctx, lock.Owner, rewardReceiver)
+			}
+			lockRewards = append(lockRewards, lockReward{rewardReceiver: rewardReceiver, coins: distrCoins})
 		}
 
 		// Build totalDistrCoins once in remainCoins (already sorted) order.

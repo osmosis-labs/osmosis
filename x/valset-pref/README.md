@@ -36,6 +36,8 @@ The user provides an amount to delegate and our `MsgDelegateToValidatorSet` divi
 For example: Stake 100osmo with validator-set {ValA -> 0.5, ValB -> 0.3, ValC -> 0.2}
 our delegate logic will attempt to delegate (100 * 0.5) 50osmo for ValA , (100 * 0.3) 30osmo from ValB and (100 * 0.2) 20osmo from ValC.
 
+Validators that are jailed or not bonded are skipped, and the weights of the rest are renormalised. If ValB above were jailed, ValA would get (100 * 0.5 / 0.7) 71osmo and ValC, as the last remaining validator, the remaining 29osmo. The message fails if no bonded validator is left. A validator whose share truncates to zero gets no delegation.
+
 ### Undelegate from validator set 
 
 We can imagine describing undelegate from validator set in two cases:

@@ -173,3 +173,26 @@ func (suite *KeeperTestSuite) pseudoExecuteTrade(denom string, profit osmomath.I
 
 	return nil
 }
+
+// TestDistributeProfitWithDustBalance tests distribution when one base denom balance has a developer share
+// that rounds to zero.
+func (suite *KeeperTestSuite) TestDistributeProfitWithDustBalance() {
+	suite.SetupNoPools()
+
+	account := apptesting.CreateRandomAccounts(1)[0]
+	suite.App.ProtoRevKeeper.SetDeveloperAccount(suite.Ctx, account)
+	suite.Require().NoError(suite.pseudoExecuteTrade(types.OsmosisDenomination, arbProfit, 1000))
+	suite.Require().NoError(suite.pseudoExecuteTrade(usdcDenom, osmomath.OneInt(), 1000))
+
+	commAccount := suite.App.AppKeepers.AccountKeeper.GetModuleAddress(distributiontypes.ModuleName)
+	commUsdcBefore := suite.App.AppKeepers.BankKeeper.GetBalance(suite.Ctx, commAccount, usdcDenom).Amount
+
+	profits := sdk.NewCoins(sdk.NewCoin(types.OsmosisDenomination, arbProfit), sdk.NewCoin(usdcDenom, osmomath.OneInt()))
+	suite.Require().NoError(suite.App.ProtoRevKeeper.DistributeProfit(suite.Ctx, profits))
+
+	suite.Require().Equal(osmomath.NewInt(50), suite.App.AppKeepers.BankKeeper.GetBalance(suite.Ctx, account, types.OsmosisDenomination).Amount)
+	suite.Require().True(suite.App.AppKeepers.BankKeeper.GetBalance(suite.Ctx, account, usdcDenom).IsZero())
+	suite.Require().Equal(osmomath.NewInt(950), suite.App.AppKeepers.BankKeeper.GetBalance(suite.Ctx, types.DefaultNullAddress, types.OsmosisDenomination).Amount)
+	commUsdcAfter := suite.App.AppKeepers.BankKeeper.GetBalance(suite.Ctx, commAccount, usdcDenom).Amount
+	suite.Require().Equal(osmomath.OneInt(), commUsdcAfter.Sub(commUsdcBefore))
+}

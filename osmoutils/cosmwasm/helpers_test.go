@@ -1,6 +1,7 @@
 package cosmwasm_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -99,4 +100,57 @@ func TestSudoGasLimit(t *testing.T) {
 			require.Equal(t, tc.expectedGasLimit, contractKeeper.seenGasLimit)
 		})
 	}
+}
+
+// recordingWasmKeeper is a wasm keeper whose QueryGasLimit stands in for a node's query_gas_limit setting. Its
+// smart query consumes a fixed amount of gas and records the gas limit of the context it was made on.
+type recordingWasmKeeper struct {
+	nodeQueryGasLimit storetypes.Gas
+	gasToConsume      storetypes.Gas
+	seenGasLimit      storetypes.Gas
+}
+
+func (k *recordingWasmKeeper) QuerySmart(goCtx context.Context, _ sdk.AccAddress, _ []byte) ([]byte, error) {
+	ctx := sdk.UnwrapSDKContext(goCtx)
+	k.seenGasLimit = ctx.GasMeter().Limit()
+	ctx.GasMeter().ConsumeGas(k.gasToConsume, "contract query")
+	return []byte(`{"amount":"42"}`), nil
+}
+
+func (k *recordingWasmKeeper) QueryGasLimit() storetypes.Gas {
+	return k.nodeQueryGasLimit
+}
+
+// TestQueryGasLimitIgnoresNodeSetting tests that a query run on a non-check context with an infinite gas meter
+// gets the same gas limit and the same result whatever the node's query_gas_limit setting is.
+func TestQueryGasLimitIgnoresNodeSetting(t *testing.T) {
+	type response struct {
+		Amount string `json:"amount"`
+	}
+
+	// A query that needs more gas than the wasmd default query_gas_limit (3M).
+	const gasToConsume = 5_000_000
+
+	for _, nodeQueryGasLimit := range []storetypes.Gas{1_000_000, 3_000_000, 100_000_000} {
+		ctx := sdk.NewContext(nil, cmtproto.Header{}, false, log.NewNopLogger()).WithGasMeter(storetypes.NewInfiniteGasMeter())
+		wasmKeeper := &recordingWasmKeeper{nodeQueryGasLimit: nodeQueryGasLimit, gasToConsume: gasToConsume}
+
+		resp, err := cosmwasm.Query[struct{}, response](ctx, wasmKeeper, testContractAddress, struct{}{})
+		require.NoError(t, err, "node query_gas_limit %d", nodeQueryGasLimit)
+		require.Equal(t, "42", resp.Amount)
+		require.Equal(t, storetypes.Gas(cosmwasm.DefaultContractCallGasLimit), wasmKeeper.seenGasLimit)
+		require.Equal(t, storetypes.Gas(gasToConsume), ctx.GasMeter().GasConsumed())
+	}
+
+	// A gRPC query context (check context, ExecModeCheck) keeps the node setting as a ceiling; Simulate, which
+	// also runs on a check context, does not.
+	queryCtx := sdk.NewContext(nil, cmtproto.Header{}, true, log.NewNopLogger()).WithGasMeter(storetypes.NewInfiniteGasMeter())
+	wasmKeeper := &recordingWasmKeeper{nodeQueryGasLimit: 3_000_000, gasToConsume: 1}
+	_, err := cosmwasm.Query[struct{}, response](queryCtx, wasmKeeper, testContractAddress, struct{}{})
+	require.NoError(t, err)
+	require.Equal(t, storetypes.Gas(3_000_000), wasmKeeper.seenGasLimit)
+
+	_, err = cosmwasm.Query[struct{}, response](queryCtx.WithExecMode(sdk.ExecModeSimulate), wasmKeeper, testContractAddress, struct{}{})
+	require.NoError(t, err)
+	require.Equal(t, storetypes.Gas(cosmwasm.DefaultContractCallGasLimit), wasmKeeper.seenGasLimit)
 }

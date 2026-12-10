@@ -126,17 +126,47 @@ func (s *KeeperTestSuite) TestHooksPanicRecovery() {
 				return evts
 			}
 
+			// hookEvents splits the emitted events into the hooks' own events and the hook failure events.
+			hookEvents := func() (sdk.Events, sdk.Events) {
+				own, failed := sdk.Events{}, sdk.Events{}
+				for _, event := range s.Ctx.EventManager().Events() {
+					if event.Type == types.EventTypeEpochHookFailed {
+						failed = append(failed, event)
+					} else {
+						own = append(own, event)
+					}
+				}
+				return own, failed
+			}
+
 			s.NotPanics(func() {
 				if epochActionSelector == 0 {
 					hooks.BeforeEpochStart(s.Ctx, "id", 0)
-					s.Require().Equal(events("id", 0, dummyBeforeEpochStartEvent), s.Ctx.EventManager().Events(),
+					own, _ := hookEvents()
+					s.Require().Equal(events("id", 0, dummyBeforeEpochStartEvent), own,
 						"test case index %d, before epoch event check", tcIndex)
 				} else if epochActionSelector == 1 {
 					hooks.AfterEpochEnd(s.Ctx, "id", 0)
-					s.Require().Equal(events("id", 0, dummyAfterEpochEndEvent), s.Ctx.EventManager().Events(),
+					own, _ := hookEvents()
+					s.Require().Equal(events("id", 0, dummyAfterEpochEndEvent), own,
 						"test case index %d, after epoch event check", tcIndex)
 				}
 			})
+
+			// Every failing hook emits a failure event naming its module.
+			_, failed := hookEvents()
+			expectedFailures := 0
+			for _, counter := range tc.expectedCounterValues {
+				if counter == 0 {
+					expectedFailures++
+				}
+			}
+			s.Require().Len(failed, expectedFailures, "test case index %d, failure event check", tcIndex)
+			for _, event := range failed {
+				module, found := event.GetAttribute(types.AttributeModule)
+				s.Require().True(found)
+				s.Require().Equal("dummy", module.Value)
+			}
 
 			for i := 0; i < len(hooks); i++ {
 				epochHook := hookRefs[i].(*dummyEpochHook)

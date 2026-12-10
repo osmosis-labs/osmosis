@@ -608,6 +608,16 @@ func (s *KeeperTestSuite) TestDeleteAllTakerFeeShareAccumulatorsForTakerFeeShare
 			takerFeeShareDenom:             denomC,
 			expectedNumOfAccumsAfterDelete: 1,
 		},
+		"delete keeps accumulators of a denom that extends the deleted denom": {
+			setupFunc: func() {
+				err := s.App.PoolManagerKeeper.SetTakerFeeShareDenomsToAccruedValue(s.Ctx, "uusd", OSMO, oneHundred)
+				s.Require().NoError(err)
+				err = s.App.PoolManagerKeeper.SetTakerFeeShareDenomsToAccruedValue(s.Ctx, "uusdc", OSMO, twoHundred)
+				s.Require().NoError(err)
+			},
+			takerFeeShareDenom:             "uusd",
+			expectedNumOfAccumsAfterDelete: 1,
+		},
 	}
 
 	for name, tc := range tests {
