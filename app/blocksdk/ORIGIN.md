@@ -31,6 +31,8 @@ Changes relative to the source tag are limited to:
   impossible state), `IsEmpty` returns an error on an unexpected mempool type,
   `NextSenderTx` returns nil for an empty sender index instead of dereferencing
   a nil element, and `t.Helper()` in a test helper.
+- The upstream "Lane Setup" READMEs (default, MEV, free lane) were dropped since
+  they document installing the external module; see the upstream repository.
 
 Path mapping:
 
