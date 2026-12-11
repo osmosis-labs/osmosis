@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+* fix(deps): bump iavl from v1.2.6 to v1.2.8 in the root module, picking up the upstream fix for a race between the fast node cache and the commit of a new version (cosmos/iavl#1142). Without it a node can read state that a later block already changed and stop with an app hash mismatch. Not state machine breaking.
 * [#9838](https://github.com/osmosis-labs/osmosis/pull/9838) chore: drop the leftover cometbft fork `replace` from `osmoutils`, `x/epochs` and `x/ibc-hooks`. In workspace mode (goreleaser, `go test`) Go applied those replaces, so release binaries were built against `osmosis-labs/cometbft v0.38.17-v28-osmo-1` instead of the root module's cometbft. goreleaser now also builds with `GOWORK=off`.
 * [#9748](https://github.com/osmosis-labs/osmosis/pull/9748) chore: fix the vet printf (non-constant format string) and lint findings that the Go 1.25 directive enables. Error message text only.
 * [#9871](https://github.com/osmosis-labs/osmosis/pull/9871) chore(deps): bump cometbft from v0.38.23 to v0.38.27, wasmvm from v2.2.9 to v2.2.11 and wasmd from v0.54.10 to v0.54.12 in the root module. cometbft v0.38.27 raises the minimum Go to 1.25; grpc (v1.83.2), protobuf (v1.36.11) and otel (v1.44.0) move with it. State machine breaking.
