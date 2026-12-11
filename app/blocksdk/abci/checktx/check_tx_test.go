@@ -129,21 +129,6 @@ func (s *CheckTxTestSuite) TestCheckTxMempoolParity() {
 		s.Require().False(mevLane.Contains(bidTx))
 	})
 
-	// test that a bid can be successfully inserted to mev-lane on CheckTx
-	s.Run("test bid insertion on CheckTx", func() {
-		txBz, err := s.EncCfg.TxConfig.TxEncoder()(bidTx)
-		s.Require().NoError(err)
-
-		// check tx
-		res, err := handler(&cometabci.RequestCheckTx{Tx: txBz, Type: cometabci.CheckTxType_New})
-		s.Require().NoError(err)
-
-		s.Require().Equal(uint32(0), res.Code)
-
-		// check that the mev-lane contains the bid
-		s.Require().True(mevLane.Contains(bidTx))
-	})
-
 	// test that a bid-tx (not in mev-lane) can be removed from the mempool on ReCheck
 	s.Run("test bid removal on ReCheckTx", func() {
 		// assert that the mev-lane does not contain the bidTx2

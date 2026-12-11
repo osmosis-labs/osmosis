@@ -129,18 +129,6 @@ func CreateTx(txCfg client.TxConfig, account Account, nonce, timeout uint64, msg
 	return txBuilder.GetTx(), nil
 }
 
-func CreateFreeTx(txCfg client.TxConfig, account Account, nonce, timeout uint64, validator string, amount sdk.Coin, fees ...sdk.Coin) (authsigning.Tx, error) {
-	msgs := []sdk.Msg{
-		&stakingtypes.MsgDelegate{
-			DelegatorAddress: account.Address.String(),
-			ValidatorAddress: validator,
-			Amount:           amount,
-		},
-	}
-
-	return CreateTx(txCfg, account, nonce, timeout, msgs, fees...)
-}
-
 func CreateRandomTx(txCfg client.TxConfig, account Account, nonce, numberMsgs, timeout uint64, gasLimit uint64, fees ...sdk.Coin) (authsigning.Tx, error) {
 	msgs := make([]sdk.Msg, numberMsgs)
 	for i := 0; i < int(numberMsgs); i++ {

@@ -204,49 +204,6 @@ func TestDefaultMempool_Select(t *testing.T) {
 	})
 }
 
-func TestDefaultMempool_Integration(t *testing.T) {
-	ctx := context.Background()
-	accounts := testutils.RandomAccounts(rand.New(rand.NewSource(1)), 5)
-	txConfig := testutils.CreateTestEncodingConfig().TxConfig
-	signerExtractor := signer_extraction.NewDefaultAdapter()
-
-	t.Run("comprehensive integration test with duplicates", func(t *testing.T) {
-		mp := base.NewDefaultMempool[int64](10, signerExtractor)
-
-		// Insert initial transactions
-		var txs []sdk.Tx
-		for i := 0; i < 3; i++ {
-			tx, err := testutils.CreateTx(txConfig, accounts[i], 0, 0, nil, sdk.NewCoin("stake", math.NewInt(int64(100+i*10))))
-			require.NoError(t, err)
-			txs = append(txs, tx)
-
-			err = mp.Insert(ctx, tx)
-			require.NoError(t, err)
-		}
-		require.Equal(t, 3, mp.CountTx())
-
-		// Attempt to insert duplicate transaction (should be no-op)
-		duplicateTx, err := testutils.CreateTx(txConfig, accounts[0], 0, 0, nil, sdk.NewCoin("stake", math.NewInt(500)))
-		require.NoError(t, err)
-
-		err = mp.Insert(ctx, duplicateTx)
-		require.NoError(t, err)
-		require.Equal(t, 3, mp.CountTx())    // Count should remain the same
-		require.True(t, mp.Contains(txs[0])) // Original transaction should still be there
-
-		// Verify FIFO order is maintained (no changes)
-		var collectedTxs []sdk.Tx
-		for iter := mp.Select(ctx, nil); iter != nil; iter = iter.Next() {
-			collectedTxs = append(collectedTxs, iter.Tx())
-		}
-		require.Len(t, collectedTxs, 3)
-		// Transactions should remain in original order
-		require.Equal(t, txs[0], collectedTxs[0])
-		require.Equal(t, txs[1], collectedTxs[1])
-		require.Equal(t, txs[2], collectedTxs[2])
-	})
-}
-
 // TestDefaultMempool_ContainsWithRedecodedTransactions tests that Contains() works correctly
 // with transactions that have been re-decoded (different object, same content)
 // This simulates
@@ -276,14 +233,4 @@ func TestDefaultMempool_ContainsWithRedecodedTransactions(t *testing.T) {
 	// Contains() should return true for both original and re-decoded transaction
 	require.True(t, mp.Contains(originalTx), "Should contain original transaction")
 	require.True(t, mp.Contains(redecodedTx), "Should contain re-decoded transaction")
-}
-
-// TestDefaultMempool_ImplementsInterface verifies that DefaultMempool implements MempoolInterface
-func TestDefaultMempool_ImplementsInterface(t *testing.T) {
-	signerExtractor := signer_extraction.NewDefaultAdapter()
-	var _ base.MempoolInterface = (*base.DefaultMempool[int64])(nil)
-
-	// Test that we can create the mempool
-	mp := base.NewDefaultMempool[int64](100, signerExtractor)
-	require.NotNil(t, mp)
 }

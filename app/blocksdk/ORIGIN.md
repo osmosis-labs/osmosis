@@ -28,8 +28,7 @@ Changes relative to the source tag are limited to:
   suites, `block/ante.go`, `x/auction/rewards/fixed_provider.go`,
   `PriorityNonceMempool.NextSenderTx`, `IsEmpty`, and the no-op
   `RegisterRESTRoutes` on `x/auction`'s `AppModuleBasic`).
-  `app/blocksdk/testutils` (including the free lane in `testutils/free`) is
-  retained only to support the ported unit tests.
+  `app/blocksdk/testutils` is retained only to support the ported unit tests.
 - The `x/auction` depinject wiring (`init` registration, `ProvideModule`,
   `Inputs`/`Outputs`) and its app config proto (`sdk.auction.module.v1`,
   `api/sdk/auction/module/v1`) were removed; Osmosis wires the keeper manually.
@@ -50,6 +49,5 @@ Path mapping:
 | `adapters/signer_extraction_adapter`            | `app/blocksdk/adapters/...`              |
 | `block`, `block/...`                            | `app/blocksdk/block`, `.../block/...`    |
 | `lanes/base`, `lanes/mev`, `lanes/terminator`   | `app/blocksdk/lanes/...`                 |
-| `lanes/free` (tests only)                       | `app/blocksdk/testutils/free`            |
 | `testutils`                                     | `app/blocksdk/testutils`                 |
 | `x/auction/...`                                 | `x/auction/...`                          |

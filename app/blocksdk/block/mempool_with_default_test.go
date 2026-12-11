@@ -18,7 +18,6 @@ import (
 	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev"
 	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
-	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils/free"
 	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
@@ -32,7 +31,6 @@ type BlockBusterWithDefaultMempoolTestSuite struct {
 	// Define all of the lanes utilized in the test suite
 	mevLane       *mev.MEVLane
 	baseLane      *base.BaseLane
-	freeLane      *base.BaseLane
 	gasTokenDenom string
 
 	lanes   []block.Lane
@@ -75,21 +73,6 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) SetupTest() {
 		factory.MatchHandler(),
 	)
 
-	// Free lane set up
-	freeConfig := base.LaneConfig{
-		Logger:          log.NewNopLogger(),
-		TxEncoder:       suite.encodingConfig.TxConfig.TxEncoder(),
-		TxDecoder:       suite.encodingConfig.TxConfig.TxDecoder(),
-		SignerExtractor: signer_extraction.NewDefaultAdapter(),
-		AnteHandler:     nil,
-		MaxBlockSpace:   math.LegacyMustNewDecFromStr("0.3"),
-	}
-	suite.freeLane = free.NewFreeLane(
-		freeConfig,
-		base.DefaultTxPriority(),
-		free.DefaultMatchHandler(),
-	)
-
 	// Base lane set up with default mempool
 	baseConfig := base.LaneConfig{
 		Logger:          log.NewNopLogger(),
@@ -112,7 +95,7 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) SetupTest() {
 	)
 
 	// Mempool set up
-	suite.lanes = []block.Lane{suite.mevLane, suite.freeLane, suite.baseLane}
+	suite.lanes = []block.Lane{suite.mevLane, suite.baseLane}
 	var err error
 	suite.mempool, err = block.NewLanedMempool(log.NewTestLogger(suite.T()), suite.lanes)
 	suite.Require().NoError(err)
@@ -162,34 +145,6 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) TestInsert() {
 				suite.mevLane.Name():  100,
 			},
 		},
-		{
-			"insert 100 base txs, 100 mev txs, and 100 free txs",
-			map[string]uint64{
-				suite.baseLane.Name(): 100,
-				suite.mevLane.Name():  100,
-				suite.freeLane.Name(): 100,
-			},
-		},
-		{
-			"insert 10 free txs",
-			map[string]uint64{
-				suite.freeLane.Name(): 10,
-			},
-		},
-		{
-			"insert 10 free txs and 10 base txs",
-			map[string]uint64{
-				suite.freeLane.Name(): 10,
-				suite.baseLane.Name(): 10,
-			},
-		},
-		{
-			"insert 10 mev txs and 10 free txs",
-			map[string]uint64{
-				suite.mevLane.Name():  10,
-				suite.freeLane.Name(): 10,
-			},
-		},
 	}
 
 	for _, tc := range cases {
@@ -202,9 +157,6 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) TestInsert() {
 			// Fill the TOB lane with numTobTxs transactions
 			suite.fillTOBLane(tc.insertDistribution[suite.mevLane.Name()])
 
-			// Fill the Free lane with numFreeTxs transactions
-			suite.fillFreeLane(tc.insertDistribution[suite.freeLane.Name()])
-
 			sum := uint64(0)
 			for _, v := range tc.insertDistribution {
 				sum += v
@@ -216,7 +168,6 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) TestInsert() {
 			// Validate the lanes
 			suite.Require().Equal(tc.insertDistribution[suite.mevLane.Name()], uint64(suite.mevLane.CountTx()))
 			suite.Require().Equal(tc.insertDistribution[suite.baseLane.Name()], uint64(suite.baseLane.CountTx()))
-			suite.Require().Equal(tc.insertDistribution[suite.freeLane.Name()], uint64(suite.freeLane.CountTx()))
 
 			// Validate the lane counts
 			laneCounts := suite.mempool.GetTxDistribution()
@@ -224,7 +175,6 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) TestInsert() {
 			// Ensure that the lane counts are correct
 			suite.Require().Equal(tc.insertDistribution[suite.mevLane.Name()], laneCounts[suite.mevLane.Name()])
 			suite.Require().Equal(tc.insertDistribution[suite.baseLane.Name()], laneCounts[suite.baseLane.Name()])
-			suite.Require().Equal(tc.insertDistribution[suite.freeLane.Name()], laneCounts[suite.freeLane.Name()])
 		})
 	}
 }
@@ -368,23 +318,5 @@ func (suite *BlockBusterWithDefaultMempoolTestSuite) fillTOBLane(numTxs uint64) 
 		// insert the auction tx into the global mempool
 		suite.Require().NoError(suite.mempool.Insert(suite.ctx, tx))
 		suite.nonces[acc.Address.String()]++
-	}
-}
-
-// fillFreeLane fills the free lane with numTxs transactions that are randomly created.
-func (suite *BlockBusterWithDefaultMempoolTestSuite) fillFreeLane(numTxs uint64) {
-	for i := uint64(0); i < numTxs; i++ {
-		// randomly select an account to create the tx
-		randomIndex := suite.random.Intn(len(suite.accounts))
-		acc := suite.accounts[randomIndex]
-
-		// create a few random msgs and construct the tx
-		nonce := suite.nonces[acc.Address.String()]
-		tx, err := testutils.CreateFreeTx(suite.encodingConfig.TxConfig, acc, nonce, 1000, "val1", sdk.NewCoin(suite.gasTokenDenom, math.NewInt(100)), sdk.NewCoin(suite.gasTokenDenom, math.NewInt(100)))
-		suite.Require().NoError(err)
-
-		// insert the tx into the lane and update the account
-		suite.nonces[acc.Address.String()]++
-		suite.Require().NoError(suite.mempool.Insert(suite.ctx, tx))
 	}
 }

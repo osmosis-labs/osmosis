@@ -17,7 +17,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
 	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev"
-	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils/free"
 )
 
 func (s *ProposalsTestSuite) setUpAnteHandler(expectedExecution map[sdk.Tx]bool) sdk.AnteHandler {
@@ -105,19 +104,6 @@ func (s *ProposalsTestSuite) setUpTOBLane(maxBlockSpace math.LegacyDec, expected
 	return mev.NewMEVLane(cfg, factory, factory.MatchHandler())
 }
 
-func (s *ProposalsTestSuite) setUpFreeLane(maxBlockSpace math.LegacyDec, expectedExecution map[sdk.Tx]bool) *base.BaseLane {
-	cfg := base.LaneConfig{
-		Logger:          log.NewNopLogger(),
-		TxEncoder:       s.encodingConfig.TxConfig.TxEncoder(),
-		TxDecoder:       s.encodingConfig.TxConfig.TxDecoder(),
-		AnteHandler:     s.setUpAnteHandler(expectedExecution),
-		MaxBlockSpace:   maxBlockSpace,
-		SignerExtractor: signeradaptors.NewDefaultAdapter(),
-	}
-
-	return free.NewFreeLane(cfg, base.DefaultTxPriority(), free.DefaultMatchHandler())
-}
-
 func (s *ProposalsTestSuite) setUpPanicLane(name string, maxBlockSpace math.LegacyDec) *base.BaseLane {
 	cfg := base.LaneConfig{
 		Logger:          log.NewNopLogger(),
@@ -155,10 +141,6 @@ func (s *ProposalsTestSuite) setUpProposalHandlers(lanes []block.Lane) *abci.Pro
 		mempool,
 		true,
 	)
-}
-
-func (s *ProposalsTestSuite) createProposal(txs ...sdk.Tx) [][]byte {
-	return s.getTxBytes(txs...)
 }
 
 func (s *ProposalsTestSuite) getTxBytes(txs ...sdk.Tx) [][]byte {
