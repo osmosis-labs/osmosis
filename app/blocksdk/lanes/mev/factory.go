@@ -71,7 +71,7 @@ func (config *DefaultAuctionFactory) GetAuctionBidInfo(tx sdk.Tx) (*types.BidInf
 	}
 
 	if msg == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil BidInfo signals a non-bid tx; lanes, check-tx and ante rely on this contract
 	}
 
 	bidder, err := sdk.AccAddressFromBech32(msg.Bidder)

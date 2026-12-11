@@ -147,8 +147,8 @@ func DefaultPriorityNonceMempoolConfig() PriorityNonceMempoolConfig[int64] {
 // Note, skiplistComparable is used as the comparator in the priority index.
 func skiplistComparable[C comparable](txPriority TxPriority[C]) skiplist.Comparable {
 	return skiplist.LessThanFunc(func(a, b any) int {
-		keyA := a.(txMeta[C])
-		keyB := b.(txMeta[C])
+		keyA := mustTxMeta[C](a)
+		keyB := mustTxMeta[C](b)
 
 		res := txPriority.Compare(keyA.priority, keyB.priority)
 		if res != 0 {
@@ -205,7 +205,11 @@ func (mp *PriorityNonceMempool[C]) NextSenderTx(sender string) sdk.Tx {
 	}
 
 	cursor := senderIndex.Front()
-	return cursor.Value.(sdk.Tx)
+	if cursor == nil {
+		return nil
+	}
+
+	return mustTx(cursor.Value)
 }
 
 // Insert attempts to insert a Tx into the app-side mempool in O(log n) time,
@@ -241,7 +245,7 @@ func (mp *PriorityNonceMempool[C]) Insert(ctx context.Context, tx sdk.Tx) error 
 	senderIndex, ok := mp.senderIndices[sender]
 	if !ok {
 		senderIndex = skiplist.New(skiplist.LessThanFunc(func(a, b any) int {
-			return skiplist.Uint64.Compare(b.(txMeta[C]).nonce, a.(txMeta[C]).nonce)
+			return skiplist.Uint64.Compare(mustTxMeta[C](b).nonce, mustTxMeta[C](a).nonce)
 		}))
 
 		// initialize sender index if not found
@@ -257,14 +261,17 @@ func (mp *PriorityNonceMempool[C]) Insert(ctx context.Context, tx sdk.Tx) error 
 	// changes.
 	sk := txMeta[C]{nonce: nonce, sender: sender}
 	if oldScore, txExists := mp.scores[sk]; txExists {
-		if mp.cfg.TxReplacement != nil && !mp.cfg.TxReplacement(oldScore.priority, priority, senderIndex.Get(key).Value.(sdk.Tx), tx) {
-			return fmt.Errorf(
-				"tx doesn't fit the replacement rule, oldPriority: %v, newPriority: %v, oldTx: %v, newTx: %v",
-				oldScore.priority,
-				priority,
-				senderIndex.Get(key).Value.(sdk.Tx),
-				tx,
-			)
+		if mp.cfg.TxReplacement != nil {
+			oldTx := mustTx(senderIndex.Get(key).Value)
+			if !mp.cfg.TxReplacement(oldScore.priority, priority, oldTx, tx) {
+				return fmt.Errorf(
+					"tx doesn't fit the replacement rule, oldPriority: %v, newPriority: %v, oldTx: %v, newTx: %v",
+					oldScore.priority,
+					priority,
+					oldTx,
+					tx,
+				)
+			}
 		}
 
 		mp.priorityIndex.Remove(txMeta[C]{
@@ -301,11 +308,11 @@ func (i *PriorityNonceIterator[C]) iteratePriority() sdkmempool.Iterator {
 		return nil
 	}
 
-	i.sender = i.priorityNode.Key().(txMeta[C]).sender
+	i.sender = mustTxMeta[C](i.priorityNode.Key()).sender
 
 	nextPriorityNode := i.priorityNode.Next()
 	if nextPriorityNode != nil {
-		i.nextPriority = nextPriorityNode.Key().(txMeta[C]).priority
+		i.nextPriority = mustTxMeta[C](nextPriorityNode.Key()).priority
 	} else {
 		i.nextPriority = i.mempool.cfg.TxPriority.MinValue
 	}
@@ -332,7 +339,7 @@ func (i *PriorityNonceIterator[C]) Next() sdkmempool.Iterator {
 		return i.iteratePriority()
 	}
 
-	key := cursor.Key().(txMeta[C])
+	key := mustTxMeta[C](cursor.Key())
 
 	// We've reached a transaction with a priority lower than the next highest
 	// priority in the pool.
@@ -343,7 +350,7 @@ func (i *PriorityNonceIterator[C]) Next() sdkmempool.Iterator {
 			// Weight is incorporated into the priority index key only (not sender index)
 			// so we must fetch it here from the scores map.
 			weight := i.mempool.scores[txMeta[C]{nonce: key.nonce, sender: key.sender}].weight
-			if i.mempool.cfg.TxPriority.Compare(weight, i.priorityNode.Next().Key().(txMeta[C]).weight) < 0 {
+			if i.mempool.cfg.TxPriority.Compare(weight, mustTxMeta[C](i.priorityNode.Next().Key()).weight) < 0 {
 				return i.iteratePriority()
 			}
 		}
@@ -354,7 +361,7 @@ func (i *PriorityNonceIterator[C]) Next() sdkmempool.Iterator {
 }
 
 func (i *PriorityNonceIterator[C]) Tx() sdk.Tx {
-	return i.senderCursors[i.sender].Value.(sdk.Tx)
+	return mustTx(i.senderCursors[i.sender].Value)
 }
 
 // Select returns a set of transactions from the mempool, ordered by priority
@@ -389,11 +396,11 @@ func (mp *PriorityNonceMempool[C]) reorderPriorityTies() {
 
 	var reordering []reorderKey[C]
 	for node != nil {
-		key := node.Key().(txMeta[C])
+		key := mustTxMeta[C](node.Key())
 		if mp.priorityCounts[key.priority] > 1 {
 			newKey := key
 			newKey.weight = senderWeight(mp.cfg.TxPriority, key.senderElement)
-			reordering = append(reordering, reorderKey[C]{deleteKey: key, insertKey: newKey, tx: node.Value.(sdk.Tx)})
+			reordering = append(reordering, reorderKey[C]{deleteKey: key, insertKey: newKey, tx: mustTx(node.Value)})
 		}
 
 		node = node.Next()
@@ -416,10 +423,10 @@ func senderWeight[C comparable](txPriority TxPriority[C], senderCursor *skiplist
 		return txPriority.MinValue
 	}
 
-	weight := senderCursor.Key().(txMeta[C]).priority
+	weight := mustTxMeta[C](senderCursor.Key()).priority
 	senderCursor = senderCursor.Next()
 	for senderCursor != nil {
-		p := senderCursor.Key().(txMeta[C]).priority
+		p := mustTxMeta[C](senderCursor.Key()).priority
 		if txPriority.Compare(p, weight) != 0 {
 			weight = p
 		}
@@ -489,7 +496,10 @@ func (mp *PriorityNonceMempool[C]) Contains(tx sdk.Tx) bool {
 }
 
 func IsEmpty[C comparable](mempool sdkmempool.Mempool) error {
-	mp := mempool.(*PriorityNonceMempool[C])
+	mp, ok := mempool.(*PriorityNonceMempool[C])
+	if !ok {
+		return fmt.Errorf("expected *PriorityNonceMempool, got %T", mempool)
+	}
 	if mp.priorityIndex.Len() != 0 {
 		return fmt.Errorf("priorityIndex not empty")
 	}
@@ -517,4 +527,26 @@ func IsEmpty[C comparable](mempool sdkmempool.Mempool) error {
 	}
 
 	return nil
+}
+
+// mustTxMeta asserts the invariant that every key stored in the priority and
+// sender skiplists is a txMeta[C]. A violation is a programming error.
+func mustTxMeta[C comparable](v any) txMeta[C] {
+	m, ok := v.(txMeta[C])
+	if !ok {
+		panic(fmt.Sprintf("priority nonce mempool: invariant violated: skiplist key is %T, want txMeta", v))
+	}
+
+	return m
+}
+
+// mustTx asserts the invariant that every value stored in the priority and
+// sender skiplists is an sdk.Tx. A violation is a programming error.
+func mustTx(v any) sdk.Tx {
+	tx, ok := v.(sdk.Tx)
+	if !ok {
+		panic(fmt.Sprintf("priority nonce mempool: invariant violated: skiplist value is %T, want sdk.Tx", v))
+	}
+
+	return tx
 }

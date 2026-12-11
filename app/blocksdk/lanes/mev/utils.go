@@ -23,7 +23,7 @@ func GetMsgAuctionBidFromTx(tx sdk.Tx) (*auctiontypes.MsgAuctionBid, error) {
 	switch {
 	case len(auctionBidMsgs) == 0:
 		// a normal transaction without a MsgAuctionBid message
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil msg signals a non-bid tx; see Factory.GetAuctionBidInfo
 
 	case len(auctionBidMsgs) == 1 && len(tx.GetMsgs()) == 1:
 		// a single MsgAuctionBid message transaction

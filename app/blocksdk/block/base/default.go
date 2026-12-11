@@ -152,5 +152,5 @@ func (i *DefaultIterator) Tx() sdk.Tx {
 		return nil
 	}
 
-	return i.current.Value.(sdk.Tx)
+	return mustTx(i.current.Value)
 }

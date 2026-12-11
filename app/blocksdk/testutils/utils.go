@@ -36,6 +36,8 @@ type EncodingConfig struct {
 
 // CreateBaseSDKContext creates a base sdk context with the default store key and transient key.
 func CreateBaseSDKContext(t *testing.T) sdk.Context {
+	t.Helper()
+
 	key := storetypes.NewKVStoreKey(auctiontypes.StoreKey)
 
 	testCtx := testutil.DefaultContextWithDB(
