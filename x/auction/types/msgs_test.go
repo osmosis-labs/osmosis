@@ -6,7 +6,7 @@ import (
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/skip-mev/block-sdk/v2/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 // TestMsgAuctionBid tests the ValidateBasic method of MsgAuctionBid

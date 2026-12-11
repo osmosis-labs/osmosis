@@ -11,13 +11,13 @@ import (
 
 	tmprototypes "github.com/cometbft/cometbft/proto/tendermint/types"
 
-	"github.com/skip-mev/block-sdk/v2/abci"
-	signeradaptors "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	defaultlane "github.com/skip-mev/block-sdk/v2/lanes/base"
-	"github.com/skip-mev/block-sdk/v2/lanes/free"
-	"github.com/skip-mev/block-sdk/v2/lanes/mev"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/abci"
+	signeradaptors "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils/free"
 )
 
 func (s *ProposalsTestSuite) setUpAnteHandler(expectedExecution map[sdk.Tx]bool) sdk.AnteHandler {

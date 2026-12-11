@@ -10,10 +10,10 @@ import (
 	sdkmempool "github.com/cosmos/cosmos-sdk/types/mempool"
 	"github.com/stretchr/testify/require"
 
-	signer_extraction "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	"github.com/skip-mev/block-sdk/v2/testutils"
+	signer_extraction "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 func TestDefaultMempool_Insert(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	"github.com/skip-mev/block-sdk/v2/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 var (

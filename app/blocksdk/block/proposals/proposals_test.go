@@ -9,14 +9,14 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
-	signerextraction "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	"github.com/skip-mev/block-sdk/v2/block/mocks"
-	"github.com/skip-mev/block-sdk/v2/block/proposals"
-	"github.com/skip-mev/block-sdk/v2/block/proposals/types"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	defaultlane "github.com/skip-mev/block-sdk/v2/lanes/base"
-	"github.com/skip-mev/block-sdk/v2/testutils"
+	signerextraction "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/mocks"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals/types"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 func TestUpdateProposal(t *testing.T) {

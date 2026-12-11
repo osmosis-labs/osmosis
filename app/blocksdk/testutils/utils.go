@@ -24,7 +24,7 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/cosmos/gogoproto/proto"
 
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 type EncodingConfig struct {

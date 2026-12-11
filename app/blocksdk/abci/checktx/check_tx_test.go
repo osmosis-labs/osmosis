@@ -15,12 +15,12 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/skip-mev/block-sdk/v2/abci/checktx"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	mevlanetestutils "github.com/skip-mev/block-sdk/v2/lanes/mev/testutils"
-	"github.com/skip-mev/block-sdk/v2/testutils"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/abci/checktx"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	mevlanetestutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 type CheckTxTestSuite struct {

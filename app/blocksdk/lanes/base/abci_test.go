@@ -11,14 +11,14 @@ import (
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	signer_extraction "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	"github.com/skip-mev/block-sdk/v2/block/mocks"
-	"github.com/skip-mev/block-sdk/v2/block/proposals"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	defaultlane "github.com/skip-mev/block-sdk/v2/lanes/base"
-	testutils "github.com/skip-mev/block-sdk/v2/testutils"
+	signer_extraction "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/mocks"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
+	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 func (s *BaseTestSuite) TestPrepareLane() {

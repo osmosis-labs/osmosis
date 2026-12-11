@@ -12,14 +12,14 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
-	signer_extraction "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	defaultlane "github.com/skip-mev/block-sdk/v2/lanes/base"
-	"github.com/skip-mev/block-sdk/v2/lanes/free"
-	"github.com/skip-mev/block-sdk/v2/lanes/mev"
-	testutils "github.com/skip-mev/block-sdk/v2/testutils"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	signer_extraction "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev"
+	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils/free"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 type BlockBusterTestSuite struct {

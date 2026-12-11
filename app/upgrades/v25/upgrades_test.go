@@ -5,7 +5,7 @@ import (
 	"time"
 
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 
 	"github.com/stretchr/testify/suite"
 

@@ -10,8 +10,8 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/stretchr/testify/suite"
 
-	signer_extraction "github.com/skip-mev/block-sdk/v2/adapters/signer_extraction_adapter"
-	testutils "github.com/skip-mev/block-sdk/v2/testutils"
+	signer_extraction "github.com/osmosis-labs/osmosis/v32/app/blocksdk/adapters/signer_extraction_adapter"
+	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 type SignerExtractionAdapterTestSuite struct {

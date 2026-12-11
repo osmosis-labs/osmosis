@@ -4,7 +4,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/x/staking/types"
 
-	"github.com/skip-mev/block-sdk/v2/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
 )
 
 const (

@@ -6,8 +6,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/skip-mev/block-sdk/v2/block/utils"
-	"github.com/skip-mev/block-sdk/v2/lanes/mev/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev/testutils"
 )
 
 type MEVTestSuite struct {

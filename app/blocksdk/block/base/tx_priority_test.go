@@ -9,8 +9,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
-	"github.com/skip-mev/block-sdk/v2/block/base"
-	"github.com/skip-mev/block-sdk/v2/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
 )
 
 func TestNopTxPriority(t *testing.T) {

@@ -13,10 +13,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/skip-mev/block-sdk/v2/abci"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/lanes/free"
-	"github.com/skip-mev/block-sdk/v2/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/abci"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils/free"
 )
 
 type ProposalsTestSuite struct {

@@ -10,10 +10,10 @@ import (
 
 	mock "github.com/stretchr/testify/mock"
 
-	testutils "github.com/skip-mev/block-sdk/v2/testutils"
-	"github.com/skip-mev/block-sdk/v2/x/auction/keeper"
-	"github.com/skip-mev/block-sdk/v2/x/auction/types"
-	"github.com/skip-mev/block-sdk/v2/x/auction/types/mocks"
+	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/keeper"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/types/mocks"
 )
 
 func (s *KeeperTestSuite) TestValidateAuctionBid() {

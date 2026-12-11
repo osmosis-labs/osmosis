@@ -9,8 +9,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
-	testutils "github.com/skip-mev/block-sdk/v2/testutils"
-	"github.com/skip-mev/block-sdk/v2/x/auction/types"
+	testutils "github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 type BaseTestSuite struct {
