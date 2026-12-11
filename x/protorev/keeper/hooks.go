@@ -187,8 +187,8 @@ func (k Keeper) AfterPoolCreatedWithCoins(ctx sdk.Context, poolId uint64) {
 		return
 	}
 
-	// Pool must be active and the number of denoms must be 2
-	if pool.IsActive(ctx) && len(denoms) == 2 {
+	// Pool must be active, the number of denoms must be 2 and the spread factor must be within the pair map cap
+	if pool.IsActive(ctx) && len(denoms) == 2 && isWithinPairMapSpreadFactorCap(ctx, pool) {
 		// Check if either of the denoms are base denoms (denoms in which we store highest liquidity
 		// pools for to create backrun routes). If so, we call CompareAndStorePool which will check
 		// if a pool already exists for the base denom pair, and if not, stores the new pool.

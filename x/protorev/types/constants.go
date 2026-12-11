@@ -31,6 +31,10 @@ const MaxPoolPointsPerBlock uint64 = 200
 // Max number of ticks we can move in a concentrated pool swap.
 const MaxTicksCrossed uint64 = 10
 
+// MaxPairMapSpreadFactor is the highest spread factor a pool can have to be stored as the highest
+// liquidity pool for a base denom pair (5%).
+var MaxPairMapSpreadFactor = osmomath.MustNewDecFromStr("0.05")
+
 // ---------------- Module Profit Splitting Constants ---------------- //
 
 // Year 1 (20% of total profit)
