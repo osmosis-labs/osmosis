@@ -72,7 +72,7 @@ func TestMempoolComparison(t *testing.T) {
 		tx2, err := testutils.CreateTx(txc, acct[0], 0, 0, nil, sdk.NewCoin("stake", sdkmath.NewInt(2)))
 		require.NoError(t, err)
 		output, err := mp.Compare(ctx, tx1, tx2)
-		require.Error(t, err, fmt.Errorf("the two transactions have the same seqence number"))
+		require.Error(t, err, fmt.Errorf("the two transactions have the same sequence number"))
 		require.Equal(t, 0, output)
 	})
 	t.Run("test same account, tx1 gt amount, tx1 gt nonce", func(t *testing.T) {

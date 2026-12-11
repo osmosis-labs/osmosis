@@ -28,7 +28,7 @@ type (
 		MatchHandler() base.MatchHandler
 	}
 
-	// DefaultAuctionFactory defines a default implmentation for the auction factory interface for processing auction transactions.
+	// DefaultAuctionFactory defines a default implementation for the auction factory interface for processing auction transactions.
 	DefaultAuctionFactory struct {
 		txDecoder       sdk.TxDecoder
 		signerExtractor signer_extraction.Adapter
