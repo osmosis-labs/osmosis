@@ -119,8 +119,8 @@ import (
 	epochskeeper "github.com/osmosis-labs/osmosis/x/epochs/keeper"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 
-	auctionkeeper "github.com/skip-mev/block-sdk/v2/x/auction/keeper"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctionkeeper "github.com/osmosis-labs/osmosis/v32/x/auction/keeper"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 
 	storetypes "cosmossdk.io/store/types"
 )

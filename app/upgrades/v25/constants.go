@@ -8,7 +8,7 @@ import (
 
 	store "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
 )

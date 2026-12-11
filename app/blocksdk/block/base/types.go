@@ -3,7 +3,7 @@ package base
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/skip-mev/block-sdk/v2/block/proposals"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
 )
 
 type (

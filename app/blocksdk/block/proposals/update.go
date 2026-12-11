@@ -5,7 +5,7 @@ import (
 
 	"cosmossdk.io/math"
 
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 )
 
 // Lane defines the contract interface for a lane.

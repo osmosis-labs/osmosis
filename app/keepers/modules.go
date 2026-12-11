@@ -37,7 +37,7 @@ import (
 
 	smartaccount "github.com/osmosis-labs/osmosis/v32/x/smart-account"
 
-	"github.com/skip-mev/block-sdk/v2/x/auction"
+	"github.com/osmosis-labs/osmosis/v32/x/auction"
 
 	_ "github.com/osmosis-labs/osmosis/v32/client/docs/statik"
 	clclient "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/client"

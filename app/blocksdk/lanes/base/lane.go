@@ -1,8 +1,8 @@
 package base
 
 import (
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
 )
 
 const (

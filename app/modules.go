@@ -66,8 +66,8 @@ import (
 	"github.com/cosmos/ibc-go/modules/capability"
 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
 
-	"github.com/skip-mev/block-sdk/v2/x/auction"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v32/x/auction"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 
 	"github.com/osmosis-labs/osmosis/osmoutils/partialord"
 	smartaccount "github.com/osmosis-labs/osmosis/v32/x/smart-account"

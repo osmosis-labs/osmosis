@@ -9,9 +9,9 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
 
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/proposals"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 )
 
 type (

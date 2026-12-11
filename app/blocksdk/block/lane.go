@@ -5,8 +5,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkmempool "github.com/cosmos/cosmos-sdk/types/mempool"
 
-	"github.com/skip-mev/block-sdk/v2/block/proposals"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 )
 
 // LaneMempool defines the interface a lane's mempool should implement. The basic API

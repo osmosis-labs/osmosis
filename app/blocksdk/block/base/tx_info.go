@@ -8,7 +8,7 @@ import (
 	comettypes "github.com/cometbft/cometbft/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 )
 
 // GetTxInfo returns various information about the transaction that

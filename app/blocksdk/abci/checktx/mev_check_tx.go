@@ -12,9 +12,9 @@ import (
 	"cosmossdk.io/log"
 	storetypes "cosmossdk.io/store/types"
 
-	"github.com/skip-mev/block-sdk/v2/block"
-	mevlane "github.com/skip-mev/block-sdk/v2/lanes/mev"
-	"github.com/skip-mev/block-sdk/v2/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	mevlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/mev"
+	"github.com/osmosis-labs/osmosis/v32/x/auction/types"
 )
 
 // MEVCheckTxHandler is a wrapper around baseapp's CheckTx method that allows us to
