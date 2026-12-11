@@ -97,7 +97,7 @@ func (h *DefaultProposalHandler) PrepareLaneHandler() PrepareLaneHandler {
 			}
 
 			// If the transaction is too large, we break and do not attempt to include more txs.
-			if updatedSize := totalSize + txInfo.Size; updatedSize > limit.MaxTxBytes {
+			if limit.MaxTxBytes < totalSize || txInfo.Size > limit.MaxTxBytes-totalSize {
 				h.lane.Logger().Info(
 					"failed to select tx for lane; tx bytes above the maximum allowed",
 					"lane", h.lane.Name(),
@@ -112,7 +112,7 @@ func (h *DefaultProposalHandler) PrepareLaneHandler() PrepareLaneHandler {
 			}
 
 			// If the gas limit of the transaction is too large, we break and do not attempt to include more txs.
-			if updatedGas := totalGas + txInfo.GasLimit; updatedGas > limit.MaxGasLimit {
+			if txInfo.GasLimit > limit.MaxGasLimit-totalGas {
 				h.lane.Logger().Info(
 					"failed to select tx for lane; gas limit above the maximum allowed",
 					"lane", h.lane.Name(),

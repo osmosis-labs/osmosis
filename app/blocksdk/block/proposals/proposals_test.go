@@ -1,6 +1,7 @@
 package proposals_test
 
 import (
+	stdmath "math"
 	"math/rand"
 	"testing"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/mocks"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals"
-	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals/types"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 	defaultlane "github.com/osmosis-labs/osmosis/v32/app/blocksdk/lanes/base"
 	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/testutils"
@@ -42,10 +42,6 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, int64(0), proposal.Info.BlockSize)
 		require.Equal(t, uint64(0), proposal.Info.GasLimit)
 		require.Equal(t, 0, len(proposal.Info.TxsByLane))
-
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 1, len(block))
 	})
 
 	t.Run("can update with a single transaction", func(t *testing.T) {
@@ -74,16 +70,11 @@ func TestUpdateProposal(t *testing.T) {
 
 		// Ensure that the proposal is not empty.
 		require.Equal(t, 1, len(proposal.Txs))
+		require.Equal(t, txBzs[0], proposal.Txs[0])
 		require.Equal(t, int64(size), proposal.Info.BlockSize)
 		require.Equal(t, uint64(gasLimit), proposal.Info.GasLimit)
 		require.Equal(t, 1, len(proposal.Info.TxsByLane))
 		require.Equal(t, uint64(1), proposal.Info.TxsByLane["test"])
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 2, len(block))
-		require.Equal(t, txBzs[0], block[1])
 	})
 
 	t.Run("can update with multiple transactions", func(t *testing.T) {
@@ -127,13 +118,8 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, gasLimit, proposal.Info.GasLimit)
 		require.Equal(t, uint64(10), proposal.Info.TxsByLane["test"])
 
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 11, len(block))
-
 		for i := 0; i < 10; i++ {
-			require.Equal(t, txBzs[i], block[i+1])
+			require.Equal(t, txBzs[i], proposal.Txs[i])
 		}
 	})
 
@@ -181,16 +167,11 @@ func TestUpdateProposal(t *testing.T) {
 		require.Error(t, err)
 
 		require.Equal(t, 1, len(proposal.Txs))
+		require.Equal(t, txBzs[0], proposal.Txs[0])
 		require.Equal(t, size, proposal.Info.BlockSize)
 		require.Equal(t, gasLimit, proposal.Info.GasLimit)
 		require.Equal(t, 1, len(proposal.Info.TxsByLane))
 		require.Equal(t, uint64(1), proposal.Info.TxsByLane["test"])
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 2, len(block))
-		require.Equal(t, txBzs[0], block[1])
 	})
 
 	t.Run("rejects an update with duplicate lane updates", func(t *testing.T) {
@@ -235,16 +216,11 @@ func TestUpdateProposal(t *testing.T) {
 
 		// Ensure that the proposal is not empty.
 		require.Equal(t, 1, len(proposal.Txs))
+		require.Equal(t, txBzs[0], proposal.Txs[0])
 		require.Equal(t, int64(len(txBzs[0])), proposal.Info.BlockSize)
 		require.Equal(t, uint64(100), proposal.Info.GasLimit)
 		require.Equal(t, 1, len(proposal.Info.TxsByLane))
 		require.Equal(t, uint64(1), proposal.Info.TxsByLane["test"])
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 2, len(block))
-		require.Equal(t, txBzs[0], block[1])
 	})
 
 	t.Run("rejects an update where lane limit is smaller (block size)", func(t *testing.T) {
@@ -281,11 +257,6 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, int64(0), proposal.Info.BlockSize)
 		require.Equal(t, uint64(0), proposal.Info.GasLimit)
 		require.Equal(t, 0, len(proposal.Info.TxsByLane))
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 1, len(block))
 	})
 
 	t.Run("rejects an update where the lane limit is smaller (gas limit)", func(t *testing.T) {
@@ -322,11 +293,6 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, int64(0), proposal.Info.BlockSize)
 		require.Equal(t, 0, len(proposal.Info.TxsByLane))
 		require.Equal(t, uint64(0), proposal.Info.GasLimit)
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 1, len(block))
 	})
 
 	t.Run("rejects an update where the proposal exceeds max block size", func(t *testing.T) {
@@ -358,11 +324,6 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, int64(0), proposal.Info.BlockSize)
 		require.Equal(t, uint64(0), proposal.Info.GasLimit)
 		require.Equal(t, 0, len(proposal.Info.TxsByLane))
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 1, len(block))
 	})
 
 	t.Run("rejects an update where the proposal exceeds max gas limit", func(t *testing.T) {
@@ -394,11 +355,34 @@ func TestUpdateProposal(t *testing.T) {
 		require.Equal(t, int64(0), proposal.Info.BlockSize)
 		require.Equal(t, uint64(0), proposal.Info.GasLimit)
 		require.Equal(t, 0, len(proposal.Info.TxsByLane))
+	})
 
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
+	t.Run("rejects an update where partial gas limit overflows uint64", func(t *testing.T) {
+		proposal := proposals.NewProposal(log.NewNopLogger(), 10000, stdmath.MaxUint64)
+		err := proposal.UpdateProposal(lane, []utils.TxWithInfo{
+			{Hash: "tx1", Size: 10, GasLimit: stdmath.MaxUint64 - 5, TxBytes: []byte("tx1")},
+			{Hash: "tx2", Size: 10, GasLimit: 10, TxBytes: []byte("tx2")},
+		})
+		require.ErrorContains(t, err, "partial proposal consumes too much gas")
+		require.Empty(t, proposal.Txs)
+	})
+
+	t.Run("rejects an update where block gas limit overflows uint64", func(t *testing.T) {
+		proposal := proposals.NewProposal(log.NewNopLogger(), 10000, stdmath.MaxUint64)
+		err := proposal.UpdateProposal(lane, []utils.TxWithInfo{
+			{Hash: "tx1", Size: 10, GasLimit: stdmath.MaxUint64 - 5, TxBytes: []byte("tx1")},
+		})
 		require.NoError(t, err)
-		require.Equal(t, 1, len(block))
+
+		otherlane := mocks.NewLane(t)
+		otherlane.On("Name").Return("test2")
+		otherlane.On("GetMaxBlockSpace").Return(math.LegacyOneDec())
+
+		err = proposal.UpdateProposal(otherlane, []utils.TxWithInfo{
+			{Hash: "tx2", Size: 10, GasLimit: 10, TxBytes: []byte("tx2")},
+		})
+		require.ErrorContains(t, err, "block proposal consumes too much gas")
+		require.Len(t, proposal.Txs, 1)
 	})
 
 	t.Run("can add transactions from multiple lanes", func(t *testing.T) {
@@ -448,18 +432,13 @@ func TestUpdateProposal(t *testing.T) {
 
 		// Ensure that the proposal is not empty.
 		require.Equal(t, 2, len(proposal.Txs))
+		require.Equal(t, txBzs[0], proposal.Txs[0])
+		require.Equal(t, txBzs[1], proposal.Txs[1])
 		require.Equal(t, int64(size), proposal.Info.BlockSize)
 		require.Equal(t, uint64(gasLimit), proposal.Info.GasLimit)
 		require.Equal(t, 2, len(proposal.Info.TxsByLane))
 		require.Equal(t, uint64(1), proposal.Info.TxsByLane["test"])
 		require.Equal(t, uint64(1), proposal.Info.TxsByLane["test2"])
-
-		// Ensure that the proposal can be marshalled.
-		block, err := proposal.GetProposalWithInfo()
-		require.NoError(t, err)
-		require.Equal(t, 3, len(block))
-		require.Equal(t, txBzs[0], block[1])
-		require.Equal(t, txBzs[1], block[2])
 	})
 }
 
@@ -559,7 +538,7 @@ func TestGetLaneLimits(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			proposal := proposals.Proposal{
-				Info: types.ProposalInfo{
+				Info: proposals.ProposalInfo{
 					MaxBlockSize: tc.maxTxBytes,
 					BlockSize:    tc.totalTxBytesUsed,
 					MaxGasLimit:  tc.maxGasLimit,

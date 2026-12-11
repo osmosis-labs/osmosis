@@ -4,11 +4,23 @@ import (
 	"cosmossdk.io/log"
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-
-	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals/types"
 )
 
 type (
+	// ProposalInfo contains metadata about a block proposal built by the lanes.
+	ProposalInfo struct {
+		// TxsByLane maps each lane name to the number of transactions it contributed.
+		TxsByLane map[string]uint64
+		// MaxBlockSize is the upper bound on the block size in bytes.
+		MaxBlockSize int64
+		// MaxGasLimit is the upper bound on the block gas limit.
+		MaxGasLimit uint64
+		// BlockSize is the current size of the proposal in bytes.
+		BlockSize int64
+		// GasLimit is the current gas limit of the proposal.
+		GasLimit uint64
+	}
+
 	// Proposal defines a block proposal type.
 	Proposal struct {
 		Logger log.Logger
@@ -18,7 +30,7 @@ type (
 		// Cache is a cache of the selected transactions in the proposal.
 		Cache map[string]struct{}
 		// Info contains information about the state of the proposal.
-		Info types.ProposalInfo
+		Info ProposalInfo
 	}
 )
 
@@ -35,30 +47,12 @@ func NewProposal(logger log.Logger, maxBlockSize int64, maxGasLimit uint64) Prop
 		Logger: logger,
 		Txs:    make([][]byte, 0),
 		Cache:  make(map[string]struct{}),
-		Info: types.ProposalInfo{
+		Info: ProposalInfo{
 			TxsByLane:    make(map[string]uint64),
 			MaxBlockSize: maxBlockSize,
 			MaxGasLimit:  maxGasLimit,
 		},
 	}
-}
-
-// GetProposalWithInfo returns all of the transactions in the proposal along with information
-// about the lanes that built the proposal.
-//
-// NOTE: This is currently not used in production but likely will be once
-// ABCI 3.0 is released.
-func (p *Proposal) GetProposalWithInfo() ([][]byte, error) {
-	// Marshall the proposal info into the first slot of the proposal.
-	infoBz, err := p.Info.Marshal()
-	if err != nil {
-		return nil, err
-	}
-
-	proposal := [][]byte{infoBz}
-	proposal = append(proposal, p.Txs...)
-
-	return proposal, nil
 }
 
 // GetLaneLimits returns the maximum number of bytes and gas limit that can be

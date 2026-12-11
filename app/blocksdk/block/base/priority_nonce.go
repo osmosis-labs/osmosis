@@ -195,23 +195,6 @@ func DefaultPriorityMempool(extractor signer_extraction.DefaultAdapter) *Priorit
 	return NewPriorityMempool(DefaultPriorityNonceMempoolConfig(), extractor)
 }
 
-// NextSenderTx returns the next transaction for a given sender by nonce order,
-// i.e. the next valid transaction for the sender. If no such transaction exists,
-// nil will be returned.
-func (mp *PriorityNonceMempool[C]) NextSenderTx(sender string) sdk.Tx {
-	senderIndex, ok := mp.senderIndices[sender]
-	if !ok {
-		return nil
-	}
-
-	cursor := senderIndex.Front()
-	if cursor == nil {
-		return nil
-	}
-
-	return mustTx(cursor.Value)
-}
-
 // Insert attempts to insert a Tx into the app-side mempool in O(log n) time,
 // returning an error if unsuccessful. Sender and nonce are derived from the
 // transaction's first signature.
@@ -493,40 +476,6 @@ func (mp *PriorityNonceMempool[C]) Contains(tx sdk.Tx) bool {
 
 	_, ok := mp.scores[txMeta[C]{nonce: nonce, sender: sender}]
 	return ok
-}
-
-func IsEmpty[C comparable](mempool sdkmempool.Mempool) error {
-	mp, ok := mempool.(*PriorityNonceMempool[C])
-	if !ok {
-		return fmt.Errorf("expected *PriorityNonceMempool, got %T", mempool)
-	}
-	if mp.priorityIndex.Len() != 0 {
-		return fmt.Errorf("priorityIndex not empty")
-	}
-
-	countKeys := make([]C, 0, len(mp.priorityCounts))
-	for k := range mp.priorityCounts {
-		countKeys = append(countKeys, k)
-	}
-
-	for _, k := range countKeys {
-		if mp.priorityCounts[k] != 0 {
-			return fmt.Errorf("priorityCounts not zero at %v, got %v", k, mp.priorityCounts[k])
-		}
-	}
-
-	senderKeys := make([]string, 0, len(mp.senderIndices))
-	for k := range mp.senderIndices {
-		senderKeys = append(senderKeys, k)
-	}
-
-	for _, k := range senderKeys {
-		if mp.senderIndices[k].Len() != 0 {
-			return fmt.Errorf("senderIndex not empty for sender %v", k)
-		}
-	}
-
-	return nil
 }
 
 // mustTxMeta asserts the invariant that every key stored in the priority and

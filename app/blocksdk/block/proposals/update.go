@@ -2,6 +2,7 @@ package proposals
 
 import (
 	"fmt"
+	"math/bits"
 
 	"cosmossdk.io/math"
 
@@ -39,6 +40,7 @@ func (p *Proposal) UpdateProposal(lane Lane, partialProposal []utils.TxWithInfo)
 	txs := make([][]byte, len(partialProposal))
 	partialProposalSize := int64(0)
 	partialProposalGasLimit := uint64(0)
+	partialGasOverflow := false
 
 	for index, tx := range partialProposal {
 		p.Logger.Info(
@@ -59,7 +61,11 @@ func (p *Proposal) UpdateProposal(lane Lane, partialProposal []utils.TxWithInfo)
 
 		hashes[tx.Hash] = struct{}{}
 		partialProposalSize += tx.Size
-		partialProposalGasLimit += tx.GasLimit
+		var carry uint64
+		partialProposalGasLimit, carry = bits.Add64(partialProposalGasLimit, tx.GasLimit, 0)
+		if carry != 0 {
+			partialGasOverflow = true
+		}
 		txs[index] = tx.TxBytes
 	}
 
@@ -74,6 +80,12 @@ func (p *Proposal) UpdateProposal(lane Lane, partialProposal []utils.TxWithInfo)
 	}
 
 	// invariant check: Ensure that the partial proposal does not consume too much gas.
+	if partialGasOverflow {
+		return fmt.Errorf(
+			"partial proposal consumes too much gas: overflow > %d",
+			limit.MaxGasLimit,
+		)
+	}
 	if partialProposalGasLimit > limit.MaxGasLimit {
 		return fmt.Errorf(
 			"partial proposal consumes too much gas: %d > %d",
@@ -93,11 +105,12 @@ func (p *Proposal) UpdateProposal(lane Lane, partialProposal []utils.TxWithInfo)
 	}
 
 	// invariant check: Ensure that the lane did not prepare a block proposal that consumes too much gas.
-	updatedGasLimit := p.Info.GasLimit + partialProposalGasLimit
-	if updatedGasLimit > p.Info.MaxGasLimit {
+	updatedGasLimit, carry := bits.Add64(p.Info.GasLimit, partialProposalGasLimit, 0)
+	if carry != 0 || updatedGasLimit > p.Info.MaxGasLimit {
 		return fmt.Errorf(
-			"block proposal consumes too much gas: %d > %d",
-			updatedGasLimit,
+			"block proposal consumes too much gas: %d + %d > %d",
+			p.Info.GasLimit,
+			partialProposalGasLimit,
 			p.Info.MaxGasLimit,
 		)
 	}

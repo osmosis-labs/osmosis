@@ -3,6 +3,7 @@ package mev
 import (
 	"bytes"
 	"fmt"
+	"math/bits"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -201,6 +202,7 @@ func (h *ProposalHandler) VerifyBidBasic(
 
 	totalSize := txInfo.Size
 	totalGasLimit := txInfo.GasLimit
+	gasOverflow := false
 	bundle := make([]sdk.Tx, len(bidInfo.Transactions))
 
 	// Verify size and gas limit of the bundled transactions.
@@ -220,7 +222,11 @@ func (h *ProposalHandler) VerifyBidBasic(
 		}
 
 		totalSize += bundledTxInfo.Size
-		totalGasLimit += bundledTxInfo.GasLimit
+		var carry uint64
+		totalGasLimit, carry = bits.Add64(totalGasLimit, bundledTxInfo.GasLimit, 0)
+		if carry != 0 {
+			gasOverflow = true
+		}
 		bundle[index] = bundledTx
 	}
 
@@ -229,6 +235,13 @@ func (h *ProposalHandler) VerifyBidBasic(
 			"partial proposal is too large: %d > %d",
 			totalSize,
 			limit.MaxTxBytes,
+		)
+	}
+
+	if gasOverflow {
+		return nil, fmt.Errorf(
+			"partial proposal consumes too much gas: overflow > %d",
+			limit.MaxGasLimit,
 		)
 	}
 
