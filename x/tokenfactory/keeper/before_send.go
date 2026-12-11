@@ -125,6 +125,10 @@ func (k Keeper) callBeforeSendListener(context context.Context, from, to sdk.Acc
 
 	ctx := sdk.UnwrapSDKContext(context)
 	for _, coin := range amount {
+		// Only tokenfactory denoms (prefixed with "factory/") can have before-send hooks registered.
+		if !strings.HasPrefix(coin.Denom, types.ModuleDenomPrefix+"/") {
+			continue
+		}
 		cosmwasmAddress := k.GetBeforeSendHook(ctx, coin.Denom)
 		if cosmwasmAddress != "" {
 			cwAddr, err := sdk.AccAddressFromBech32(cosmwasmAddress)

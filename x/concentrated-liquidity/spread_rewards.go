@@ -57,7 +57,7 @@ func (k Keeper) initOrUpdatePositionSpreadRewardAccumulator(ctx sdk.Context, poo
 
 	hasPosition := spreadRewardAccumulator.HasPosition(positionKey)
 
-	spreadRewardGrowthOutside, err := k.getSpreadRewardGrowthOutside(ctx, poolId, lowerTick, upperTick)
+	spreadRewardGrowthOutside, err := k.getSpreadRewardGrowthOutsideWithAccum(ctx, poolId, lowerTick, upperTick, spreadRewardAccumulator)
 	if err != nil {
 		return err
 	}
@@ -105,6 +105,10 @@ func (k Keeper) initOrUpdatePositionSpreadRewardAccumulator(ctx sdk.Context, poo
 // WARNING: this method may mutate the pool, make sure to refetch the pool after calling this method.
 // Currently, the call to GetTickInfo() may mutate state.
 func (k Keeper) getSpreadRewardGrowthOutside(ctx sdk.Context, poolId uint64, lowerTick, upperTick int64) (sdk.DecCoins, error) {
+	return k.getSpreadRewardGrowthOutsideWithAccum(ctx, poolId, lowerTick, upperTick, nil)
+}
+
+func (k Keeper) getSpreadRewardGrowthOutsideWithAccum(ctx sdk.Context, poolId uint64, lowerTick, upperTick int64, poolSpreadRewardAccumulator *accum.AccumulatorObject) (sdk.DecCoins, error) {
 	pool, err := k.getPoolById(ctx, poolId)
 	if err != nil {
 		return sdk.DecCoins{}, err
@@ -121,9 +125,11 @@ func (k Keeper) getSpreadRewardGrowthOutside(ctx sdk.Context, poolId uint64, low
 		return sdk.DecCoins{}, err
 	}
 
-	poolSpreadRewardAccumulator, err := k.GetSpreadRewardAccumulator(ctx, poolId)
-	if err != nil {
-		return sdk.DecCoins{}, err
+	if poolSpreadRewardAccumulator == nil {
+		poolSpreadRewardAccumulator, err = k.GetSpreadRewardAccumulator(ctx, poolId)
+		if err != nil {
+			return sdk.DecCoins{}, err
+		}
 	}
 	poolSpreadRewardGrowth := poolSpreadRewardAccumulator.GetValue()
 
@@ -249,7 +255,7 @@ func (k Keeper) prepareClaimableSpreadRewards(ctx sdk.Context, positionId uint64
 	}
 
 	// Compute the spread reward growth outside of the range between the position's lower and upper ticks.
-	spreadRewardGrowthOutside, err := k.getSpreadRewardGrowthOutside(ctx, position.PoolId, position.LowerTick, position.UpperTick)
+	spreadRewardGrowthOutside, err := k.getSpreadRewardGrowthOutsideWithAccum(ctx, position.PoolId, position.LowerTick, position.UpperTick, spreadRewardAccumulator)
 	if err != nil {
 		return nil, err
 	}

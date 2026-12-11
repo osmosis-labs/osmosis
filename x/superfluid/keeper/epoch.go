@@ -106,12 +106,19 @@ func (k Keeper) distributeSuperfluidGauges(ctx sdk.Context) {
 	gauges := k.ik.GetActiveGauges(ctx)
 
 	// only distribute to active gauges that are for perpetual synthetic denoms
+	// and have remaining coins to distribute. Idle perpetual gauges are skipped
+	// just as in x/incentives to avoid scanning locks and writing incremented
+	// FilledEpochs on empty gauges every epoch.
 	distrGauges := []incentivestypes.Gauge{}
 	for _, gauge := range gauges {
 		// we filter superfluid gauges by using the distributeTo denom in the gauge.
 		// If the denom in the gauge is a synthetic denom, we append the gauge to the gauge list to distribute to.
 		isSynthetic := lockuptypes.IsSyntheticDenom(gauge.DistributeTo.Denom)
 		if isSynthetic && gauge.IsPerpetual {
+			remainCoins, hasNeg := gauge.Coins.SafeSub(gauge.DistributedCoins...)
+			if !hasNeg && remainCoins.Empty() {
+				continue
+			}
 			distrGauges = append(distrGauges, gauge)
 		}
 	}

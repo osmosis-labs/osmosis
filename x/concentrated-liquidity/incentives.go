@@ -72,6 +72,15 @@ func (k Keeper) GetUptimeAccumulators(ctx sdk.Context, poolId uint64) ([]*accum.
 	return accums, nil
 }
 
+// extractUptimeAccumulatorValues extracts the current value of each uptime accumulator.
+func extractUptimeAccumulatorValues(uptimeAccums []*accum.AccumulatorObject) []sdk.DecCoins {
+	uptimeValues := make([]sdk.DecCoins, len(uptimeAccums))
+	for i, uptimeAccum := range uptimeAccums {
+		uptimeValues[i] = uptimeAccum.GetValue()
+	}
+	return uptimeValues
+}
+
 // GetUptimeAccumulatorValues gets the accumulator values for the supported uptimes for the given poolId
 // Returns error if accumulator for the given poolId does not exist.
 func (k Keeper) GetUptimeAccumulatorValues(ctx sdk.Context, poolId uint64) ([]sdk.DecCoins, error) {
@@ -80,12 +89,7 @@ func (k Keeper) GetUptimeAccumulatorValues(ctx sdk.Context, poolId uint64) ([]sd
 		return []sdk.DecCoins{}, err
 	}
 
-	uptimeValues := []sdk.DecCoins{}
-	for _, uptimeAccum := range uptimeAccums {
-		uptimeValues = append(uptimeValues, uptimeAccum.GetValue())
-	}
-
-	return uptimeValues, nil
+	return extractUptimeAccumulatorValues(uptimeAccums), nil
 }
 
 // getInitialUptimeGrowthOppositeDirectionOfLastTraversalForTick returns an array of the initial values
@@ -130,12 +134,26 @@ func (k Keeper) getInitialUptimeGrowthOppositeDirectionOfLastTraversalForTick(ct
 // updateGivenPoolUptimeAccumulatorsToNow is used in swaps for performance reasons to minimize state reads.
 // UpdatePoolUptimeAccumulatorsToNow is used in all other cases.
 func (k Keeper) UpdatePoolUptimeAccumulatorsToNow(ctx sdk.Context, poolId uint64) error {
+	_, _, err := k.updatePoolUptimeAccumulatorsToNowReturnState(ctx, poolId)
+	return err
+}
+
+func (k Keeper) updatePoolUptimeAccumulatorsToNowReturnState(ctx sdk.Context, poolId uint64) (types.ConcentratedPoolExtension, []*accum.AccumulatorObject, error) {
 	pool, err := k.getPoolById(ctx, poolId)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	return k.updatePoolUptimeAccumulatorsToNowWithPool(ctx, pool)
+	uptimeAccums, err := k.GetUptimeAccumulators(ctx, poolId)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := k.updateGivenPoolUptimeAccumulatorsToNow(ctx, pool, uptimeAccums); err != nil {
+		return nil, nil, err
+	}
+
+	return pool, uptimeAccums, nil
 }
 
 func (k Keeper) updatePoolUptimeAccumulatorsToNowWithPool(ctx sdk.Context, pool types.ConcentratedPoolExtension) error {
@@ -196,48 +214,111 @@ func (k Keeper) updateGivenPoolUptimeAccumulatorsToNow(ctx sdk.Context, pool typ
 
 	poolId := pool.GetId()
 
-	// Get relevant pool-level values
-	poolIncentiveRecords, err := k.GetAllIncentiveRecordsForPool(ctx, poolId)
-	if err != nil {
-		return err
-	}
-
-	incentiveScalingFactorForPool, err := k.getIncentiveScalingFactorForPool(ctx, poolId)
-	if err != nil {
-		return err
-	}
-
 	// We optimistically assume that all liquidity on the active tick qualifies and handle
 	// uptime-related checks in forfeiting logic.
-
 	// If there is no share to be incentivized for the current uptime accumulator, we leave it unchanged
+	// and skip reading/writing incentive records.
 	qualifyingLiquidity := pool.GetLiquidity()
 	if !qualifyingLiquidity.LT(oneDec) {
-		for uptimeIndex := range uptimeAccums {
-			// Get relevant uptime-level values
-			curUptimeDuration := types.SupportedUptimes[uptimeIndex]
-			incentivesToAddToCurAccum, updatedPoolRecords, err := calcAccruedIncentivesForAccum(
-				ctx, curUptimeDuration, qualifyingLiquidity, timeElapsedSec, poolIncentiveRecords, poolId, incentiveScalingFactorForPool)
+		poolIncentiveRecords, err := k.GetAllIncentiveRecordsForPool(ctx, poolId)
+		if err != nil {
+			return err
+		}
+
+		if len(poolIncentiveRecords) > 0 {
+			incentiveScalingFactorForPool, err := k.getIncentiveScalingFactorForPool(ctx, poolId)
 			if err != nil {
 				return err
 			}
 
-			// Emit incentives to current uptime accumulator
-			uptimeAccums[uptimeIndex].AddToAccumulator(incentivesToAddToCurAccum)
+			incentivesToAddByUptime := make([]sdk.DecCoins, len(uptimeAccums))
+			dirtyRecords := make([]types.IncentiveRecord, 0, len(poolIncentiveRecords))
+			blockTimeUTC := ctx.BlockTime().UTC()
 
-			// Update pool records (stored in state after loop)
-			poolIncentiveRecords = updatedPoolRecords
+			// Process all M incentive records in a single O(M) pass instead of O(U * M).
+			for i := range poolIncentiveRecords {
+				incentiveRecord := poolIncentiveRecords[i]
+				incentiveRecordBody := incentiveRecord.IncentiveRecordBody
+
+				// Skip incentives that have not started emitting yet.
+				if !incentiveRecordBody.StartTime.UTC().Before(blockTimeUTC) {
+					continue
+				}
+
+				uptimeIndex, err := findUptimeIndex(incentiveRecord.MinUptime)
+				if err != nil || uptimeIndex >= len(uptimeAccums) {
+					continue
+				}
+
+				// Total amount emitted = time elapsed * emission
+				totalEmittedAmount, err := computeTotalIncentivesToEmit(timeElapsedSec, incentiveRecordBody.EmissionRate)
+				if err != nil {
+					emitIncentiveOverflowTelemetry(poolId, incentiveRecord.IncentiveId, timeElapsedSec, incentiveRecordBody.EmissionRate, err)
+					// Silently ignore the truncated incentive record to avoid halting the entire accumulator update.
+					continue
+				}
+
+				// We scale up the emitted amount to avoid truncation to zero
+				// when dividing by the liquidity in the accumulator.
+				scaledTotalEmittedAmount, err := scaleUpTotalEmittedAmount(totalEmittedAmount, incentiveScalingFactorForPool)
+				if err != nil {
+					emitIncentiveOverflowTelemetry(poolId, incentiveRecord.IncentiveId, timeElapsedSec, incentiveRecordBody.EmissionRate, err)
+					// Silently ignore the truncated incentive record to avoid halting the entire accumulator update.
+					continue
+				}
+
+				// Incentives to emit per unit of qualifying liquidity = total emitted / qualifyingLiquidity
+				// Note that we truncate to ensure we do not overdistribute incentives
+				incentivesPerLiquidity := scaledTotalEmittedAmount.QuoTruncate(qualifyingLiquidity)
+				remainingRewards := incentiveRecordBody.RemainingCoin.Amount
+
+				// If total amount emitted does not exceed remaining rewards,
+				if totalEmittedAmount.LTE(remainingRewards) {
+					emitAccumulatorUpdateTelemetry(types.IncentiveTruncationTelemetryName, incentivesPerLiquidity, totalEmittedAmount, poolId, qualifyingLiquidity)
+
+					emittedIncentivesPerLiquidity := sdk.NewDecCoinFromDec(incentiveRecordBody.RemainingCoin.Denom, incentivesPerLiquidity)
+					incentivesToAddByUptime[uptimeIndex] = incentivesToAddByUptime[uptimeIndex].Add(emittedIncentivesPerLiquidity)
+
+					// Update incentive record to reflect the incentives that were emitted
+					incentiveRecord.IncentiveRecordBody.RemainingCoin.Amount = remainingRewards.Sub(totalEmittedAmount)
+				} else {
+					// If there are not enough incentives remaining to be emitted, we emit the remaining rewards.
+					// When the dirty records are set in state, all records with remaining rewards of zero will be cleared.
+					remainingRewardsScaled, err := scaleUpTotalEmittedAmount(remainingRewards, incentiveScalingFactorForPool)
+					if err != nil {
+						ctx.Logger().Info(types.IncentiveOverflowTelemetryName, "pool_id", poolId, "incentive_id", incentiveRecord.IncentiveId, "time_elapsed", timeElapsedSec, "emission_rate", incentiveRecordBody.EmissionRate, "error", err.Error())
+						continue
+					}
+					remainingIncentivesPerLiquidity := remainingRewardsScaled.QuoTruncateMut(qualifyingLiquidity)
+
+					emitAccumulatorUpdateTelemetry(types.IncentiveTruncationTelemetryName, remainingIncentivesPerLiquidity, remainingRewards, poolId, qualifyingLiquidity)
+
+					emittedIncentivesPerLiquidity := sdk.NewDecCoinFromDec(incentiveRecordBody.RemainingCoin.Denom, remainingIncentivesPerLiquidity)
+					incentivesToAddByUptime[uptimeIndex] = incentivesToAddByUptime[uptimeIndex].Add(emittedIncentivesPerLiquidity)
+
+					incentiveRecord.IncentiveRecordBody.RemainingCoin.Amount = osmomath.ZeroDec()
+				}
+
+				dirtyRecords = append(dirtyRecords, incentiveRecord)
+			}
+
+			for uptimeIndex := range uptimeAccums {
+				if !incentivesToAddByUptime[uptimeIndex].IsZero() {
+					uptimeAccums[uptimeIndex].AddToAccumulator(incentivesToAddByUptime[uptimeIndex])
+				}
+			}
+
+			// Update only modified pool incentive records in state.
+			if len(dirtyRecords) > 0 {
+				if err := k.setMultipleIncentiveRecords(ctx, dirtyRecords); err != nil {
+					return err
+				}
+			}
 		}
 	}
 
-	// Update pool incentive records and LastLiquidityUpdate time in state to reflect emitted incentives
-	err = k.setMultipleIncentiveRecords(ctx, poolIncentiveRecords)
-	if err != nil {
-		return err
-	}
-
 	pool.SetLastLiquidityUpdate(ctx.BlockTime())
-	err = k.setPool(ctx, pool)
+	err := k.setPool(ctx, pool)
 	if err != nil {
 		return err
 	}
@@ -417,8 +498,9 @@ func (k Keeper) setIncentiveRecord(ctx sdk.Context, incentiveRecord types.Incent
 
 	// If the remaining amount is zero and the record already exists in state, we delete the record from state.
 	// If the remaining amount is zero and the record doesn't exist in state, we do a no-op.
-	// In all other cases, we update the record in state
-	if store.Has(key) && incentiveRecordBody.RemainingCoin.IsZero() {
+	// In all other cases, we update the record in state.
+	// Check IsZero() before store.Has(key) so active writes avoid an unnecessary KVStore lookup.
+	if incentiveRecordBody.RemainingCoin.IsZero() && store.Has(key) {
 		store.Delete(key)
 	} else if incentiveRecordBody.RemainingCoin.Amount.IsPositive() {
 		osmoutils.MustSet(store, key, &incentiveRecordBody)
@@ -541,6 +623,18 @@ func (k Keeper) GetUptimeGrowthInsideRange(ctx sdk.Context, poolId uint64, lower
 		return []sdk.DecCoins{}, err
 	}
 
+	return k.getUptimeGrowthInsideRangeWithState(ctx, pool, globalUptimeValues, lowerTick, upperTick)
+}
+
+func (k Keeper) getUptimeGrowthInsideRangeWithState(
+	ctx sdk.Context,
+	pool types.ConcentratedPoolExtension,
+	globalUptimeValues []sdk.DecCoins,
+	lowerTick int64,
+	upperTick int64,
+) ([]sdk.DecCoins, error) {
+	poolId := pool.GetId()
+
 	// Get current, lower, and upper ticks
 	currentTick := pool.GetCurrentTick()
 	lowerTickInfo, err := k.GetTickInfo(ctx, poolId, lowerTick)
@@ -596,7 +690,12 @@ func (k Keeper) GetUptimeGrowthOutsideRange(ctx sdk.Context, poolId uint64, lowe
 		return []sdk.DecCoins{}, err
 	}
 
-	uptimeGrowthInside, err := k.GetUptimeGrowthInsideRange(ctx, poolId, lowerTick, upperTick)
+	pool, err := k.getPoolById(ctx, poolId)
+	if err != nil {
+		return []sdk.DecCoins{}, err
+	}
+
+	uptimeGrowthInside, err := k.getUptimeGrowthInsideRangeWithState(ctx, pool, globalUptimeValues, lowerTick, upperTick)
 	if err != nil {
 		return []sdk.DecCoins{}, err
 	}
@@ -619,24 +718,20 @@ func (k Keeper) initOrUpdatePositionUptimeAccumulators(ctx sdk.Context, poolId u
 	// We update accumulators _prior_ to any position-related updates to ensure
 	// past rewards aren't distributed to new liquidity. We also update pool's
 	// LastLiquidityUpdate here.
-	err := k.UpdatePoolUptimeAccumulatorsToNow(ctx, poolId)
+	pool, uptimeAccumulators, err := k.updatePoolUptimeAccumulatorsToNowReturnState(ctx, poolId)
 	if err != nil {
 		return err
 	}
 
-	// Get uptime accumulators for every supported uptime.
-	uptimeAccumulators, err := k.GetUptimeAccumulators(ctx, poolId)
+	globalUptimeValues := extractUptimeAccumulatorValues(uptimeAccumulators)
+	globalUptimeGrowthInsideRange, err := k.getUptimeGrowthInsideRangeWithState(ctx, pool, globalUptimeValues, lowerTick, upperTick)
 	if err != nil {
 		return err
 	}
-	globalUptimeGrowthInsideRange, err := k.GetUptimeGrowthInsideRange(ctx, poolId, lowerTick, upperTick)
-	if err != nil {
-		return err
-	}
-	globalUptimeGrowthOutsideRange, err := k.GetUptimeGrowthOutsideRange(ctx, poolId, lowerTick, upperTick)
-	if err != nil {
-		return err
-	}
+
+	// Lazily compute globalUptimeGrowthOutsideRange in memory only when updating an existing position;
+	// new positions do not need growth outside.
+	var globalUptimeGrowthOutsideRange []sdk.DecCoins
 
 	// Loop through uptime accums for all supported uptimes on the pool and init or update position's records
 	positionName := string(types.KeyPositionId(positionId))
@@ -659,6 +754,13 @@ func (k Keeper) initOrUpdatePositionUptimeAccumulators(ctx sdk.Context, poolId u
 				return err
 			}
 		} else {
+			if globalUptimeGrowthOutsideRange == nil {
+				globalUptimeGrowthOutsideRange, err = osmoutils.SubDecCoinArrays(globalUptimeValues, globalUptimeGrowthInsideRange)
+				if err != nil {
+					return err
+				}
+			}
+
 			// Prep accum since we claim rewards first under the hood before any update (otherwise we would overpay)
 			err := updatePositionToInitValuePlusGrowthOutside(curUptimeAccum, positionName, globalUptimeGrowthOutsideRange[uptimeIndex])
 			if err != nil {
@@ -772,7 +874,7 @@ func (k Keeper) prepareClaimAllIncentivesForPosition(ctx sdk.Context, positionId
 		return sdk.Coins{}, sdk.Coins{}, nil, err
 	}
 
-	err = k.UpdatePoolUptimeAccumulatorsToNow(ctx, position.PoolId)
+	pool, uptimeAccumulators, err := k.updatePoolUptimeAccumulatorsToNowReturnState(ctx, position.PoolId)
 	if err != nil {
 		return sdk.Coins{}, sdk.Coins{}, nil, err
 	}
@@ -785,14 +887,14 @@ func (k Keeper) prepareClaimAllIncentivesForPosition(ctx sdk.Context, positionId
 		return sdk.Coins{}, sdk.Coins{}, nil, types.NegativeDurationError{Duration: positionAge}
 	}
 
-	// Retrieve the uptime accumulators for the position's pool.
-	uptimeAccumulators, err := k.GetUptimeAccumulators(ctx, position.PoolId)
+	// Compute uptime growth outside of the range between lower tick and upper tick
+	// reusing the already-fetched pool and uptime accumulators.
+	globalUptimeValues := extractUptimeAccumulatorValues(uptimeAccumulators)
+	uptimeGrowthInside, err := k.getUptimeGrowthInsideRangeWithState(ctx, pool, globalUptimeValues, position.LowerTick, position.UpperTick)
 	if err != nil {
 		return sdk.Coins{}, sdk.Coins{}, nil, err
 	}
-
-	// Compute uptime growth outside of the range between lower tick and upper tick
-	uptimeGrowthOutside, err := k.GetUptimeGrowthOutsideRange(ctx, position.PoolId, position.LowerTick, position.UpperTick)
+	uptimeGrowthOutside, err := osmoutils.SubDecCoinArrays(globalUptimeValues, uptimeGrowthInside)
 	if err != nil {
 		return sdk.Coins{}, sdk.Coins{}, nil, err
 	}

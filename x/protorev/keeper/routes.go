@@ -22,15 +22,25 @@ type RouteMetaData struct {
 
 // BuildRoutes builds all of the possible arbitrage routes given the tokenIn, tokenOut and poolId that were used in the swap.
 func (k Keeper) BuildRoutes(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64) []RouteMetaData {
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return make([]RouteMetaData, 0)
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+
+	return k.buildRoutesWithInfo(ctx, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints)
+}
+
+func (k Keeper) buildRoutesWithInfo(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) []RouteMetaData {
 	routes := make([]RouteMetaData, 0)
 
 	// Append hot routes if they exist
-	if tokenPairRoutes, err := k.BuildHotRoutes(ctx, tokenIn, tokenOut, poolId); err == nil {
+	if tokenPairRoutes, err := k.buildHotRoutesWithInfo(ctx, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints); err == nil {
 		routes = append(routes, tokenPairRoutes...)
 	}
 
 	// Append highest liquidity routes if they exist
-	if highestLiquidityRoutes, err := k.BuildHighestLiquidityRoutes(ctx, tokenIn, tokenOut, poolId); err == nil {
+	if highestLiquidityRoutes, err := k.buildHighestLiquidityRoutesWithInfo(ctx, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints); err == nil {
 		routes = append(routes, highestLiquidityRoutes...)
 	}
 
@@ -39,26 +49,58 @@ func (k Keeper) BuildRoutes(ctx sdk.Context, tokenIn, tokenOut string, poolId ui
 
 // BuildHotRoutes builds all of the possible arbitrage routes using the hot routes method.
 func (k Keeper) BuildHotRoutes(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64) ([]RouteMetaData, error) {
-	routes := make([]RouteMetaData, 0)
 	// Get all of the routes from the store that match the given tokenIn and tokenOut
 	tokenPairArbRoutes, err := k.GetTokenPairArbRoutes(ctx, tokenIn, tokenOut)
 	if err != nil {
-		return routes, err
+		return make([]RouteMetaData, 0), err
+	}
+	if len(tokenPairArbRoutes.ArbRoutes) == 0 {
+		return make([]RouteMetaData, 0), nil
 	}
 
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return make([]RouteMetaData, 0), nil
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+
+	return k.buildHotRoutesFromArbRoutes(ctx, tokenPairArbRoutes.ArbRoutes, poolId, infoByPoolType, remainingPoolPoints), nil
+}
+
+func (k Keeper) buildHotRoutesWithInfo(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) ([]RouteMetaData, error) {
+	// Get all of the routes from the store that match the given tokenIn and tokenOut
+	tokenPairArbRoutes, err := k.GetTokenPairArbRoutes(ctx, tokenIn, tokenOut)
+	if err != nil {
+		return make([]RouteMetaData, 0), err
+	}
+
+	return k.buildHotRoutesFromArbRoutes(ctx, tokenPairArbRoutes.ArbRoutes, poolId, infoByPoolType, remainingPoolPoints), nil
+}
+
+func (k Keeper) buildHotRoutesFromArbRoutes(ctx sdk.Context, arbRoutes []types.Route, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) []RouteMetaData {
+	routes := make([]RouteMetaData, 0)
 	// Iterate through all of the routes and build hot routes
-	for _, route := range tokenPairArbRoutes.ArbRoutes {
-		if newRoute, err := k.BuildHotRoute(ctx, route, poolId); err == nil {
+	for _, route := range arbRoutes {
+		if newRoute, err := k.buildHotRouteWithInfo(ctx, route, poolId, infoByPoolType, remainingPoolPoints); err == nil {
 			routes = append(routes, newRoute)
 		}
 	}
 
-	return routes, nil
+	return routes
 }
 
 // BuildHotRoute constructs a cyclic arbitrage route given a hot route and swap that should be placed in the hot route.
 func (k Keeper) BuildHotRoute(ctx sdk.Context, route types.Route, poolId uint64) (RouteMetaData, error) {
-	newRoute := make(poolmanagertypes.SwapAmountInRoutes, 0)
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return RouteMetaData{}, err
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+	return k.buildHotRouteWithInfo(ctx, route, poolId, infoByPoolType, remainingPoolPoints)
+}
+
+func (k Keeper) buildHotRouteWithInfo(ctx sdk.Context, route types.Route, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) (RouteMetaData, error) {
+	newRoute := make(poolmanagertypes.SwapAmountInRoutes, 0, len(route.Trades))
 
 	for _, trade := range route.Trades {
 		// 0 is a placeholder for pools swapped on that should be entered into the hot route
@@ -76,7 +118,7 @@ func (k Keeper) BuildHotRoute(ctx sdk.Context, route types.Route, poolId uint64)
 	}
 
 	// Check that the route is valid and update the number of pool points that this route will consume when simulating and executing trades
-	routePoolPoints, err := k.CalculateRoutePoolPoints(ctx, newRoute)
+	routePoolPoints, err := k.calculateRoutePoolPointsWithInfo(ctx, newRoute, infoByPoolType, remainingPoolPoints)
 	if err != nil {
 		return RouteMetaData{}, err
 	}
@@ -91,30 +133,62 @@ func (k Keeper) BuildHotRoute(ctx sdk.Context, route types.Route, poolId uint64)
 // BuildHighestLiquidityRoutes builds cyclic arbitrage routes using the highest liquidity method. The base denoms are sorted by priority
 // and routes are built in a greedy manner.
 func (k Keeper) BuildHighestLiquidityRoutes(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64) ([]RouteMetaData, error) {
-	routes := make([]RouteMetaData, 0)
 	baseDenoms, err := k.GetAllBaseDenoms(ctx)
 	if err != nil {
-		return routes, err
+		return make([]RouteMetaData, 0), err
 	}
+	if len(baseDenoms) == 0 {
+		return make([]RouteMetaData, 0), nil
+	}
+
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return make([]RouteMetaData, 0), nil
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+
+	return k.buildHighestLiquidityRoutesFromBaseDenoms(ctx, baseDenoms, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints), nil
+}
+
+func (k Keeper) buildHighestLiquidityRoutesWithInfo(ctx sdk.Context, tokenIn, tokenOut string, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) ([]RouteMetaData, error) {
+	baseDenoms, err := k.GetAllBaseDenoms(ctx)
+	if err != nil {
+		return make([]RouteMetaData, 0), err
+	}
+
+	return k.buildHighestLiquidityRoutesFromBaseDenoms(ctx, baseDenoms, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints), nil
+}
+
+func (k Keeper) buildHighestLiquidityRoutesFromBaseDenoms(ctx sdk.Context, baseDenoms []types.BaseDenom, tokenIn, tokenOut string, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) []RouteMetaData {
+	routes := make([]RouteMetaData, 0)
 
 	// Iterate through all denoms greedily. When simulating and executing trades, routes that are closer to the beginning of the list
 	// have priority over those that are later in the list. This way we can build routes that are more likely to succeed and bring in
 	// higher profits.
 	for _, baseDenom := range baseDenoms {
-		if newRoute, err := k.BuildHighestLiquidityRoute(ctx, baseDenom, tokenIn, tokenOut, poolId); err == nil {
+		if newRoute, err := k.buildHighestLiquidityRouteWithInfo(ctx, baseDenom, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints); err == nil {
 			routes = append(routes, newRoute)
 		}
 
-		if newRoute, err := k.BuildTwoPoolRoute(ctx, baseDenom, tokenIn, tokenOut, poolId); err == nil {
+		if newRoute, err := k.buildTwoPoolRouteWithInfo(ctx, baseDenom, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints); err == nil {
 			routes = append(routes, newRoute)
 		}
 	}
 
-	return routes, nil
+	return routes
 }
 
 // BuildHighestLiquidityRoute constructs a cyclic arbitrage route that is starts/ends with swapDenom (ex. osmo) given the swap (tokenIn, tokenOut, poolId).
 func (k Keeper) BuildHighestLiquidityRoute(ctx sdk.Context, swapDenom types.BaseDenom, tokenIn, tokenOut string, poolId uint64) (RouteMetaData, error) {
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return RouteMetaData{}, err
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+	return k.buildHighestLiquidityRouteWithInfo(ctx, swapDenom, tokenIn, tokenOut, poolId, infoByPoolType, remainingPoolPoints)
+}
+
+func (k Keeper) buildHighestLiquidityRouteWithInfo(ctx sdk.Context, swapDenom types.BaseDenom, tokenIn, tokenOut string, poolId uint64, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) (RouteMetaData, error) {
 	// Create the first swap for the MultiHopSwap Route
 	entryPoolId, err := k.GetPoolForDenomPair(ctx, swapDenom.Denom, tokenOut)
 	if err != nil {
@@ -143,7 +217,7 @@ func (k Keeper) BuildHighestLiquidityRoute(ctx sdk.Context, swapDenom types.Base
 	newRoute := poolmanagertypes.SwapAmountInRoutes{entryHop, middleHop, exitHop}
 
 	// Check that the route is valid and update the number of pool points that this route will consume when simulating and executing trades
-	routePoolPoints, err := k.CalculateRoutePoolPoints(ctx, newRoute)
+	routePoolPoints, err := k.calculateRoutePoolPointsWithInfo(ctx, newRoute, infoByPoolType, remainingPoolPoints)
 	if err != nil {
 		return RouteMetaData{}, err
 	}
@@ -162,6 +236,22 @@ func (k Keeper) BuildTwoPoolRoute(
 	baseDenom types.BaseDenom,
 	tokenInDenom, tokenOutDenom string,
 	poolId uint64,
+) (RouteMetaData, error) {
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return RouteMetaData{}, err
+	}
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+	return k.buildTwoPoolRouteWithInfo(ctx, baseDenom, tokenInDenom, tokenOutDenom, poolId, infoByPoolType, remainingPoolPoints)
+}
+
+func (k Keeper) buildTwoPoolRouteWithInfo(
+	ctx sdk.Context,
+	baseDenom types.BaseDenom,
+	tokenInDenom, tokenOutDenom string,
+	poolId uint64,
+	infoByPoolType types.InfoByPoolType,
+	remainingPoolPoints uint64,
 ) (RouteMetaData, error) {
 	if baseDenom.Denom != tokenInDenom && baseDenom.Denom != tokenOutDenom {
 		return RouteMetaData{}, fmt.Errorf("base denom (%s) must be either tokenIn (%s) or tokenOut (%s)", baseDenom.Denom, tokenInDenom, tokenOutDenom)
@@ -205,7 +295,7 @@ func (k Keeper) BuildTwoPoolRoute(
 	}
 
 	// Check that the route is valid and update the number of pool points that this route will consume when simulating and executing trades
-	routePoolPoints, err := k.CalculateRoutePoolPoints(ctx, newRoute)
+	routePoolPoints, err := k.calculateRoutePoolPointsWithInfo(ctx, newRoute, infoByPoolType, remainingPoolPoints)
 	if err != nil {
 		return RouteMetaData{}, err
 	}
@@ -220,8 +310,16 @@ func (k Keeper) BuildTwoPoolRoute(
 // CalculateRoutePoolPoints calculates the number of pool points that will be consumed by a route when simulating and executing trades. This
 // is only added to the global pool point counter if the route simulated is minimally profitable i.e. it will make a profit.
 func (k Keeper) CalculateRoutePoolPoints(ctx sdk.Context, route poolmanagertypes.SwapAmountInRoutes) (uint64, error) {
-	// Calculate the number of pool points this route will consume
 	infoByPoolType := k.GetInfoByPoolType(ctx)
+	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return k.calculateRoutePoolPointsWithInfo(ctx, route, infoByPoolType, remainingPoolPoints)
+}
+
+func (k Keeper) calculateRoutePoolPointsWithInfo(ctx sdk.Context, route poolmanagertypes.SwapAmountInRoutes, infoByPoolType types.InfoByPoolType, remainingPoolPoints uint64) (uint64, error) {
+	// Calculate the number of pool points this route will consume
 	totalWeight := uint64(0)
 
 	for _, poolId := range route.PoolIds() {
@@ -259,11 +357,6 @@ func (k Keeper) CalculateRoutePoolPoints(ctx sdk.Context, route poolmanagertypes
 		default:
 			return 0, errors.New("invalid pool type")
 		}
-	}
-
-	remainingPoolPoints, _, err := k.GetRemainingPoolPoints(ctx)
-	if err != nil {
-		return 0, err
 	}
 
 	// If the route consumes more pool points than are available, return an error

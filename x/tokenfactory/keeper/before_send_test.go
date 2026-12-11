@@ -311,3 +311,50 @@ func (s *KeeperTestSuite) TestCallBeforeSendListenerGasConsumption() {
 	gasUsed := gasConsumedAfter - gasConsumedBefore
 	s.Require().Equal(gasUsed, uint64(501435))
 }
+
+// TestBeforeSendShortCircuitNonFactoryDenoms verifies that non-factory denoms
+// skip KVStore lookups completely (0 gas consumed) in BlockBeforeSend and TrackBeforeSend,
+// while factory denoms still look up and invoke registered hooks.
+func (s *KeeperTestSuite) TestBeforeSendShortCircuitNonFactoryDenoms() {
+	s.SkipIfWSL()
+	s.SetupTest()
+
+	// Upload and instantiate no100.wasm hook contract.
+	wasmCode, err := os.ReadFile("./testdata/no100.wasm")
+	s.Require().NoError(err)
+	codeID, _, err := s.contractKeeper.Create(s.Ctx, s.TestAccs[0], wasmCode, nil)
+	s.Require().NoError(err)
+	cosmwasmAddress, _, err := s.contractKeeper.Instantiate(s.Ctx, codeID, s.TestAccs[0], s.TestAccs[0], []byte("{}"), "", sdk.NewCoins())
+	s.Require().NoError(err)
+
+	// Create a factory denom and attach the before-send hook.
+	res, err := s.msgServer.CreateDenom(s.Ctx, types.NewMsgCreateDenom(s.TestAccs[0].String(), "shortcircuit"))
+	s.Require().NoError(err)
+	factoryDenom := res.GetNewTokenDenom()
+
+	_, err = s.msgServer.SetBeforeSendHook(s.Ctx, types.NewMsgSetBeforeSendHook(s.TestAccs[0].String(), factoryDenom, cosmwasmAddress.String()))
+	s.Require().NoError(err)
+
+	hooks := s.App.TokenFactoryKeeper.Hooks()
+
+	// Non-factory denoms must skip KVStore lookup completely (0 gas consumed).
+	nonFactoryCoins := sdk.NewCoins(
+		sdk.NewInt64Coin("gamm/pool/1", 100),
+		sdk.NewInt64Coin("ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2", 100),
+		sdk.NewInt64Coin("uosmo", 100),
+	)
+	gasBefore := s.Ctx.GasMeter().GasConsumed()
+	err = hooks.BlockBeforeSend(s.Ctx, s.TestAccs[0], s.TestAccs[1], nonFactoryCoins)
+	s.Require().NoError(err)
+	s.Require().Equal(gasBefore, s.Ctx.GasMeter().GasConsumed(), "BlockBeforeSend should consume 0 gas for non-factory denoms")
+
+	gasBefore = s.Ctx.GasMeter().GasConsumed()
+	hooks.TrackBeforeSend(s.Ctx, s.TestAccs[0], s.TestAccs[1], nonFactoryCoins)
+	s.Require().Equal(gasBefore, s.Ctx.GasMeter().GasConsumed(), "TrackBeforeSend should consume 0 gas for non-factory denoms")
+
+	// Factory denom must still perform lookup and invoke the hook (rejecting amount 100).
+	gasBefore = s.Ctx.GasMeter().GasConsumed()
+	err = hooks.BlockBeforeSend(s.Ctx, s.TestAccs[0], s.TestAccs[1], sdk.NewCoins(sdk.NewInt64Coin(factoryDenom, 100)))
+	s.Require().Error(err)
+	s.Require().Greater(s.Ctx.GasMeter().GasConsumed(), gasBefore)
+}

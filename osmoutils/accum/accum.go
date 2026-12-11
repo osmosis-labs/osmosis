@@ -216,10 +216,7 @@ func (accum *AccumulatorObject) AddToPositionIntervalAccumulation(name string, n
 
 	// Save current number of shares and unclaimed rewards
 	unclaimedRewards := GetTotalRewards(accum, position)
-	oldNumShares, err := accum.GetPositionSize(name)
-	if err != nil {
-		return err
-	}
+	oldNumShares := position.NumShares
 
 	// Update user's position with new number of shares while moving its unaccrued rewards
 	// into UnclaimedRewards. Starting accumulator value is moved up to accum'scurrent value
@@ -269,10 +266,7 @@ func (accum *AccumulatorObject) RemoveFromPositionIntervalAccumulation(name stri
 
 	// Save current number of shares and unclaimed rewards
 	unclaimedRewards := GetTotalRewards(accum, position)
-	oldNumShares, err := accum.GetPositionSize(name)
-	if err != nil {
-		return err
-	}
+	oldNumShares := position.NumShares
 
 	// Update user's position with new number of shares
 	initOrUpdatePosition(accum, intervalAccumulationPerShare, name, oldNumShares.Sub(numSharesToRemove), unclaimedRewards, position.Options)
@@ -348,10 +342,8 @@ func (accum *AccumulatorObject) DeletePosition(positionName string) (sdk.DecCoin
 		return sdk.DecCoins{}, err
 	}
 
-	remainingRewards, dust, err := accum.ClaimRewards(positionName)
-	if err != nil {
-		return sdk.DecCoins{}, err
-	}
+	totalRewards := GetTotalRewards(accum, position)
+	remainingRewards, dust := totalRewards.TruncateDecimal()
 
 	accum.store.Delete(FormatPositionPrefixKey(accum.name, positionName))
 	accum.totalShares.SubMut(position.NumShares)

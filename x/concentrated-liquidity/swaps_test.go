@@ -3,11 +3,13 @@ package concentrated_liquidity_test
 import (
 	"fmt"
 	"maps"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/osmoutils/accum"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
 	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
 	cl "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity"
@@ -3775,4 +3777,64 @@ func (s *KeeperTestSuite) calculateExpectedTokens(tokenInDenom string, testMaxTi
 		return currentTotal.Add(amt0)
 	}
 	return currentTotal
+}
+
+// TestSwapCrossTickLogic_CachesUptimeAccums verifies that swapCrossTickLogic writes the fetched
+// uptime accumulators back through *uptimeAccums on the first tick crossing so subsequent tick
+// crossings reuse the cached slice and consume fewer KVStore reads (less gas) with identical results.
+func (s *KeeperTestSuite) TestSwapCrossTickLogic_CachesUptimeAccums() {
+	s.SetupTest()
+	clPool := s.PrepareConcentratedPool()
+
+	// Create three sequential ranges above the current tick so crossing multiple ticks in one swap is exercised.
+	s.createPositionAndFundAcc(clPool, DefaultLowerTick, DefaultUpperTick)
+	s.createPositionAndFundAcc(clPool, DefaultUpperTick, DefaultUpperTick+10000)
+	s.createPositionAndFundAcc(clPool, DefaultUpperTick+10000, DefaultUpperTick+20000)
+
+	// Advance block time so uptime accumulator update executes on the first tick crossing.
+	s.Ctx = s.Ctx.WithBlockTime(s.Ctx.BlockTime().Add(time.Minute))
+
+	pool, err := s.App.ConcentratedLiquidityKeeper.GetPoolById(s.Ctx, clPool.GetId())
+	s.Require().NoError(err)
+
+	spreadAccum, err := s.App.ConcentratedLiquidityKeeper.GetSpreadRewardAccumulator(s.Ctx, pool.GetId())
+	s.Require().NoError(err)
+
+	swapStrategy, _, err := s.App.ConcentratedLiquidityKeeper.SetupSwapStrategy(s.Ctx, pool, osmomath.ZeroDec(), USDC, osmomath.ZeroBigDec())
+	s.Require().NoError(err)
+
+	swapState := cl.NewSwapStateForTest(osmomath.NewInt(1_000_000), pool, swapStrategy)
+	nextTickIter := swapStrategy.InitializeNextTickIterator(s.Ctx, pool.GetId(), pool.GetCurrentTick())
+	defer nextTickIter.Close()
+	s.Require().True(nextTickIter.Valid())
+
+	var cachedUptimeAccums []*accum.AccumulatorObject
+
+	// First tick crossing should populate cachedUptimeAccums via *uptimeAccums = uptimeAccumsRaw.
+	tick1, err := types.TickIndexFromBytes(nextTickIter.Key())
+	s.Require().NoError(err)
+	gasBeforeTick1 := s.Ctx.GasMeter().GasConsumed()
+	swapState, err = s.App.ConcentratedLiquidityKeeper.SwapCrossTickLogic(
+		s.Ctx, swapState, swapStrategy, tick1, nextTickIter, pool, spreadAccum, &cachedUptimeAccums, USDC, true,
+	)
+	s.Require().NoError(err)
+	gasTick1 := s.Ctx.GasMeter().GasConsumed() - gasBeforeTick1
+	s.Require().Len(cachedUptimeAccums, len(types.SupportedUptimes))
+
+	// Save the exact accumulator pointers populated on tick 1.
+	firstTickAccumPtrs := append([]*accum.AccumulatorObject(nil), cachedUptimeAccums...)
+
+	// Second tick crossing should reuse cachedUptimeAccums (same pointers, strictly less gas / fewer KVStore reads).
+	s.Require().True(nextTickIter.Valid())
+	tick2, err := types.TickIndexFromBytes(nextTickIter.Key())
+	s.Require().NoError(err)
+	gasBeforeTick2 := s.Ctx.GasMeter().GasConsumed()
+	_, err = s.App.ConcentratedLiquidityKeeper.SwapCrossTickLogic(
+		s.Ctx, swapState, swapStrategy, tick2, nextTickIter, pool, spreadAccum, &cachedUptimeAccums, USDC, true,
+	)
+	s.Require().NoError(err)
+	gasTick2 := s.Ctx.GasMeter().GasConsumed() - gasBeforeTick2
+
+	s.Require().Equal(firstTickAccumPtrs, cachedUptimeAccums)
+	s.Require().Less(gasTick2, gasTick1, "second tick crossing should reuse cached uptime accumulators and consume less gas")
 }

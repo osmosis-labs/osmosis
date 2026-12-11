@@ -259,18 +259,22 @@ func (s *KeeperTestSuite) TestGetPoolTypeGas() {
 
 	createdPoolId := s.CreatePoolFromType(types.Balancer)
 
-	// cache miss
+	// cache miss in ExecModeFinalize should populate the cache
+	finalizeCtx := s.Ctx.WithExecMode(sdk.ExecModeFinalize)
 	s.App.PoolManagerKeeper.ResetCaches()
-	startGas := s.Ctx.GasMeter().GasConsumed()
-	_, err := poolmanagerKeeper.GetPoolType(s.Ctx, createdPoolId)
-	s.Require().NoError(err)
-	endGas := s.Ctx.GasMeter().GasConsumed()
-	cacheMissGas := endGas - startGas
+	s.Require().False(poolmanagerKeeper.IsPoolModuleCached(createdPoolId))
 
-	startGas = s.Ctx.GasMeter().GasConsumed()
-	_, err = poolmanagerKeeper.GetPoolType(s.Ctx, createdPoolId)
+	startGas := finalizeCtx.GasMeter().GasConsumed()
+	_, err := poolmanagerKeeper.GetPoolType(finalizeCtx, createdPoolId)
 	s.Require().NoError(err)
-	endGas = s.Ctx.GasMeter().GasConsumed()
+	endGas := finalizeCtx.GasMeter().GasConsumed()
+	cacheMissGas := endGas - startGas
+	s.Require().True(poolmanagerKeeper.IsPoolModuleCached(createdPoolId))
+
+	startGas = finalizeCtx.GasMeter().GasConsumed()
+	_, err = poolmanagerKeeper.GetPoolType(finalizeCtx, createdPoolId)
+	s.Require().NoError(err)
+	endGas = finalizeCtx.GasMeter().GasConsumed()
 	cacheHitGas := endGas - startGas
 	s.Require().Equal(cacheMissGas, cacheHitGas)
 }

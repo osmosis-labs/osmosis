@@ -1,9 +1,13 @@
 package keeper
 
 import (
+	"errors"
+	"fmt"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/osmoutils"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 )
@@ -106,6 +110,81 @@ func (k Keeper) EstimateMultihopProfit(ctx sdk.Context, inputDenom string, amoun
 	return tokenIn, profit, nil
 }
 
+// cachedRouteHop caches the fetched pool module, pool state, and spread factor for a single hop
+// so binary search iterations in FindMaxProfitForRoute do not re-read pools from KVStore on every iteration.
+// SAFETY: CalcOutAmtGivenIn is read-only across all pool types (Balancer/Stableswap use value receivers,
+// CL runs with updateAccumulators=false on a cacheCtx, CosmWasm executes a read-only query).
+type cachedRouteHop struct {
+	swapModule    poolmanagertypes.PoolModuleI
+	pool          poolmanagertypes.PoolI
+	spreadFactor  osmomath.Dec
+	tokenOutDenom string
+}
+
+func (k Keeper) buildCachedRouteHops(ctx sdk.Context, route poolmanagertypes.SwapAmountInRoutes) ([]cachedRouteHop, error) {
+	if err := route.Validate(); err != nil {
+		return nil, err
+	}
+
+	hops := make([]cachedRouteHop, len(route))
+	for i, step := range route {
+		swapModule, err := k.poolmanagerKeeper.GetPoolModule(ctx, step.PoolId)
+		if err != nil {
+			return nil, err
+		}
+		pool, err := swapModule.GetPool(ctx, step.PoolId)
+		if err != nil {
+			return nil, err
+		}
+		hops[i] = cachedRouteHop{
+			swapModule:    swapModule,
+			pool:          pool,
+			spreadFactor:  pool.GetSpreadFactor(ctx),
+			tokenOutDenom: step.TokenOutDenom,
+		}
+	}
+
+	return hops, nil
+}
+
+func estimateMultihopProfitWithCachedHops(
+	ctx sdk.Context,
+	inputDenom string,
+	amount osmomath.Int,
+	hops []cachedRouteHop,
+) (tokenIn sdk.Coin, profit osmomath.Int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			tokenIn = sdk.Coin{}
+			profit = osmomath.ZeroInt()
+			if isErr, d := osmoutils.IsOutOfGasError(r); isErr {
+				err = fmt.Errorf("function MultihopEstimateOutGivenExactAmountIn failed due to lack of gas: %v", d)
+			} else {
+				err = fmt.Errorf("function MultihopEstimateOutGivenExactAmountIn failed due to internal reason: %v", r)
+			}
+		}
+	}()
+
+	tokenIn = sdk.Coin{Denom: inputDenom, Amount: amount}
+	curTokenIn := tokenIn
+	var tokenOutAmount osmomath.Int
+	for _, hop := range hops {
+		tokenOut, err := hop.swapModule.CalcOutAmtGivenIn(ctx, hop.pool, curTokenIn, hop.tokenOutDenom, hop.spreadFactor)
+		if err != nil {
+			return sdk.Coin{}, osmomath.ZeroInt(), err
+		}
+
+		tokenOutAmount = tokenOut.Amount
+		if !tokenOutAmount.IsPositive() {
+			return sdk.Coin{}, osmomath.ZeroInt(), errors.New("token amount must be positive")
+		}
+
+		curTokenIn = sdk.Coin{Denom: hop.tokenOutDenom, Amount: tokenOutAmount}
+	}
+
+	return tokenIn, tokenOutAmount.Sub(tokenIn.Amount), nil
+}
+
 var oneInt, twoInt = osmomath.OneInt(), osmomath.NewInt(2)
 
 // FindMaxProfitRoute runs a binary search to find the max profit for a given route
@@ -121,10 +200,16 @@ func (k Keeper) FindMaxProfitForRoute(ctx sdk.Context, route RouteMetaData, rema
 	// Input denom used for cyclic arbitrage
 	inputDenom := route.Route[route.Route.Length()-1].TokenOutDenom
 
+	// Fetch pools, modules, and spread factors once for the entire search on this route.
+	cachedHops, err := k.buildCachedRouteHops(ctx, route.Route)
+	if err != nil {
+		return sdk.Coin{}, osmomath.ZeroInt(), err
+	}
+
 	// If a cyclic arb exists with an optimal amount in above our minimum amount in,
 	// then inputting the minimum amount in will result in a profit. So we check for that first.
 	// If there is no profit, then we can return early and not run the binary search.
-	_, minInProfit, err := k.EstimateMultihopProfit(ctx, inputDenom, curLeft.Mul(route.StepSize), route.Route)
+	_, minInProfit, err := estimateMultihopProfitWithCachedHops(ctx, inputDenom, curLeft.Mul(route.StepSize), cachedHops)
 	if err != nil {
 		return sdk.Coin{}, osmomath.ZeroInt(), err
 	} else if minInProfit.LTE(osmomath.ZeroInt()) {
@@ -141,7 +226,7 @@ func (k Keeper) FindMaxProfitForRoute(ctx sdk.Context, route RouteMetaData, rema
 	}
 
 	// Update the search range if the max input amount is too small/large
-	curLeft, curRight, err = k.UpdateSearchRangeIfNeeded(ctx, route, inputDenom, curLeft, curRight)
+	curLeft, curRight, err = k.updateSearchRangeIfNeededWithHops(ctx, route, inputDenom, curLeft, curRight, cachedHops)
 	if err != nil {
 		return sdk.Coin{}, osmomath.ZeroInt(), err
 	}
@@ -152,13 +237,13 @@ func (k Keeper) FindMaxProfitForRoute(ctx sdk.Context, route RouteMetaData, rema
 		curMidPlusOne := curMid.Add(oneInt)
 
 		// Short circuit profit searching if there is an error in the GAMM module
-		tokenInMid, profitMid, err := k.EstimateMultihopProfit(ctx, inputDenom, curMid.Mul(route.StepSize), route.Route)
+		tokenInMid, profitMid, err := estimateMultihopProfitWithCachedHops(ctx, inputDenom, curMid.Mul(route.StepSize), cachedHops)
 		if err != nil {
 			return sdk.Coin{}, osmomath.ZeroInt(), err
 		}
 
 		// Short circuit profit searching if there is an error in the GAMM module
-		tokenInMidPlusOne, profitMidPlusOne, err := k.EstimateMultihopProfit(ctx, inputDenom, curMidPlusOne.Mul(route.StepSize), route.Route)
+		tokenInMidPlusOne, profitMidPlusOne, err := estimateMultihopProfitWithCachedHops(ctx, inputDenom, curMidPlusOne.Mul(route.StepSize), cachedHops)
 		if err != nil {
 			return sdk.Coin{}, osmomath.ZeroInt(), err
 		}
@@ -188,6 +273,16 @@ func (k Keeper) UpdateSearchRangeIfNeeded(
 	inputDenom string,
 	curLeft, curRight osmomath.Int,
 ) (osmomath.Int, osmomath.Int, error) {
+	return k.updateSearchRangeIfNeededWithHops(ctx, route, inputDenom, curLeft, curRight, nil)
+}
+
+func (k Keeper) updateSearchRangeIfNeededWithHops(
+	ctx sdk.Context,
+	route RouteMetaData,
+	inputDenom string,
+	curLeft, curRight osmomath.Int,
+	cachedHops []cachedRouteHop,
+) (osmomath.Int, osmomath.Int, error) {
 	// If there are concentrated liquidity pools in the route, then we may need to reduce the upper bound of the binary search.
 	updatedMax, err := k.CalculateUpperBoundForSearch(ctx, route, inputDenom)
 	if err != nil {
@@ -200,7 +295,7 @@ func (k Keeper) UpdateSearchRangeIfNeeded(
 		return curLeft, updatedMax, nil
 	}
 
-	return k.ExtendSearchRangeIfNeeded(ctx, route, inputDenom, curLeft, curRight, updatedMax)
+	return k.extendSearchRangeIfNeededWithHops(ctx, route, inputDenom, curLeft, curRight, updatedMax, cachedHops)
 }
 
 // CalculateUpperBoundForSearch returns the max amount in that can be used for the binary search
@@ -325,8 +420,25 @@ func (k Keeper) ExtendSearchRangeIfNeeded(
 	inputDenom string,
 	curLeft, curRight, updatedMax osmomath.Int,
 ) (osmomath.Int, osmomath.Int, error) {
-	// Get the profit for the maximum amount in
-	_, maxInProfit, err := k.EstimateMultihopProfit(ctx, inputDenom, curRight.Mul(route.StepSize), route.Route)
+	return k.extendSearchRangeIfNeededWithHops(ctx, route, inputDenom, curLeft, curRight, updatedMax, nil)
+}
+
+func (k Keeper) extendSearchRangeIfNeededWithHops(
+	ctx sdk.Context,
+	route RouteMetaData,
+	inputDenom string,
+	curLeft, curRight, updatedMax osmomath.Int,
+	cachedHops []cachedRouteHop,
+) (osmomath.Int, osmomath.Int, error) {
+	var (
+		maxInProfit osmomath.Int
+		err         error
+	)
+	if cachedHops != nil {
+		_, maxInProfit, err = estimateMultihopProfitWithCachedHops(ctx, inputDenom, curRight.Mul(route.StepSize), cachedHops)
+	} else {
+		_, maxInProfit, err = k.EstimateMultihopProfit(ctx, inputDenom, curRight.Mul(route.StepSize), route.Route)
+	}
 	if err != nil {
 		return osmomath.ZeroInt(), osmomath.ZeroInt(), err
 	}
@@ -334,7 +446,12 @@ func (k Keeper) ExtendSearchRangeIfNeeded(
 	// If the profit for the maximum amount in is still increasing, then we can increase the range of the binary search
 	if maxInProfit.GTE(osmomath.ZeroInt()) {
 		// Get the profit for the maximum amount in + 1
-		_, maxInProfitPlusOne, err := k.EstimateMultihopProfit(ctx, inputDenom, curRight.Add(osmomath.OneInt()).Mul(route.StepSize), route.Route)
+		var maxInProfitPlusOne osmomath.Int
+		if cachedHops != nil {
+			_, maxInProfitPlusOne, err = estimateMultihopProfitWithCachedHops(ctx, inputDenom, curRight.Add(osmomath.OneInt()).Mul(route.StepSize), cachedHops)
+		} else {
+			_, maxInProfitPlusOne, err = k.EstimateMultihopProfit(ctx, inputDenom, curRight.Add(osmomath.OneInt()).Mul(route.StepSize), route.Route)
+		}
 		if err != nil {
 			return osmomath.ZeroInt(), osmomath.ZeroInt(), err
 		}

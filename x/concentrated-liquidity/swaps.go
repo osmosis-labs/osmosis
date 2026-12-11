@@ -87,9 +87,9 @@ func newSwapState(specifiedAmount osmomath.Int, p types.ConcentratedPoolExtensio
 	return SwapState{
 		amountSpecifiedRemaining:                 specifiedAmount.ToLegacyDec(),
 		amountCalculated:                         osmomath.ZeroDec(),
-		sqrtPrice:                                p.GetCurrentSqrtPrice(),
+		sqrtPrice:                                p.GetCurrentSqrtPrice().Clone(),
 		tick:                                     p.GetCurrentTick(),
-		liquidity:                                p.GetLiquidity(),
+		liquidity:                                p.GetLiquidity().Clone(),
 		globalSpreadRewardGrowthPerUnitLiquidity: osmomath.ZeroDec(),
 		globalSpreadRewardGrowth:                 osmomath.ZeroDec(),
 		swapStrategy:                             strategy,
@@ -334,7 +334,12 @@ func (k Keeper) CalcOutAmtGivenIn(
 	spreadFactor osmomath.Dec,
 ) (tokenOut sdk.Coin, err error) {
 	cacheCtx, _ := ctx.CacheContext()
-	swapResult, _, err := k.computeOutAmtGivenIn(cacheCtx, poolI.GetId(), tokenIn, tokenOutDenom, spreadFactor, unboundedPriceLimit, false)
+	var swapResult SwapResult
+	if pool, castErr := asConcentrated(poolI); castErr == nil {
+		swapResult, _, err = k.computeOutAmtGivenInWithPool(cacheCtx, pool, tokenIn, tokenOutDenom, spreadFactor, unboundedPriceLimit, false)
+	} else {
+		swapResult, _, err = k.computeOutAmtGivenIn(cacheCtx, poolI.GetId(), tokenIn, tokenOutDenom, spreadFactor, unboundedPriceLimit, false)
+	}
 	if err != nil {
 		return sdk.Coin{}, err
 	}
@@ -349,30 +354,37 @@ func (k Keeper) CalcInAmtGivenOut(
 	spreadFactor osmomath.Dec,
 ) (sdk.Coin, error) {
 	cacheCtx, _ := ctx.CacheContext()
-	swapResult, _, err := k.computeInAmtGivenOut(cacheCtx, tokenOut, tokenInDenom, spreadFactor, unboundedPriceLimit, poolI.GetId(), false)
+	var (
+		swapResult SwapResult
+		err        error
+	)
+	if pool, castErr := asConcentrated(poolI); castErr == nil {
+		swapResult, _, err = k.computeInAmtGivenOutWithPool(cacheCtx, pool, tokenOut, tokenInDenom, spreadFactor, unboundedPriceLimit, false)
+	} else {
+		swapResult, _, err = k.computeInAmtGivenOut(cacheCtx, tokenOut, tokenInDenom, spreadFactor, unboundedPriceLimit, poolI.GetId(), false)
+	}
 	if err != nil {
 		return sdk.Coin{}, err
 	}
 	return sdk.NewCoin(tokenInDenom, swapResult.AmountIn), nil
 }
 
-func (k Keeper) swapSetup(ctx sdk.Context,
-	poolId uint64,
+func (k Keeper) swapSetupWithPool(ctx sdk.Context,
+	pool types.ConcentratedPoolExtension,
 	tokenInDenom string,
 	tokenOutDenom string,
 	getAccumulators bool,
-) (pool types.ConcentratedPoolExtension, spreadAccum *accum.AccumulatorObject, err error) {
-	pool, err = k.getPoolForSwap(ctx, poolId)
-	if err != nil {
-		return pool, spreadAccum, err
+) (spreadAccum *accum.AccumulatorObject, err error) {
+	if !k.PoolHasPosition(ctx, pool) {
+		return nil, types.NoSpotPriceWhenNoLiquidityError{PoolId: pool.GetId()}
 	}
 	if err := checkDenomValidity(tokenInDenom, tokenOutDenom, pool.GetToken0(), pool.GetToken1()); err != nil {
-		return pool, spreadAccum, err
+		return nil, err
 	}
 	if getAccumulators {
-		spreadAccum, err = k.GetSpreadRewardAccumulator(ctx, poolId)
+		spreadAccum, err = k.GetSpreadRewardAccumulator(ctx, pool.GetId())
 	}
-	return pool, spreadAccum, err
+	return spreadAccum, err
 }
 
 // returns next initialized tick, next initialized tick sqrt price, implied sqrt price target, and error
@@ -417,7 +429,24 @@ func (k Keeper) computeOutAmtGivenIn(
 	priceLimit osmomath.BigDec,
 	updateAccumulators bool,
 ) (swapResult SwapResult, poolUpdates PoolUpdates, err error) {
-	p, spreadRewardAccumulator, err := k.swapSetup(ctx, poolId, tokenInMin.Denom, tokenOutDenom, updateAccumulators)
+	p, err := k.getPoolById(ctx, poolId)
+	if err != nil {
+		return SwapResult{}, PoolUpdates{}, err
+	}
+	return k.computeOutAmtGivenInWithPool(ctx, p, tokenInMin, tokenOutDenom, spreadFactor, priceLimit, updateAccumulators)
+}
+
+func (k Keeper) computeOutAmtGivenInWithPool(
+	ctx sdk.Context,
+	p types.ConcentratedPoolExtension,
+	tokenInMin sdk.Coin,
+	tokenOutDenom string,
+	spreadFactor osmomath.Dec,
+	priceLimit osmomath.BigDec,
+	updateAccumulators bool,
+) (swapResult SwapResult, poolUpdates PoolUpdates, err error) {
+	poolId := p.GetId()
+	spreadRewardAccumulator, err := k.swapSetupWithPool(ctx, p, tokenInMin.Denom, tokenOutDenom, updateAccumulators)
 	if err != nil {
 		return SwapResult{}, PoolUpdates{}, err
 	}
@@ -566,7 +595,24 @@ func (k Keeper) computeInAmtGivenOut(
 	poolId uint64,
 	updateAccumulators bool,
 ) (swapResult SwapResult, poolUpdates PoolUpdates, err error) {
-	p, spreadRewardAccumulator, err := k.swapSetup(ctx, poolId, tokenInDenom, desiredTokenOut.Denom, updateAccumulators)
+	p, err := k.getPoolById(ctx, poolId)
+	if err != nil {
+		return SwapResult{}, PoolUpdates{}, err
+	}
+	return k.computeInAmtGivenOutWithPool(ctx, p, desiredTokenOut, tokenInDenom, spreadFactor, priceLimit, updateAccumulators)
+}
+
+func (k Keeper) computeInAmtGivenOutWithPool(
+	ctx sdk.Context,
+	p types.ConcentratedPoolExtension,
+	desiredTokenOut sdk.Coin,
+	tokenInDenom string,
+	spreadFactor osmomath.Dec,
+	priceLimit osmomath.BigDec,
+	updateAccumulators bool,
+) (swapResult SwapResult, poolUpdates PoolUpdates, err error) {
+	poolId := p.GetId()
+	spreadRewardAccumulator, err := k.swapSetupWithPool(ctx, p, tokenInDenom, desiredTokenOut.Denom, updateAccumulators)
 	if err != nil {
 		return SwapResult{}, PoolUpdates{}, err
 	}
@@ -727,7 +773,7 @@ func (k Keeper) swapCrossTickLogic(ctx sdk.Context,
 			if err != nil {
 				return swapState, err
 			}
-			uptimeAccums = &uptimeAccumsRaw
+			*uptimeAccums = uptimeAccumsRaw
 		}
 
 		if err := k.updateGivenPoolUptimeAccumulatorsToNow(ctx, p, *uptimeAccums); err != nil {
