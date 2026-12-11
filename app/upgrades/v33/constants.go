@@ -13,6 +13,10 @@ import (
 const UpgradeName = "v33"
 
 const (
+	// CrisisStoreKey is the store key of the removed x/crisis module. It is spelled out rather than
+	// imported from x/crisis/types so that the upgrade does not depend on the removed module.
+	CrisisStoreKey = "crisis"
+
 	MainnetChainID = "osmosis-1"
 	// OsmoBurnAddress is the null address used to burn OSMO.
 	OsmoBurnAddress = "osmo1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmcn030"
@@ -32,8 +36,10 @@ var Upgrade = upgrades.Upgrade{
 	UpgradeName:          UpgradeName,
 	CreateUpgradeHandler: CreateUpgradeHandler,
 	StoreUpgrades: store.StoreUpgrades{
-		Added:   []string{},
-		Deleted: []string{},
+		Added: []string{},
+		// x/crisis is removed ahead of cosmos-sdk v0.54, which moves it to contrib. Its store holds
+		// only the MsgVerifyInvariant constant fee.
+		Deleted: []string{CrisisStoreKey},
 	},
 }
 

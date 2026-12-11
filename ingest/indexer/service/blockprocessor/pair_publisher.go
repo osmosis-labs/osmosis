@@ -1,10 +1,7 @@
 package blockprocessor
 
 import (
-	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -41,139 +38,84 @@ func NewPairPublisher(client domain.Publisher, poolManagerKeeper domain.PoolMana
 // Returns error if at least one of the pairs failed to be published.
 // Nil otherwise.
 func (p PairPublisher) PublishPoolPairs(ctx sdk.Context, pools []poolmanagertypes.PoolI, createdPoolIDs map[uint64]commondomain.PoolCreation) error {
-	result := make(chan error, len(pools))
+	ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
 
 	// Use map to cache the taker fee for each denom pair
 	// and avoid querying the chain for the same pair multiple times.
-	mu := sync.RWMutex{}
-	denomPairToTakerFeeMap := map[string]osmomath.Dec{}
+	denomPairToTakerFeeMap := make(map[string]osmomath.Dec)
 
-	// Publish all the pools
-	for _, pool := range pools {
-		go func(pool poolmanagertypes.PoolI, ctx sdk.Context) {
-			// This is to make each go routine have its own gas meter
-			// to avoid race conditions.
-			ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
-
-			denoms := pool.GetPoolDenoms(ctx)
-			// Get spread factor for the pool, note cosmossdk isn't thread safe
-			// so using mutex to make it thread safe.
-			mu.Lock()
-			spreadFactor := pool.GetSpreadFactor(ctx)
-			mu.Unlock()
-			poolID := pool.GetId()
-
-			// Wait for all the pairs to be published
-			publishPairWg := sync.WaitGroup{}
-			// Initial empty error string
-			// We accumulate errors from concurrent publish
-			// goroutines.
-			errStr := atomic.Value{}
-			errStr.Store("")
-
-			for i, denomI := range denoms {
-				// Skip unsupported denoms.
-				if domain.ShouldFilterDenom(denomI) {
-					continue
-				}
-
-				for j := i + 1; j < len(denoms); j++ {
-					denomJ := denoms[j]
-					// Skip unsupported denoms.
-					if domain.ShouldFilterDenom(denomJ) {
-						continue
-					}
-
-					// Retrieve the taker fee for the denom pair if it does not exist in the map
-					takerFeeKey := denomI + keySeparator + denomJ
-					mu.RLock()
-					takerFee, ok := denomPairToTakerFeeMap[takerFeeKey]
-					mu.RUnlock()
-					if !ok {
-						var err error
-						// Get taker fee for the denom pair, note cosmossdk isn't thread safe
-						// so using mutex to make it thread safe.
-						mu.Lock()
-						takerFee, err = p.poolManagerKeeper.GetTradingPairTakerFee(ctx, denomI, denomJ)
-						mu.Unlock()
-						if err != nil {
-							// This error should not happen. As a result, we do not skip it
-							result <- err
-
-							// Continue to the next pair, if any
-							continue
-						}
-
-						mu.Lock()
-						denomPairToTakerFeeMap[takerFeeKey] = takerFee
-						mu.Unlock()
-					}
-
-					// Create pair struct and publish it
-					pair := domain.Pair{
-						PoolID:     poolID,
-						MultiAsset: domain.IsMultiDenom(denoms),
-						Denom0:     denomI,
-						IdxDenom0:  uint8(i),
-						Denom1:     denoms[j],
-						IdxDenom1:  uint8(j),
-						FeeBps:     takerFee.Add(spreadFactor).MulInt64(10000).TruncateInt().Uint64(),
-					}
-					if poolCreation, ok := createdPoolIDs[poolID]; ok {
-						pair.PairCreatedAt = poolCreation.BlockTime
-						pair.PairCreatedAtHeight = uint64(poolCreation.BlockHeight)
-						pair.PairCreatedAtTxnHash = poolCreation.TxnHash
-					}
-
-					publishPairWg.Add(1)
-
-					// Publish the pair in a goroutine
-					// to avoid blocking the loop
-					go func(pair domain.Pair) {
-						defer publishPairWg.Done()
-
-						if pair.IdxDenom0 == pair.IdxDenom1 {
-							curErrStr := errStr.Load()
-							errStr.Store(fmt.Sprintf("%s, denom0 and denom1 index are the same for pair %v", curErrStr, pair))
-							return
-						}
-
-						// Publish the pool pair.
-						if err := p.client.PublishPair(ctx, pair); err != nil {
-							curErrStr := errStr.Load()
-							errStr.Store(fmt.Sprintf("%s, %s", curErrStr, err.Error()))
-						}
-					}(pair)
-				}
-			}
-
-			// Wait for all the pairs to be published
-			publishPairWg.Wait()
-
-			// Load the final error string
-			finalErrorStr, ok := errStr.Load().(string)
-			if !ok {
-				result <- errors.New("failed to parse error when processing pairs")
-				return
-			}
-
-			// Return the accumulated errors
-			if finalErrorStr != "" {
-				result <- errors.New(finalErrorStr)
-				return
-			}
-
-			result <- nil
-		}(pool, ctx)
-	}
-
-	// Wait for all the results
-	for range pools {
-		err := <-result
-		if err != nil {
-			return err
+	// Retain the first error and keep attempting the remaining pairs, so that one failing pair
+	// (e.g. an undecodable taker fee record or a transient publish failure) does not drop
+	// unrelated pairs that would not be retried on a later block.
+	var firstErr error
+	recordErr := func(err error) {
+		if firstErr == nil {
+			firstErr = err
 		}
 	}
 
-	return nil
+	// Read chain state sequentially (Cosmos SDK KVStore/gas meter is not goroutine-safe)
+	// and publish asynchronously via the cached batched PubSub topic.
+	for _, pool := range pools {
+		denoms := pool.GetPoolDenoms(ctx)
+		spreadFactor := pool.GetSpreadFactor(ctx)
+		poolID := pool.GetId()
+		multiAsset := domain.IsMultiDenom(denoms)
+		poolCreation, hasPoolCreation := createdPoolIDs[poolID]
+
+		for i, denomI := range denoms {
+			// Skip unsupported denoms.
+			if domain.ShouldFilterDenom(denomI) {
+				continue
+			}
+
+			for j := i + 1; j < len(denoms); j++ {
+				denomJ := denoms[j]
+				// Skip unsupported denoms.
+				if domain.ShouldFilterDenom(denomJ) {
+					continue
+				}
+
+				// Retrieve the taker fee for the denom pair if it does not exist in the map
+				takerFeeKey := denomI + keySeparator + denomJ
+				takerFee, ok := denomPairToTakerFeeMap[takerFeeKey]
+				if !ok {
+					var err error
+					takerFee, err = p.poolManagerKeeper.GetTradingPairTakerFee(ctx, denomI, denomJ)
+					if err != nil {
+						recordErr(err)
+						continue
+					}
+					denomPairToTakerFeeMap[takerFeeKey] = takerFee
+				}
+
+				// Create pair struct and publish it
+				pair := domain.Pair{
+					PoolID:     poolID,
+					MultiAsset: multiAsset,
+					Denom0:     denomI,
+					IdxDenom0:  uint8(i),
+					Denom1:     denomJ,
+					IdxDenom1:  uint8(j),
+					FeeBps:     takerFee.Add(spreadFactor).MulInt64(10000).TruncateInt().Uint64(),
+				}
+				if hasPoolCreation {
+					pair.PairCreatedAt = poolCreation.BlockTime
+					pair.PairCreatedAtHeight = uint64(poolCreation.BlockHeight)
+					pair.PairCreatedAtTxnHash = poolCreation.TxnHash
+				}
+
+				if pair.IdxDenom0 == pair.IdxDenom1 {
+					recordErr(fmt.Errorf("denom0 and denom1 index are the same for pair %v", pair))
+					continue
+				}
+
+				if err := p.client.PublishPair(ctx, pair); err != nil {
+					recordErr(err)
+				}
+			}
+		}
+	}
+
+	return firstErr
 }

@@ -45,8 +45,6 @@ edit_genesis () {
     dasel put -t string -f $GENESIS '.app_state.bank.denom_metadata.[1].name' -v 'uosmo'
     dasel put -t string -f $GENESIS '.app_state.bank.denom_metadata.[1].symbol' -v 'uosmo'
 
-    # Update crisis module
-    dasel put -t string -f $GENESIS '.app_state.crisis.constant_fee.denom' -v 'uosmo'
 
     # Update gov module
     dasel put -t string -f $GENESIS '.app_state.gov.voting_params.voting_period' -v '60s'

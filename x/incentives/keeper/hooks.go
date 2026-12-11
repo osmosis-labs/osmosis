@@ -31,9 +31,9 @@ func (k Keeper) AfterEpochEnd(ctx sdk.Context, epochIdentifier string, epochNumb
 			return err
 		}
 
-		// begin distribution if it's start time
-		gauges := k.GetUpcomingGauges(ctx)
-		ctx.Logger().Info(fmt.Sprintf("x/incentives AfterEpochEnd, num upcoming gauges %d, %d", len(gauges), ctx.BlockHeight()))
+		// begin distribution for upcoming gauges whose start time <= block time
+		gauges := k.getGaugesFromIterator(ctx, k.UpcomingGaugesIteratorBeforeTime(ctx, ctx.BlockTime()))
+		ctx.Logger().Info(fmt.Sprintf("x/incentives AfterEpochEnd, num upcoming gauges starting %d, %d", len(gauges), ctx.BlockHeight()))
 		for _, gauge := range gauges {
 			if !ctx.BlockTime().Before(gauge.StartTime) {
 				if err := k.moveUpcomingGaugeToActiveGauge(ctx, gauge); err != nil {

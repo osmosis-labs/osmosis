@@ -14,7 +14,7 @@ import (
 )
 
 func OsmosisAppCreator(logger log.Logger, db db.DB) simtypes.AppCreator {
-	return func(homepath string, legacyInvariantPeriod uint, baseappOptions ...func(*baseapp.BaseApp)) simtypes.App {
+	return func(homepath string, _ uint, baseappOptions ...func(*baseapp.BaseApp)) simtypes.App {
 		return app.NewOsmosisApp(
 			logger,
 			db,
@@ -22,7 +22,6 @@ func OsmosisAppCreator(logger log.Logger, db db.DB) simtypes.AppCreator {
 			true, // load latest
 			map[int64]bool{},
 			homepath,
-			legacyInvariantPeriod,
 			emptyAppOptions{},
 			app.EmptyWasmOpts,
 			baseappOptions...)

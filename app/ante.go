@@ -14,6 +14,8 @@ import (
 	ante "github.com/cosmos/cosmos-sdk/x/auth/ante"
 
 	osmoante "github.com/osmosis-labs/osmosis/v32/ante"
+	"github.com/osmosis-labs/osmosis/v32/app/attackerfreeze"
+	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50"
 	v9 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v9"
 
 	corestoretypes "cosmossdk.io/core/store"
@@ -38,9 +40,6 @@ type BlockSDKAnteHandlerParams struct {
 
 // Link to default ante handler used by cosmos sdk:
 // https://github.com/cosmos/cosmos-sdk/blob/v0.43.0/x/auth/ante/ante.go#L41
-// N.B. There is a sister file called `ante_no_seq.go` that is used for e2e testing.
-// It leaves out the `IncrementSequenceDecorator` which is not needed for e2e testing.
-// If you make a change here, make sure to make the same change in `ante_no_seq.go`.
 func NewAnteHandler(
 	appOpts servertypes.AppOptions,
 	wasmConfig wasmtypes.NodeConfig,
@@ -49,12 +48,13 @@ func NewAnteHandler(
 	smartAccountKeeper *smartaccountkeeper.Keeper,
 	bankKeeper txfeestypes.BankKeeper,
 	txFeesKeeper *txfeeskeeper.Keeper,
-	spotPriceCalculator txfeestypes.SpotPriceCalculator,
 	sigGasConsumer ante.SignatureVerificationGasConsumer,
 	signModeHandler *txsigning.HandlerMap,
 	channelKeeper *ibckeeper.Keeper,
 	blockSDKParams BlockSDKAnteHandlerParams,
 	appCodec codec.Codec,
+	recoveryLock *sdk50.Lock,
+	attackerFreeze *attackerfreeze.Freeze,
 ) sdk.AnteHandler {
 	mempoolFeeOptions := txfeestypes.NewMempoolFeeOptions(appOpts)
 	mempoolFeeDecorator := txfeeskeeper.NewMempoolFeeDecorator(*txFeesKeeper, mempoolFeeOptions)
@@ -104,6 +104,12 @@ func NewAnteHandler(
 		wasmkeeper.NewCountTXDecorator(txCounterStoreKey),
 		ante.NewExtensionOptionsDecorator(nil),
 		v9.MsgFilterDecorator{},
+		// Recovery lock: before any fee deduction and before the smart account
+		// circuit breaker, so both signature paths are covered and a rejected
+		// transaction costs nothing.
+		sdk50.Decorator{L: recoveryLock},
+		// Attacker freeze: same placement and reasons as the recovery lock.
+		attackerfreeze.Decorator{F: attackerFreeze},
 		// Use Mempool Fee Decorator from our txfees module instead of default one from auth
 		// https://github.com/cosmos/cosmos-sdk/blob/master/x/auth/middleware/fee.go#L34
 		mempoolFeeDecorator,

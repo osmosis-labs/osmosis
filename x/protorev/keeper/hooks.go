@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"errors"
+	"fmt"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -112,6 +113,17 @@ func (k Keeper) GetComparablePoolLiquidity(ctx sdk.Context, poolId uint64) (comp
 		return osmomath.Int{}, err
 	}
 
+	// A pool can hold fewer than two coins (e.g. a concentrated pool with one-sided liquidity)
+	if len(coins) < 2 {
+		return osmomath.Int{}, fmt.Errorf("pool %d has %d coins, need 2 to compare liquidity", poolId, len(coins))
+	}
+
+	return comparableLiquidityOfCoins(coins[0], coins[1])
+}
+
+// comparableLiquidityOfCoins multiplies the amounts of two pool coins, returning an error instead of
+// panicking when the product does not fit in an osmomath.Int.
+func comparableLiquidityOfCoins(tokenA, tokenB sdk.Coin) (comparableLiquidity osmomath.Int, err error) {
 	// Recover from overflow panic
 	defer func() {
 		if r := recover(); r != nil {
@@ -120,7 +132,7 @@ func (k Keeper) GetComparablePoolLiquidity(ctx sdk.Context, poolId uint64) (comp
 		}
 	}()
 
-	comparableLiquidity = coins[0].Amount.Mul(coins[1].Amount)
+	comparableLiquidity = tokenA.Amount.Mul(tokenB.Amount)
 
 	return comparableLiquidity, nil
 }
