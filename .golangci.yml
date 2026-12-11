@@ -66,6 +66,14 @@ issues:
     - path: app/upgrades/
       linters:
         - forbidigo
+    # Vendored block-sdk (see app/blocksdk/ORIGIN.md) is kept identical to the
+    # source tag; these findings would need behavior changes (panic -> error)
+    # to fix, so they are excluded rather than rewritten.
+    - path: (app/blocksdk|x/auction)/
+      linters:
+        - forcetypeassert
+        - nilnil
+        - thelper
     - linters:
         - staticcheck
       text: "SA1024: cutset contains duplicate characters" # proved to not provide much value, only false positives.
