@@ -5,7 +5,7 @@ import (
 	"time"
 
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctiontypes "github.com/osmosis-labs/osmosis/v32/x/auction/types"
 	"github.com/stretchr/testify/suite"
 
 	"cosmossdk.io/core/appmodule"

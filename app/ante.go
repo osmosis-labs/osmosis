@@ -23,12 +23,12 @@ import (
 	smartaccountante "github.com/osmosis-labs/osmosis/v32/x/smart-account/ante"
 	smartaccountkeeper "github.com/osmosis-labs/osmosis/v32/x/smart-account/keeper"
 
-	auctionkeeper "github.com/skip-mev/block-sdk/v2/x/auction/keeper"
+	auctionkeeper "github.com/osmosis-labs/osmosis/v32/x/auction/keeper"
 
 	txfeeskeeper "github.com/osmosis-labs/osmosis/v32/x/txfees/keeper"
 	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
 
-	auctionante "github.com/skip-mev/block-sdk/v2/x/auction/ante"
+	auctionante "github.com/osmosis-labs/osmosis/v32/x/auction/ante"
 )
 
 // BlockSDKAnteHandlerParams are the parameters necessary to configure the block-sdk antehandlers
