@@ -17,12 +17,20 @@ Changes relative to the source tag are limited to:
   in-repo locations.
 - Protobuf `go_package` options updated and Go code regenerated with this
   repository's proto tooling. Proto package names (`sdk.auction.v1`,
-  `sdk.auction.module.v1`, `sdk.proposals.v1`), message names, field numbers,
+  `sdk.proposals.v1`), message names, field numbers,
   amino names, the module name, store key and key prefixes are unchanged.
 - Packages not reachable from Osmosis were pruned (free lane, block service,
   build-your-own lane, test app, integration tests, network test suites).
   `app/blocksdk/testutils` (including the free lane in `testutils/free`) is
   retained only to support the ported unit tests.
+- The x/auction depinject wiring (`init` registration, `ProvideModule`,
+  `Inputs`/`Outputs`) and its app config proto (`sdk.auction.module.v1`,
+  `api/sdk/auction/module/v1`) were removed; Osmosis wires the keeper manually.
+- Lint fixes that keep behavior: checked type assertions in the priority nonce
+  mempool (`mustTxMeta`/`mustTx` panic with an invariant message on an
+  impossible state), `IsEmpty` returns an error on an unexpected mempool type,
+  `NextSenderTx` returns nil for an empty sender index instead of dereferencing
+  a nil element, and `t.Helper()` in a test helper.
 
 Path mapping:
 
@@ -35,4 +43,3 @@ Path mapping:
 | `lanes/free` (tests only)                       | `app/blocksdk/testutils/free`            |
 | `testutils`                                     | `app/blocksdk/testutils`                 |
 | `x/auction/...`                                 | `x/auction/...`                          |
-| `api/sdk/auction/module/v1`                     | `x/auction/api/module/v1`                |

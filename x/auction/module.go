@@ -6,20 +6,15 @@ import (
 	"fmt"
 
 	"cosmossdk.io/core/appmodule"
-	"cosmossdk.io/depinject"
-	storetypes "cosmossdk.io/store/types"
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/codec"
 	cdctypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/gorilla/mux"
 	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/spf13/cobra"
 
-	modulev1 "github.com/osmosis-labs/osmosis/v32/x/auction/api/module/v1"
 	"github.com/osmosis-labs/osmosis/v32/x/auction/client/cli"
 	"github.com/osmosis-labs/osmosis/v32/x/auction/keeper"
 	"github.com/osmosis-labs/osmosis/v32/x/auction/types"
@@ -108,7 +103,7 @@ func NewAppModule(cdc codec.Codec, keeper keeper.Keeper) AppModule {
 // IsAppModule implements the appmodule.AppModule interface.
 func (am AppModule) IsAppModule() {}
 
-// IsOnePerModuleType implements the depinject.OnePerModuleType interface.
+// IsOnePerModuleType is a marker function just indicates that this is a one-per-module type.
 func (am AppModule) IsOnePerModuleType() {}
 
 // ConsensusVersion implements AppModule/ConsensusVersion.
@@ -142,53 +137,4 @@ func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.Ra
 func (am AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.RawMessage {
 	genState := am.keeper.ExportGenesis(ctx)
 	return cdc.MustMarshalJSON(genState)
-}
-
-func init() {
-	appmodule.Register(
-		&modulev1.Module{},
-		appmodule.Provide(ProvideModule),
-	)
-}
-
-type Inputs struct {
-	depinject.In
-
-	Config *modulev1.Module
-	Cdc    codec.Codec
-	Key    *storetypes.KVStoreKey
-
-	AccountKeeper      types.AccountKeeper
-	BankKeeper         types.BankKeeper
-	DistributionKeeper types.DistributionKeeper
-	StakingKeeper      types.StakingKeeper
-}
-
-type Outputs struct {
-	depinject.Out
-
-	Auctionkeeper keeper.Keeper
-	Module        appmodule.AppModule
-}
-
-func ProvideModule(in Inputs) Outputs {
-	// default to governance authority if not provided
-	authority := authtypes.NewModuleAddress(govtypes.ModuleName)
-	if in.Config.Authority != "" {
-		authority = authtypes.NewModuleAddressOrBech32Address(in.Config.Authority)
-	}
-
-	auctionkeeper := keeper.NewKeeper(
-		in.Cdc,
-		in.Key,
-		in.AccountKeeper,
-		in.BankKeeper,
-		in.DistributionKeeper,
-		in.StakingKeeper,
-		authority.String(),
-	)
-
-	m := NewAppModule(in.Cdc, auctionkeeper)
-
-	return Outputs{Auctionkeeper: auctionkeeper, Module: m}
 }
