@@ -1,7 +1,7 @@
 syntax = "proto3";
 package sdk.proposals.v1;
 
-option go_package = "github.com/skip-mev/block-sdk/block/proposals/types";
+option go_package = "github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/proposals/types";
 
 // ProposalInfo contains the metadata about a given proposal that was built by
 // the block-sdk. This is used to verify and consilidate proposal data across

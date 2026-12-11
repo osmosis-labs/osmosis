@@ -9,7 +9,7 @@ import "cosmos_proto/cosmos.proto";
 import "cosmos/msg/v1/msg.proto";
 import "amino/amino.proto";
 
-option go_package = "github.com/skip-mev/block-sdk/x/auction/types";
+option go_package = "github.com/osmosis-labs/osmosis/v32/x/auction/types";
 
 // Msg defines the x/auction Msg service.
 service Msg {

@@ -6,7 +6,7 @@ import "google/api/annotations.proto";
 import "cosmos/query/v1/query.proto";
 import "sdk/auction/v1/genesis.proto";
 
-option go_package = "github.com/skip-mev/block-sdk/x/auction/types";
+option go_package = "github.com/osmosis-labs/osmosis/v32/x/auction/types";
 
 // Query defines the x/auction querier service.
 service Query {

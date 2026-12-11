@@ -6,7 +6,7 @@ import "cosmos/base/v1beta1/coin.proto";
 import "amino/amino.proto";
 import "cosmos_proto/cosmos.proto";
 
-option go_package = "github.com/skip-mev/block-sdk/x/auction/types";
+option go_package = "github.com/osmosis-labs/osmosis/v32/x/auction/types";
 
 // GenesisState defines the genesis state of the x/auction module.
 message GenesisState { Params params = 1 [ (gogoproto.nullable) = false ]; }
