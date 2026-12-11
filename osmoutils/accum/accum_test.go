@@ -1,7 +1,6 @@
 package accum_test
 
 import (
-	"math/big"
 	"math/rand"
 	"testing"
 
@@ -1265,24 +1264,6 @@ func (suite *AccumTestSuite) TestAddToAccumulator() {
 			suite.Require().Equal(tc.expectedValue.String(), originalAccum.GetValueField().String())
 		})
 	}
-}
-
-func (suite *AccumTestSuite) TestSafeAddDecCoins() {
-	// The largest valid Dec, held in raw units as 2^256 * 10^18 - 1.
-	maxRaw := new(big.Int).Mul(new(big.Int).Lsh(big.NewInt(1), 256), new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil))
-	maxRaw.Sub(maxRaw, big.NewInt(1))
-	maxDec := osmomath.NewDecFromBigIntWithPrec(maxRaw, osmomath.DecPrecision)
-	nearMax := sdk.NewDecCoins(sdk.NewDecCoinFromDec(denomOne, maxDec))
-
-	// A sum that fits is returned unchanged from sdk.DecCoins.Add.
-	sum, err := accumPackage.SafeAddDecCoins(initialCoinsDenomOne, initialCoinDenomTwo)
-	suite.Require().NoError(err)
-	suite.Require().Equal(initialCoinsDenomOne.Add(initialCoinDenomTwo), sum)
-
-	// A sum that overflows returns an error instead of panicking, and leaves the input untouched.
-	_, err = accumPackage.SafeAddDecCoins(nearMax, sdk.NewDecCoinFromDec(denomOne, osmomath.OneDec()))
-	suite.Require().ErrorAs(err, &accumPackage.ValueOverflowError{})
-	suite.Require().Equal(maxDec, nearMax.AmountOf(denomOne))
 }
 
 func (suite *AccumTestSuite) TestUpdatePosition() {

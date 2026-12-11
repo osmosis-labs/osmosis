@@ -307,7 +307,7 @@ func calcAccruedIncentivesForAccum(
 
 		// if total amount emitted does not exceed remaining rewards,
 		if totalEmittedAmount.LTE(remainingRewards) {
-			newAccumValue, err := accum.SafeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
+			newAccumValue, err := safeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
 			if err != nil {
 				emitIncentiveOverflowTelemetry(poolID, incentiveRecord.IncentiveId, timeElapsed, incentiveRecordBody.EmissionRate, err)
 				// Skip records whose emission does not fit in the accumulator.
@@ -342,7 +342,7 @@ func calcAccruedIncentivesForAccum(
 
 			emittedIncentivesPerLiquidity = sdk.NewDecCoinFromDec(incentiveRecordBody.RemainingCoin.Denom, remainingIncentivesPerLiquidity)
 
-			newAccumValue, err := accum.SafeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
+			newAccumValue, err := safeAddDecCoins(accumValue, emittedIncentivesPerLiquidity)
 			if err != nil {
 				emitIncentiveOverflowTelemetry(poolID, incentiveRecord.IncentiveId, timeElapsed, incentiveRecordBody.EmissionRate, err)
 				// Skip records whose emission does not fit in the accumulator.
@@ -377,6 +377,20 @@ func scaleUpTotalEmittedAmount(totalEmittedAmount osmomath.Dec, scalingFactor os
 	}()
 
 	return totalEmittedAmount.MulTruncate(scalingFactor), nil
+}
+
+// safeAddDecCoins returns a + b. Unlike sdk.DecCoins.Add, it returns an error instead of panicking
+// when a resulting amount would exceed the range of a Dec. Neither input is mutated.
+// Callers use it to check that an increment fits in an uptime accumulator before adding it.
+func safeAddDecCoins(a sdk.DecCoins, b ...sdk.DecCoin) (sum sdk.DecCoins, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			sum = nil
+			err = types.IncentiveAccumulatorOverflowError{PanicMessage: fmt.Sprintf("%v", r)}
+		}
+	}()
+
+	return a.Add(b...), nil
 }
 
 // scaleDownIncentiveAmount scales down the incentive amount by the scaling factor.
@@ -957,7 +971,7 @@ func (k Keeper) redepositForfeitedIncentives(ctx sdk.Context, position model.Pos
 			decCoinToAdd := sdk.NewDecCoinFromDec(forfeitedCoin.Denom, forfeitedAmountPerLiquidity)
 
 			// If the accumulator cannot hold this coin, it goes to the community pool instead.
-			newAccumValue, err := accum.SafeAddDecCoins(accumValueAfterAdd, decCoinToAdd)
+			newAccumValue, err := safeAddDecCoins(accumValueAfterAdd, decCoinToAdd)
 			if err != nil {
 				overflowedScaledIncentives = append(overflowedScaledIncentives, forfeitedCoin)
 				continue

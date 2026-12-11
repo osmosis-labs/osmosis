@@ -801,6 +801,14 @@ func (e IncentiveScalingFactorOverflowError) Error() string {
 	return fmt.Sprintf("totalEmittedAmount is too high, causing overflow when applying scaling factor: %s", e.PanicMessage)
 }
 
+type IncentiveAccumulatorOverflowError struct {
+	PanicMessage string
+}
+
+func (e IncentiveAccumulatorOverflowError) Error() string {
+	return fmt.Sprintf("uptime accumulator value addition overflowed: %s", e.PanicMessage)
+}
+
 type IncentiveEmissionOvrflowError struct {
 	PanicMessage string
 }

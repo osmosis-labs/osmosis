@@ -49,11 +49,3 @@ type NegativeRewardsAdditionError struct {
 func (e NegativeRewardsAdditionError) Error() string {
 	return fmt.Sprintf("Attempted to add negative rewards to position %s of the accumulator %s", e.PositionName, e.AccumName)
 }
-
-type ValueOverflowError struct {
-	PanicMessage string
-}
-
-func (e ValueOverflowError) Error() string {
-	return fmt.Sprintf("accumulator value addition overflowed: %s", e.PanicMessage)
-}
