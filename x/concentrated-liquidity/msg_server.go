@@ -148,9 +148,19 @@ func (server msgServer) CollectIncentives(goCtx context.Context, msg *types.MsgC
 	totalCollectedIncentives := sdk.NewCoins()
 	totalForefeitedIncentives := sdk.NewCoins()
 	for _, positionId := range msg.PositionIds {
-		collectedIncentives, forfeitedIncentives, _, err := server.keeper.collectIncentives(ctx, sender, positionId)
+		collectedIncentives, forfeitedIncentives, scaledForfeitedIncentivesByUptime, err := server.keeper.collectIncentives(ctx, sender, positionId)
 		if err != nil {
 			return nil, err
+		}
+		// Redeposit forfeited incentives into the pool, as WithdrawPosition does.
+		if hasScaledForfeitedIncentives(scaledForfeitedIncentivesByUptime) {
+			position, err := server.keeper.GetPosition(ctx, positionId)
+			if err != nil {
+				return nil, err
+			}
+			if err := server.keeper.redepositForfeitedIncentives(ctx, position, scaledForfeitedIncentivesByUptime, forfeitedIncentives); err != nil {
+				return nil, err
+			}
 		}
 		totalCollectedIncentives = totalCollectedIncentives.Add(collectedIncentives...)
 		totalForefeitedIncentives = totalForefeitedIncentives.Add(forfeitedIncentives...)
