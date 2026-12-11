@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"math/big"
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -122,7 +123,9 @@ func (s *KeeperTestSuite) TestDistribute() {
 		gauges               []perpGaugeDesc
 		poolCoins            sdk.Coins
 		changeRewardReceiver []changeRewardReceiver
-		expectedRewards      []sdk.Coins
+		// lock IDs whose reward receiver is set to a module account
+		blockedRewardReceiverLocks []uint64
+		expectedRewards            []sdk.Coins
 	}{
 		// gauge 1 gives 3k coins. three locks, all eligible. 1k coins per lock.
 		// 1k should go to oneLockupUser and 2k to twoLockupUser.
@@ -296,6 +299,25 @@ func (s *KeeperTestSuite) TestDistribute() {
 			gauges:          []perpGaugeDesc{defaultGaugeNonBaseDenom, doubleLengthGauge},
 			expectedRewards: []sdk.Coins{noRewardCoins, threeKRewardCoins},
 		},
+		// One unit of the first gauge's denom is worth more than the min value, so the swap estimate of the min value
+		// errors (its output truncates to zero). Every positive amount of the denom is then distributable.
+		// gauge 1 gives 3k bar: 600 to oneLockupUser, 2400 to twoLockupUserDoubleAmt. gauge 2 gives 3k to twoLockupUserDoubleAmt.
+		{
+			name:            "Non base denom worth more than the min value per unit is distributed",
+			users:           []userLocks{oneLockupUser, twoLockupUserDoubleAmt},
+			gauges:          []perpGaugeDesc{defaultGaugeNonBaseDenom, doubleLengthGauge},
+			poolCoins:       sdk.NewCoins(sdk.NewCoin(defaultRewardDenom, osmomath.NewInt(1_000_000)), sdk.NewCoin(nonBaseDenom, osmomath.NewInt(1))),
+			expectedRewards: []sdk.Coins{sdk.NewCoins(sdk.NewInt64Coin(nonBaseDenom, 600)), sdk.NewCoins(sdk.NewInt64Coin(nonBaseDenom, 2400)).Add(threeKRewardCoins...)},
+		},
+		// gauge 1 gives 3k coins. three locks, all eligible. 1k coins per lock.
+		// The first lock's reward receiver is a module account, so its rewards go to its owner.
+		{
+			name:                       "Blocked reward receiver: rewards go to the lock owner",
+			users:                      []userLocks{oneLockupUser, twoLockupUser},
+			gauges:                     []perpGaugeDesc{defaultGauge},
+			blockedRewardReceiverLocks: []uint64{1},
+			expectedRewards:            []sdk.Coins{oneKRewardCoins, twoKRewardCoins},
+		},
 	}
 	for _, tc := range tests {
 		s.SetupTest()
@@ -314,6 +336,14 @@ func (s *KeeperTestSuite) TestDistribute() {
 		// set up reward receiver if not nil
 		if len(tc.changeRewardReceiver) != 0 {
 			s.SetupChangeRewardReceiver(tc.changeRewardReceiver, addrs)
+		}
+		for _, lockId := range tc.blockedRewardReceiverLocks {
+			lock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lockId)
+			s.Require().NoError(err)
+			blockedAddr := s.App.AccountKeeper.GetModuleAddress(distrtypes.ModuleName)
+			s.Require().True(s.App.BankKeeper.BlockedAddr(blockedAddr))
+			err = s.App.LockupKeeper.SetLockRewardReceiverAddress(s.Ctx, lockId, lock.OwnerAddress(), blockedAddr.String())
+			s.Require().NoError(err)
 		}
 
 		// if test requires it, set up a pool with the baseDenom and the underlying reward denom
@@ -556,7 +586,7 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 		authorizedUptime   bool
 
 		// expected
-		expectErr                              bool
+		expectSkipped                          bool
 		expectedDistributions                  sdk.Coins
 		expectedRemainingAmountIncentiveRecord []osmomath.Dec
 	}
@@ -570,7 +600,7 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 		numEpochsPaidOver: 1,
 		poolId:            defaultCLPool,
 		authorizedUptime:  false,
-		expectErr:         false,
+		expectSkipped:     false,
 
 		expectedDistributions:                  sdk.NewCoins(fiveKRewardCoins),
 		expectedRemainingAmountIncentiveRecord: []osmomath.Dec{osmomath.NewDec(defaultAmount)},
@@ -639,10 +669,14 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 		return tc
 	}
 
-	withError := func(tc test) test {
-		tc.expectErr = true
+	withSkipped := func(tc test) test {
+		tc.expectSkipped = true
 		return tc
 	}
+
+	// The other coin has 1 unit over 2 epochs: nothing of it is distributed in the first epoch.
+	dustCoinTest := withNumEpochs(defaultTest, 2)
+	dustCoinTest.gaugeCoins = sdk.NewCoins(fiveKRewardCoins, sdk.NewInt64Coin(otherDenom, 1))
 
 	tests := map[string]test{
 		"non-perpetual, 1 coin, paid over 1 epoch":   defaultTest,
@@ -674,8 +708,10 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 		"non-perpetual, 2 coins, paid over 3 epochs, zero uptime": withUnauthorizedUptime(withNumEpochs(withGaugeCoins(defaultTest, defaultBothCoins), 3), 0),
 		"perpetual, 2 coins, zero uptime":                         withUnauthorizedUptime(withIsPerpetual(withGaugeCoins(defaultTest, defaultBothCoins), true), 0),
 
-		"error: balancer pool id": withError(withPoolId(defaultTest, defaultBalancerPool)),
-		"error: inactive gauge":   withError(withNumEpochs(defaultTest, 0)),
+		"non-perpetual, coin below remaining epochs is not distributed": dustCoinTest,
+
+		"skipped: balancer pool id": withSkipped(withPoolId(defaultTest, defaultBalancerPool)),
+		"skipped: inactive gauge":   withSkipped(withNumEpochs(defaultTest, 0)),
 	}
 
 	for name, tc := range tests {
@@ -719,10 +755,12 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 			// System under test.
 			totalDistributedCoins, err := s.App.IncentivesKeeper.Distribute(s.Ctx, gauges)
 
-			if tc.expectErr {
-				s.Require().Error(err)
+			s.Require().NoError(err)
+			if tc.expectSkipped {
+				// The gauge that cannot be distributed is left unchanged.
+				s.Require().True(totalDistributedCoins.Empty())
+				s.ValidateNotDistributedGauge(externalGauge.Id)
 			} else {
-				s.Require().NoError(err)
 
 				// check the totalAmount of tokens distributed, for both lock gauges and CL pool gauges
 				s.Require().Equal(tc.expectedDistributions.String(), totalDistributedCoins.String())
@@ -755,6 +793,46 @@ func (s *KeeperTestSuite) TestDistribute_ExternalIncentives_NoLock() {
 			}
 		})
 	}
+}
+
+// TestDistribute_SkipsGaugeThatCannotBePaid checks that a gauge whose distribution fails is left unchanged and
+// stays active, while the other gauges are still distributed.
+func (s *KeeperTestSuite) TestDistribute_SkipsGaugeThatCannotBePaid() {
+	s.SetupTest()
+	blockTime := time.Unix(123456789, 0)
+	s.Ctx = s.Ctx.WithBlockTime(blockTime)
+	clPool := s.PrepareConcentratedPool()
+	balancerPoolID := s.PrepareBalancerPool()
+	s.Ctx = s.Ctx.WithBlockTime(blockTime.Add(time.Hour))
+
+	coins := sdk.NewCoins(sdk.NewInt64Coin(defaultRewardDenom, 5000))
+	failingDistrTo := lockuptypes.QueryCondition{LockQueryType: lockuptypes.NoLock, Duration: time.Hour}
+	distrTo := lockuptypes.QueryCondition{LockQueryType: lockuptypes.NoLock}
+
+	// A NoLock gauge linked to a balancer pool cannot be distributed.
+	failingGauge := s.createGaugeNoRestrictions(false, coins, failingDistrTo, s.Ctx.BlockTime(), 1, clPool.GetId())
+	s.Require().NoError(s.App.PoolIncentivesKeeper.SetPoolGaugeIdInternalIncentive(s.Ctx, balancerPoolID, failingDistrTo.Duration, failingGauge.Id))
+	// createGaugeNoRestrictions does not advance the last gauge ID.
+	s.App.IncentivesKeeper.SetLastGaugeID(s.Ctx, failingGauge.Id)
+	gauge := s.createGaugeNoRestrictions(false, coins, distrTo, s.Ctx.BlockTime(), 1, clPool.GetId())
+	for _, g := range []types.Gauge{failingGauge, gauge} {
+		s.Require().NoError(s.App.IncentivesKeeper.MoveUpcomingGaugeToActiveGauge(s.Ctx, g))
+	}
+
+	distributed, err := s.App.IncentivesKeeper.Distribute(s.Ctx, []types.Gauge{failingGauge, gauge})
+	s.Require().NoError(err)
+	s.Require().Equal(coins.String(), distributed.String())
+
+	s.ValidateNotDistributedGauge(failingGauge.Id)
+	s.ValidateDistributedGauge(gauge.Id, 1, coins)
+
+	// The gauge paid over one epoch is finished. The failing gauge is not, as it has not distributed.
+	activeGaugeIDs := []uint64{}
+	for _, activeGauge := range s.App.IncentivesKeeper.GetActiveGauges(s.Ctx) {
+		activeGaugeIDs = append(activeGaugeIDs, activeGauge.Id)
+	}
+	s.Require().Contains(activeGaugeIDs, failingGauge.Id)
+	s.Require().NotContains(activeGaugeIDs, gauge.Id)
 }
 
 // TestSyntheticDistribute tests that when the distribute command is executed on a provided gauge
@@ -1808,6 +1886,8 @@ func (s *KeeperTestSuite) TestSyncVolumeSplitGroup() {
 
 func (s *KeeperTestSuite) TestSyncGroupWeights() {
 	defaultVolumeOverwrite := []osmomath.Int{defaultVolumeAmount, defaultVolumeAmount}
+	// 2^256 - 1
+	maxIntVolume := osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 	tests := map[string]struct {
 		groupToSync     types.Group
 		volumeOverwrite []osmomath.Int
@@ -1834,6 +1914,24 @@ func (s *KeeperTestSuite) TestSyncGroupWeights() {
 
 			// No error occurs, implying that we fall back to the previous weights
 			expectedError: nil,
+		},
+		"pool volume since last sync too large to sum - pool gets zero weight, the rest of the group syncs": {
+			groupToSync: withSplittingPolicy(defaultGroup, types.ByVolume),
+
+			// The two volume deltas (800 and max Int - 200) sum to more than max Int.
+			volumeOverwrite: []osmomath.Int{osmomath.NewInt(1000), maxIntVolume},
+
+			expectedSyncedGroup: types.Group{
+				GroupGaugeId: defaultGroup.GroupGaugeId,
+				InternalGaugeInfo: types.InternalGaugeInfo{
+					TotalWeight: osmomath.NewInt(800),
+					GaugeRecords: []types.InternalGaugeRecord{
+						{GaugeId: defaultGaugeRecordOneRecord.GaugeId, CurrentWeight: osmomath.NewInt(800), CumulativeWeight: osmomath.NewInt(1000)},
+						{GaugeId: defaultGaugeRecordTwoRecords.GaugeId, CurrentWeight: osmomath.ZeroInt(), CumulativeWeight: maxIntVolume},
+					},
+				},
+				SplittingPolicy: types.ByVolume,
+			},
 		},
 
 		// Error catching
@@ -2054,12 +2152,23 @@ func (s *KeeperTestSuite) TestAllocateAcrossGauges() {
 		return expectedGaugeDistributions
 	}
 
+	// A group whose only internal gauge is the balancer pool gauge.
+	balancerRecordGroup := types.Group{
+		GroupGaugeId: 6,
+		InternalGaugeInfo: types.InternalGaugeInfo{
+			TotalWeight:  defaultGaugeRecordTwoRecords.CurrentWeight,
+			GaugeRecords: []types.InternalGaugeRecord{defaultGaugeRecordTwoRecords},
+		},
+		SplittingPolicy: types.ByVolume,
+	}
+
 	tests := map[string]struct {
 		groups []groupConfig
 		// index 0 for clPool, index 1 for balancer pool
 		volumeToSet []osmomath.Int
 
-		expectedError error
+		// finishes the first internal gauge of the first group, so that adding coins to it fails.
+		finishUnderlyingGauge bool
 	}{
 		"no groups": {
 			groups: []groupConfig{},
@@ -2219,19 +2328,36 @@ func (s *KeeperTestSuite) TestAllocateAcrossGauges() {
 			volumeToSet: balancerAndCLVolumeConfig,
 		},
 
-		///////////////// error cases
+		///////////////// failing groups are skipped
 
-		"12: invalid underlying group gauge (cannot add to finished pool gauge)": {
+		"12: group that cannot be allocated (finished pool gauge) is skipped, the other group still allocates": {
 			groups: []groupConfig{
 				{
 					group:      singleRecordGroup,
 					groupGauge: defaultPerpetualGauge,
+
+					expectedSkipped: true,
+				},
+				{
+					group:      balancerRecordGroup,
+					groupGauge: withGaugeId(deepCopyGauge(defaultPerpetualGauge), 6),
+				},
+			},
+
+			volumeToSet: balancerAndCLVolumeConfig,
+
+			finishUnderlyingGauge: true,
+		},
+
+		"13: group coins without a protorev route are still allocated to the internal gauges": {
+			groups: []groupConfig{
+				{
+					group:      singleRecordGroup,
+					groupGauge: withCoinsToDistribute(deepCopyGauge(defaultPerpetualGauge), sdk.NewCoins(sdk.NewInt64Coin("unroutable", 1_000_000)), emptyCoins),
 				},
 			},
 
 			volumeToSet: balancerOnlyVolumeConfig,
-
-			expectedError: types.UnexpectedFinishedGaugeError{GaugeId: singleRecordGroup.InternalGaugeInfo.GaugeRecords[0].GaugeId},
 		},
 	}
 
@@ -2248,8 +2374,7 @@ func (s *KeeperTestSuite) TestAllocateAcrossGauges() {
 			clPool := s.PrepareConcentratedPool()
 			balPoolId := s.PrepareBalancerPool()
 
-			// The only error is when the underlying pool gauge is finished.
-			if tc.expectedError != nil {
+			if tc.finishUnderlyingGauge {
 				s.Ctx = s.Ctx.WithBlockTime(baseTime.Add(1 * time.Hour))
 
 				poolGaugeID := tc.groups[0].group.InternalGaugeInfo.GaugeRecords[0].GaugeId
@@ -2289,12 +2414,6 @@ func (s *KeeperTestSuite) TestAllocateAcrossGauges() {
 
 			// --- System under test ---
 			err = incentivesKeeper.AllocateAcrossGauges(s.Ctx, inputGroups)
-
-			if tc.expectedError != nil {
-				s.Require().Error(err)
-				s.Require().ErrorIs(err, tc.expectedError)
-				return
-			}
 			s.Require().NoError(err)
 
 			for _, groupConfig := range tc.groups {

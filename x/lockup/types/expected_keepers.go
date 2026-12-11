@@ -20,6 +20,8 @@ type BankKeeper interface {
 	SendCoinsFromAccountToModule(ctx context.Context, senderAddr sdk.AccAddress, recipientModule string, amt sdk.Coins) error
 
 	BurnCoins(ctx context.Context, name string, amt sdk.Coins) error
+
+	BlockedAddr(addr sdk.AccAddress) bool
 }
 
 type CommunityPoolKeeper interface {

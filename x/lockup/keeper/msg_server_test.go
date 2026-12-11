@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 )
 
 func (s *KeeperTestSuite) TestMsgLockTokens() {
@@ -465,6 +466,7 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 		isOwner                      bool
 		isRewardReceiverAddressOwner bool
 		isLockOwner                  bool
+		isRewardReceiverBlocked      bool
 	}
 
 	tests := []struct {
@@ -502,6 +504,16 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 			expectPass:  false,
 			expectedErr: types.ErrNotLockOwner,
 		},
+		{
+			name: "error: reward receiver is a module account",
+			param: param{
+				isOwner:                 true,
+				isLockOwner:             true,
+				isRewardReceiverBlocked: true,
+			},
+			expectPass:  false,
+			expectedErr: types.ErrRewardReceiverBlocked,
+		},
 	}
 
 	for _, test := range tests {
@@ -528,6 +540,9 @@ func (s *KeeperTestSuite) TestSetRewardReceiverAddress() {
 			rewardReceiver := s.TestAccs[0]
 			if !test.param.isRewardReceiverAddressOwner {
 				rewardReceiver = s.TestAccs[1]
+			}
+			if test.param.isRewardReceiverBlocked {
+				rewardReceiver = s.App.AccountKeeper.GetModuleAddress(distrtypes.ModuleName)
 			}
 
 			lockId := lock.ID
