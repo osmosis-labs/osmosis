@@ -422,7 +422,13 @@ func (k Keeper) addToGaugeRewards(ctx sdk.Context, coins sdk.Coins, gaugeID uint
 	if err := k.checkIfDenomsAreDistributable(ctx, coins); err != nil {
 		return err
 	}
+	return k.addCoinsToGauge(ctx, coins, gaugeID)
+}
 
+// addCoinsToGauge is addToGaugeRewards without the check that the denoms are distributable.
+// It is used to move coins that the incentives module already holds, from a group gauge to its internal gauges:
+// the check guards coins entering the module.
+func (k Keeper) addCoinsToGauge(ctx sdk.Context, coins sdk.Coins, gaugeID uint64) error {
 	gauge, err := k.GetGaugeByID(ctx, gaugeID)
 	if err != nil {
 		return err
