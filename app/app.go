@@ -19,8 +19,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.4.0"
 
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/base"
 
 	"cosmossdk.io/x/evidence"
 	"github.com/cosmos/cosmos-sdk/client/grpc/cmtservice"
@@ -151,9 +151,9 @@ import (
 	_ "github.com/osmosis-labs/osmosis/v32/client/docs/statik"
 	"github.com/osmosis-labs/osmosis/v32/x/mint"
 
-	blocksdkabci "github.com/skip-mev/block-sdk/v2/abci"
-	"github.com/skip-mev/block-sdk/v2/abci/checktx"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	blocksdkabci "github.com/osmosis-labs/osmosis/v32/app/blocksdk/abci"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/abci/checktx"
+	"github.com/osmosis-labs/osmosis/v32/app/blocksdk/block/utils"
 
 	govclient "github.com/cosmos/cosmos-sdk/x/gov/client"
 	paramsclient "github.com/cosmos/cosmos-sdk/x/params/client"

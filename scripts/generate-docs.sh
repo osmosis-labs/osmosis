@@ -11,6 +11,8 @@ cp ./proto/buf.gen.swagger.yaml "$SWAGGER_DIR/proto/buf.gen.swagger.yaml"
 
 # copy existing proto files
 cp -r ./proto/osmosis "$SWAGGER_DIR/proto"
+# vendored block-sdk protos (sdk.auction.v1); see app/blocksdk/ORIGIN.md
+cp -r ./proto/sdk "$SWAGGER_DIR/proto"
 
 # create temporary folder to store intermediate results from `buf generate`
 mkdir -p ./tmp-swagger-gen
