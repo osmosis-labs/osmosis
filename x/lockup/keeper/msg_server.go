@@ -242,6 +242,11 @@ func (server msgServer) SetRewardReceiverAddress(goCtx context.Context, msg *typ
 		return nil, err
 	}
 
+	// Blocked addresses, such as module accounts, can't be reward receivers.
+	if server.keeper.bk.BlockedAddr(newRewardRecepient) {
+		return &types.MsgSetRewardReceiverAddressResponse{Success: false}, errorsmod.Wrapf(types.ErrRewardReceiverBlocked, "%s", msg.RewardReceiver)
+	}
+
 	err = server.keeper.SetLockRewardReceiverAddress(ctx, msg.LockID, owner, newRewardRecepient.String())
 	if err != nil {
 		return &types.MsgSetRewardReceiverAddressResponse{Success: false}, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, err.Error())

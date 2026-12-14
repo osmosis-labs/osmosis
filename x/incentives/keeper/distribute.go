@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"math/bits"
 	"strconv"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/osmoutils"
 	"github.com/osmosis-labs/osmosis/osmoutils/coinutil"
 	"github.com/osmosis-labs/osmosis/v32/x/incentives/types"
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
@@ -38,9 +40,10 @@ type DistributionValueCache struct {
 // policy and allocates the coins to the underlying gauges per the updated weights.
 // Note, every group is associated with a group gauge. The distribution to regular gauges
 // happens from the group gauge.
-// Returns error if:
-// - fails to retrieve a group gauge
-// - fails to add gauge rewards to any of the underlying gauges in the group.
+//
+// Each group is allocated in its own cache context. A group that cannot be allocated is logged and skipped,
+// leaving its state unchanged, so that it does not prevent the other groups or the gauge distribution from running.
+// Its coins stay in the group gauge until a later allocation succeeds.
 //
 // Silently skips the following errors:
 // - syncing group gauge weights fails - this is acceptable. We don't want to fail all distributions
@@ -64,121 +67,130 @@ type groupWeightSyncCache struct {
 func (k Keeper) AllocateAcrossGauges(ctx sdk.Context, activeGroups []types.Group) error {
 	cache := &groupWeightSyncCache{}
 	for _, group := range activeGroups {
-		updatedGroup, err := k.syncGroupWeightsWithCache(ctx, group, cache)
-		if err != nil {
-			telemetry.IncrCounterWithLabels([]string{types.SyncGroupGaugeFailureMetricName}, 1, []metrics.Label{
-				{
-					Name:  "group_gauge_id",
-					Value: strconv.FormatUint(group.GroupGaugeId, 10),
-				},
-				{
-					Name:  "err",
-					Value: err.Error(),
-				},
-			})
-			continue
-		}
-		group = updatedGroup
-
-		// Get the groupGauge corresponding to the group.
-		groupGauge, err := k.GetGaugeByID(ctx, group.GroupGaugeId)
-		if err != nil {
-			return err
-		}
-
-		// If upcoming, skip.
-		if !groupGauge.IsActiveGauge(ctx.BlockTime()) {
-			ctx.Logger().Debug(fmt.Sprintf("Group %d is not active, skipping", group.GroupGaugeId), "height", ctx.BlockHeight())
-			continue
-		}
-
-		// Get amount to distribute in coins (based on perpetual or non perpetual group gauge)
-		coinsToDistribute := groupGauge.Coins.Sub(groupGauge.DistributedCoins...)
-		if !groupGauge.IsPerpetual {
-			remainingEpochs := int64(groupGauge.NumEpochsPaidOver - groupGauge.FilledEpochs)
-
-			// Divide each coin by remainingEpochs
-			coinutil.QuoRawMut(coinsToDistribute, remainingEpochs)
-		}
-
-		// Exit early if nothing to distribute.
-		if coinsToDistribute.IsZero() {
-			// Update the group gauge despite zero coins distributed to ensure the filled epochs are updated.
-			// Either updates the group or deletes it from state if it is finished.
-			if err = k.handleGroupPostDistribute(ctx, *groupGauge, coinsToDistribute); err != nil {
-				return err
-			}
-			ctx.Logger().Debug(fmt.Sprintf("Group %d has no coins to distribute, skipping", group.GroupGaugeId), "height", ctx.BlockHeight())
-			continue
-		}
-
-		ctx.Logger().Debug(fmt.Sprintf("Distributing total amount %s from group %d", coinsToDistribute, group.GroupGaugeId), "height", ctx.BlockHeight())
-
-		// We track this for distributing all the remaining amount in the last
-		// gauge without leaving truncation dust.
-		amountDistributed := sdk.NewCoins()
-
-		// Define variables for brevity
-		totalGroupWeight := group.InternalGaugeInfo.TotalWeight
-		gaugeCount := len(group.InternalGaugeInfo.GaugeRecords)
-
-		// Note that if total weight is zero, we expect an error to be returned
-		// during syncing and the group silently skipped.
-		// However, we return the error here to be safe and to avoid
-		// panicking due to dividing by zero below.
-		if totalGroupWeight.IsZero() {
-			return types.GroupTotalWeightZeroError{GroupID: group.GroupGaugeId}
-		}
-
-		// Iterate over underlying gauge records in the group.
-		for gaugeIndex, distrRecord := range group.InternalGaugeInfo.GaugeRecords {
-			// Between 0 and 1. to determine the pro-rata share of the total amount to distribute
-			// TODO: handle division by zero gracefully and update test
-			// https://github.com/osmosis-labs/osmosis/issues/6558
-			gaugeDistributionRatio := distrRecord.CurrentWeight.ToLegacyDec().Quo(totalGroupWeight.ToLegacyDec())
-
-			// Loop through `coinsToDistribute` and get the amount to distribute to the current gauge
-			// based on the distribution ratio.
-			currentGaugeCoins := coinutil.MulDec(coinsToDistribute, gaugeDistributionRatio)
-
-			// For the last gauge, distribute all remaining amounts.
-			// Special case the last gauge to avoid leaving truncation dust in the group gauge
-			// and consume the amounts in-full.
-			if gaugeIndex == gaugeCount-1 {
-				err = k.addToGaugeRewards(ctx, coinsToDistribute.Sub(amountDistributed...), distrRecord.GaugeId)
-				if err != nil {
-					// We error in this case instead of silently skipping because AddToGaugeRewards should never fail
-					// unless something fundamental has gone wrong.
-					//
-					// Assumption we are making: no gauge in the group outlives the group.
-					return err
-				}
-				ctx.Logger().Debug(fmt.Sprintf("Distributing %s from group %d to gauge %d", coinsToDistribute, group.GroupGaugeId, distrRecord.GaugeId), "height", ctx.BlockHeight())
-				break
-			}
-
-			ctx.Logger().Debug(fmt.Sprintf("Distributing %s from group %d to gauge %d", coinsToDistribute, group.GroupGaugeId, distrRecord.GaugeId), "height", ctx.BlockHeight())
-			err = k.addToGaugeRewards(ctx, currentGaugeCoins, distrRecord.GaugeId)
+		// The weight sync runs in the group's cache context too, so that a failed allocation also discards it.
+		err := osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
+			updatedGroup, err := k.syncGroupWeightsWithCache(cacheCtx, group, cache)
 			if err != nil {
-				// We error in this case instead of silently skipping because AddToGaugeRewards should never fail
-				// unless something fundamental has gone wrong.
-				//
-				// Assumption we are making: no gauge in the group outlives the group.
-				return err
+				// The telemetry names the input group: updatedGroup is empty on error.
+				telemetry.IncrCounterWithLabels([]string{types.SyncGroupGaugeFailureMetricName}, 1, []metrics.Label{
+					{
+						Name:  "group_gauge_id",
+						Value: strconv.FormatUint(group.GroupGaugeId, 10),
+					},
+					{
+						Name:  "err",
+						Value: err.Error(),
+					},
+				})
+				// Skipped without reverting, as before: the sync may have stored the group's updated weights.
+				return nil
 			}
-
-			// Update total distribute amount.
-			amountDistributed = amountDistributed.Add(currentGaugeCoins...)
+			return k.allocateGroup(cacheCtx, updatedGroup)
+		})
+		if err != nil {
+			ctx.Logger().Error("x/incentives: skipping group allocation", "group_gauge_id", group.GroupGaugeId, "error", err.Error(), "height", ctx.BlockHeight())
 		}
+	}
 
+	return nil
+}
+
+// allocateGroup allocates the coins of one group gauge for this epoch to the group's internal gauges per their synced weights.
+// group is the group returned by the weight sync, which is the group as stored.
+func (k Keeper) allocateGroup(ctx sdk.Context, group types.Group) error {
+	// Get the groupGauge corresponding to the group.
+	groupGauge, err := k.GetGaugeByID(ctx, group.GroupGaugeId)
+	if err != nil {
+		return err
+	}
+
+	// If upcoming, skip.
+	if !groupGauge.IsActiveGauge(ctx.BlockTime()) {
+		ctx.Logger().Debug(fmt.Sprintf("Group %d is not active, skipping", group.GroupGaugeId), "height", ctx.BlockHeight())
+		return nil
+	}
+
+	// Get amount to distribute in coins (based on perpetual or non perpetual group gauge)
+	coinsToDistribute := groupGauge.Coins.Sub(groupGauge.DistributedCoins...)
+	if !groupGauge.IsPerpetual {
+		remainingEpochs := int64(groupGauge.NumEpochsPaidOver - groupGauge.FilledEpochs)
+
+		// Divide each coin by remainingEpochs
+		coinutil.QuoRawMut(coinsToDistribute, remainingEpochs)
+	}
+
+	// Exit early if nothing to distribute.
+	if coinsToDistribute.IsZero() {
+		// Update the group gauge despite zero coins distributed to ensure the filled epochs are updated.
 		// Either updates the group or deletes it from state if it is finished.
 		if err = k.handleGroupPostDistribute(ctx, *groupGauge, coinsToDistribute); err != nil {
 			return err
 		}
-
-		ctx.Logger().Debug(fmt.Sprintf("Finished distributing from group %d and updated it", group.GroupGaugeId), "height", ctx.BlockHeight())
+		ctx.Logger().Debug(fmt.Sprintf("Group %d has no coins to distribute, skipping", group.GroupGaugeId), "height", ctx.BlockHeight())
+		return nil
 	}
 
+	ctx.Logger().Debug(fmt.Sprintf("Distributing total amount %s from group %d", coinsToDistribute, group.GroupGaugeId), "height", ctx.BlockHeight())
+
+	// We track this for distributing all the remaining amount in the last
+	// gauge without leaving truncation dust.
+	amountDistributed := sdk.NewCoins()
+
+	// Define variables for brevity
+	totalGroupWeight := group.InternalGaugeInfo.TotalWeight
+	gaugeCount := len(group.InternalGaugeInfo.GaugeRecords)
+
+	// Note that if total weight is zero, we expect an error to be returned
+	// during syncing and the group silently skipped.
+	// However, we return the error here to be safe and to avoid
+	// panicking due to dividing by zero below.
+	if totalGroupWeight.IsZero() {
+		return types.GroupTotalWeightZeroError{GroupID: group.GroupGaugeId}
+	}
+
+	// Iterate over underlying gauge records in the group.
+	// The coins already sit in the incentives module, so they are added to the internal gauges
+	// without checking again that their denoms are distributable.
+	for gaugeIndex, distrRecord := range group.InternalGaugeInfo.GaugeRecords {
+		// Between 0 and 1. to determine the pro-rata share of the total amount to distribute
+		// TODO: handle division by zero gracefully and update test
+		// https://github.com/osmosis-labs/osmosis/issues/6558
+		gaugeDistributionRatio := distrRecord.CurrentWeight.ToLegacyDec().Quo(totalGroupWeight.ToLegacyDec())
+
+		// Loop through `coinsToDistribute` and get the amount to distribute to the current gauge
+		// based on the distribution ratio.
+		currentGaugeCoins := coinutil.MulDec(coinsToDistribute, gaugeDistributionRatio)
+
+		// For the last gauge, distribute all remaining amounts.
+		// Special case the last gauge to avoid leaving truncation dust in the group gauge
+		// and consume the amounts in-full.
+		if gaugeIndex == gaugeCount-1 {
+			// Assumption we are making: no gauge in the group outlives the group.
+			// If it does, the whole group is skipped.
+			err = k.addCoinsToGauge(ctx, coinsToDistribute.Sub(amountDistributed...), distrRecord.GaugeId)
+			if err != nil {
+				return err
+			}
+			ctx.Logger().Debug(fmt.Sprintf("Distributing %s from group %d to gauge %d", coinsToDistribute, group.GroupGaugeId, distrRecord.GaugeId), "height", ctx.BlockHeight())
+			break
+		}
+
+		ctx.Logger().Debug(fmt.Sprintf("Distributing %s from group %d to gauge %d", coinsToDistribute, group.GroupGaugeId, distrRecord.GaugeId), "height", ctx.BlockHeight())
+		err = k.addCoinsToGauge(ctx, currentGaugeCoins, distrRecord.GaugeId)
+		if err != nil {
+			return err
+		}
+
+		// Update total distribute amount.
+		amountDistributed = amountDistributed.Add(currentGaugeCoins...)
+	}
+
+	// Either updates the group or deletes it from state if it is finished.
+	if err = k.handleGroupPostDistribute(ctx, *groupGauge, coinsToDistribute); err != nil {
+		return err
+	}
+
+	ctx.Logger().Debug(fmt.Sprintf("Finished distributing from group %d and updated it", group.GroupGaugeId), "height", ctx.BlockHeight())
 	return nil
 }
 
@@ -333,6 +345,15 @@ type distributionInfo struct {
 	idToBech32Addr                []string
 	idToDecodedRewardReceiverAddr []sdk.AccAddress
 	idToDistrCoins                []sdk.Coins
+	// isUnpayableReceiver caches, for each lock reward receiver set to an address other than the owner,
+	// whether rewards can't be sent to it (see rewardReceiverOf).
+	isUnpayableReceiver map[string]bool
+}
+
+// lockReward is the reward of one lock, pending until its gauge's distribution succeeds.
+type lockReward struct {
+	rewardReceiver string
+	coins          sdk.Coins
 }
 
 // newDistributionInfo creates a new distributionInfo struct
@@ -343,6 +364,7 @@ func newDistributionInfo() distributionInfo {
 		idToBech32Addr:                []string{},
 		idToDecodedRewardReceiverAddr: []sdk.AccAddress{},
 		idToDistrCoins:                []sdk.Coins{},
+		isUnpayableReceiver:           make(map[string]bool),
 	}
 }
 
@@ -366,6 +388,44 @@ func (d *distributionInfo) addLockRewards(rewardReceiver string, rewards sdk.Coi
 		d.idToDistrCoins = append(d.idToDistrCoins, rewards)
 	}
 	return nil
+}
+
+// addGaugeRewards adds the lock rewards of one gauge to the pending sends. Every new reward receiver is decoded
+// before any reward is added, so that on error none of the gauge's rewards are added.
+func (d *distributionInfo) addGaugeRewards(rewards []lockReward) error {
+	for _, reward := range rewards {
+		if _, ok := d.rewardReceiverAddrToID[reward.rewardReceiver]; !ok {
+			if _, err := sdk.AccAddressFromBech32(reward.rewardReceiver); err != nil {
+				return err
+			}
+		}
+	}
+	for _, reward := range rewards {
+		if err := d.addLockRewards(reward.rewardReceiver, reward.coins); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rewardReceiverOf returns the address that receives the rewards of the lock: its reward receiver, or its owner
+// if it has none. Blocked addresses can't receive module sends; such a lock is paid to its owner, as is a lock
+// whose reward receiver is not a valid address.
+func (k Keeper) rewardReceiverOf(lock *lockuptypes.PeriodLock, distrInfo *distributionInfo) string {
+	rewardReceiver := lock.RewardReceiverAddress
+	if rewardReceiver == "" || rewardReceiver == lock.Owner {
+		return lock.Owner
+	}
+	unpayable, ok := distrInfo.isUnpayableReceiver[rewardReceiver]
+	if !ok {
+		addr, err := sdk.AccAddressFromBech32(rewardReceiver)
+		unpayable = err != nil || k.bk.BlockedAddr(addr)
+		distrInfo.isUnpayableReceiver[rewardReceiver] = unpayable
+	}
+	if unpayable {
+		return lock.Owner
+	}
+	return rewardReceiver
 }
 
 // doDistributionSends utilizes provided distributionInfo to send coins from the module account to various recipients.
@@ -490,6 +550,9 @@ func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Grou
 		SplittingPolicy: group.SplittingPolicy,
 	}
 
+	// The sum of n weights of at most this many bits each fits in sdkmath.MaxBitLen bits.
+	maxVolumeDeltaBitLen := sdkmath.MaxBitLen - bits.Len(uint(len(group.InternalGaugeInfo.GaugeRecords)))
+
 	// Loop through gauge records and update their state to reflect new pool volumes
 	for i, gaugeRecord := range group.InternalGaugeInfo.GaugeRecords {
 		gauge, err := k.GetGaugeByID(ctx, gaugeRecord.GaugeId)
@@ -559,10 +622,19 @@ func (k Keeper) calculateGroupWeightsWithCache(ctx sdk.Context, group types.Grou
 			return types.Group{}, types.NoVolumeSinceLastSyncError{PoolID: poolId}
 		}
 
-		gaugeRecord.CurrentWeight = volumeDelta
-
 		// Snapshot cumulative volume
 		gaugeRecord.CumulativeWeight = cumulativePoolVolume
+
+		// A pool whose volume since the last sync is too large for the group's total weight to be summed
+		// gets zero weight for this sync, so that the other pools in the group still sync.
+		if volumeDeltaBitLen := volumeDelta.BigIntMut().BitLen(); volumeDeltaBitLen > maxVolumeDeltaBitLen {
+			ctx.Logger().Error("x/incentives: pool volume since the last sync is too large, pool gets zero weight for this sync", "group_gauge_id", group.GroupGaugeId, "pool_id", poolId, "volume_delta_bit_len", volumeDeltaBitLen, "height", ctx.BlockHeight())
+			gaugeRecord.CurrentWeight = zeroInt
+			updatedGroup.InternalGaugeInfo.GaugeRecords[i] = gaugeRecord
+			continue
+		}
+
+		gaugeRecord.CurrentWeight = volumeDelta
 
 		// Add new this diff to total weight
 		totalWeight = totalWeight.Add(volumeDelta)
@@ -704,6 +776,11 @@ func (k Keeper) distributeInternal(
 		for _, remainCoin := range remainCoins {
 			// remaining coin amount per epoch.
 			remainAmountPerEpoch := remainCoin.Amount.Quo(remainEpochsInt)
+			// A coin whose remaining amount is below the remaining epochs has nothing to distribute this epoch.
+			// It stays in the gauge and is distributed in full at the last epoch.
+			if remainAmountPerEpoch.IsZero() {
+				continue
+			}
 			remainCoinPerEpoch := sdk.NewCoin(remainCoin.Denom, remainAmountPerEpoch)
 
 			// emissionRate calculates amount of tokens to emit per second
@@ -750,6 +827,8 @@ func (k Keeper) distributeInternal(
 		lockSumTimesRemainingEpochs := lockSum.MulRaw(int64(remainEpochs))
 		lockSumTimesRemainingEpochsBi := lockSumTimesRemainingEpochs.BigIntMut()
 
+		// The rewards are added to distrInfo only once the gauge's distribution has succeeded.
+		lockRewards := make([]lockReward, 0, len(locks))
 		// Accumulate total distributed amounts per remainCoin index to avoid repeated sdk.Coins.Add allocations.
 		totalDistrAmounts := make([]*big.Int, len(remainCoins))
 		for i := range totalDistrAmounts {
@@ -797,12 +876,27 @@ func (k Keeper) distributeInternal(
 						}
 						swapModule, pool, err := k.pmk.GetPoolModuleAndPool(ctx, poolId)
 						if err != nil {
-							return nil, err
+							// The denom can't be valued, so it is not distributable, like a denom without a route.
+							minDistrValueCache.denomToMinValueMap[coin.Denom] = zeroInt
+							continue
 						}
 
 						minTokenRequiredForDistr, err := swapModule.CalcOutAmtGivenIn(ctx, pool, minValueForDistr, coin.Denom, osmomath.ZeroDec())
-						if err != nil {
-							return nil, err
+						// Concentrated liquidity pools return zero instead of an error when the output truncates to zero.
+						if err != nil || !minTokenRequiredForDistr.Amount.IsPositive() {
+							// The estimate fails, for example, when the min value buys less than one unit of the denom.
+							// The min amount is then estimated from the value of one unit: min value / unit value, rounded up.
+							// If one unit can't be valued either, the denom is not distributable, like a denom without a route.
+							oneUnitValue, err := swapModule.CalcOutAmtGivenIn(ctx, pool, sdk.NewCoin(coin.Denom, osmomath.OneInt()), minValueForDistr.Denom, osmomath.ZeroDec())
+							if err != nil || !oneUnitValue.Amount.IsPositive() {
+								minDistrValueCache.denomToMinValueMap[coin.Denom] = zeroInt
+								continue
+							}
+							minAmount := minValueForDistr.Amount.Add(oneUnitValue.Amount).SubRaw(1).Quo(oneUnitValue.Amount)
+							if !minAmount.IsPositive() {
+								minAmount = osmomath.OneInt()
+							}
+							minTokenRequiredForDistr = sdk.NewCoin(coin.Denom, minAmount)
 						}
 
 						// Add min token required for distribution to the cache
@@ -836,19 +930,11 @@ func (k Keeper) distributeInternal(
 				continue
 			}
 			// update the amount for that address
-			rewardReceiver := lock.RewardReceiverAddress
-
-			// if the reward receiver stored in state is an empty string, it indicates that the owner is the reward receiver.
-			if rewardReceiver == "" {
-				rewardReceiver = lock.Owner
-			}
+			rewardReceiver := k.rewardReceiverOf(lock, distrInfo)
 			if k.rewardReceiver != nil {
 				rewardReceiver = k.rewardReceiver(ctx, lock.Owner, rewardReceiver)
 			}
-			err := distrInfo.addLockRewards(rewardReceiver, distrCoins)
-			if err != nil {
-				return nil, err
-			}
+			lockRewards = append(lockRewards, lockReward{rewardReceiver: rewardReceiver, coins: distrCoins})
 		}
 
 		// Build totalDistrCoins once in remainCoins (already sorted) order.
@@ -858,6 +944,14 @@ func (k Keeper) distributeInternal(
 				totalDistrCoins = append(totalDistrCoins, sdk.Coin{Denom: remainCoins[coinIdx].Denom, Amount: sdkmath.NewIntFromBigInt(amtBi)})
 			}
 		}
+
+		if err := k.updateGaugePostDistribute(ctx, gauge, totalDistrCoins); err != nil {
+			return nil, err
+		}
+		if err := distrInfo.addGaugeRewards(lockRewards); err != nil {
+			return nil, err
+		}
+		return totalDistrCoins, nil
 	}
 
 	err := k.updateGaugePostDistribute(ctx, gauge, totalDistrCoins)
@@ -1002,24 +1096,35 @@ func (k Keeper) Distribute(ctx sdk.Context, gauges []types.Gauge) (sdk.Coins, er
 		denomToMinValueMap: make(map[string]osmomath.Int),
 	}
 
+	// Gauges whose distribution failed. They are left unchanged, so they are not finished either.
+	failedGauges := make(map[uint64]struct{})
+
 	for _, gauge := range gauges {
 		var gaugeDistributedCoins sdk.Coins
 		filteredLocks := k.getDistributeToBaseLocks(ctx, gauge, locksByDenomCache, &scratchSlice)
-		// send based on synthetic lockup coins if it's distributing to synthetic lockups
-		var err error
-		if lockuptypes.IsSyntheticDenom(gauge.DistributeTo.Denom) {
-			ctx.Logger().Debug("distributeSyntheticInternal, gauge id %d, %d", "module", types.ModuleName, "gaugeId", gauge.Id, "height", ctx.BlockHeight())
-			gaugeDistributedCoins, err = k.distributeSyntheticInternal(ctx, gauge, filteredLocks, &distrInfo, minDistrValueCache)
-		} else {
-			// Do not distribute if LockQueryType = Group, because if we distribute here we will be double distributing.
-			if gauge.DistributeTo.LockQueryType == lockuptypes.ByGroup {
-				continue
-			}
-
-			gaugeDistributedCoins, err = k.distributeInternal(ctx, gauge, filteredLocks, &distrInfo, minDistrValueCache)
+		isSynthetic := lockuptypes.IsSyntheticDenom(gauge.DistributeTo.Denom)
+		// Do not distribute if LockQueryType = Group, because if we distribute here we will be double distributing.
+		if !isSynthetic && gauge.DistributeTo.LockQueryType == lockuptypes.ByGroup {
+			continue
 		}
+
+		// Each gauge is distributed in its own cache context, so that a gauge that cannot be paid is skipped
+		// without preventing the distribution of the others. Its lock rewards are added to distrInfo only on success.
+		err := osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
+			var err error
+			// send based on synthetic lockup coins if it's distributing to synthetic lockups
+			if isSynthetic {
+				ctx.Logger().Debug("distributeSyntheticInternal, gauge id %d, %d", "module", types.ModuleName, "gaugeId", gauge.Id, "height", ctx.BlockHeight())
+				gaugeDistributedCoins, err = k.distributeSyntheticInternal(cacheCtx, gauge, filteredLocks, &distrInfo, minDistrValueCache)
+			} else {
+				gaugeDistributedCoins, err = k.distributeInternal(cacheCtx, gauge, filteredLocks, &distrInfo, minDistrValueCache)
+			}
+			return err
+		})
 		if err != nil {
-			return nil, err
+			ctx.Logger().Error("x/incentives: skipping gauge distribution", "gauge_id", gauge.Id, "error", err.Error(), "height", ctx.BlockHeight())
+			failedGauges[gauge.Id] = struct{}{}
+			continue
 		}
 
 		totalDistributedCoins = totalDistributedCoins.Add(gaugeDistributedCoins...)
@@ -1033,6 +1138,15 @@ func (k Keeper) Distribute(ctx sdk.Context, gauges []types.Gauge) (sdk.Coins, er
 
 	k.hooks.AfterEpochDistribution(ctx)
 
+	if len(failedGauges) > 0 {
+		distributedGauges := make([]types.Gauge, 0, len(gauges)-len(failedGauges))
+		for _, gauge := range gauges {
+			if _, failed := failedGauges[gauge.Id]; !failed {
+				distributedGauges = append(distributedGauges, gauge)
+			}
+		}
+		gauges = distributedGauges
+	}
 	k.checkFinishDistribution(ctx, gauges)
 	return totalDistributedCoins, nil
 }
