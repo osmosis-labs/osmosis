@@ -61,6 +61,11 @@ type LockupKeeper interface {
 	GetLockedDenom(ctx sdk.Context, denom string, duration time.Duration) osmomath.Int
 }
 
+// CommunityPoolKeeper defines the contract needed to be fulfilled for distribution keeper.
+type CommunityPoolKeeper interface {
+	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
+}
+
 // ContractKeeper handles logic related to CosmWasm contract interactions.
 type ContractKeeper interface {
 	Sudo(ctx sdk.Context, contractAddress sdk.AccAddress, msg []byte) ([]byte, error)
