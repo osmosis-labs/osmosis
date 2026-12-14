@@ -5,6 +5,7 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
@@ -142,7 +143,19 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 		return err
 	}
 
+	infoByPoolType := k.GetInfoByPoolType(ctx)
+
 	for _, pool := range pools {
+		// Skip pools that routes cannot be built through (cosmwasm pools without a weight), so that the
+		// highest liquidity routable pool is stored for each pair instead.
+		if !isRoutablePool(infoByPoolType, pool) {
+			continue
+		}
+
+		if !isWithinPairMapSpreadFactorCap(ctx, pool) {
+			continue
+		}
+
 		// NOTE: this is also reached from MsgServer.SetBaseDenoms (a tx path), so the
 		// store reads here must stay identical to preserve tx gas consumption.
 		coins, err := k.poolmanagerKeeper.GetTotalPoolLiquidity(ctx, pool.GetId())
@@ -180,6 +193,16 @@ func (k Keeper) UpdateHighestLiquidityPools(ctx sdk.Context, baseDenomPools map[
 	}
 
 	return nil
+}
+
+// isWithinPairMapSpreadFactorCap returns whether the pool's spread factor is at most MaxPairMapSpreadFactor,
+// so that it can be stored as the highest liquidity pool for a pair. Cosmwasm pools are not checked: they
+// only reach the pair map with a ProtoRev weight, and reading their spread factor queries the contract.
+func isWithinPairMapSpreadFactorCap(ctx sdk.Context, pool poolmanagertypes.PoolI) bool {
+	if pool.GetType() == poolmanagertypes.CosmWasm {
+		return true
+	}
+	return pool.GetSpreadFactor(ctx).LTE(types.MaxPairMapSpreadFactor)
 }
 
 // compareAndStoreHighestLiquidityPool updates the pool with the highest liquidity for the base denom

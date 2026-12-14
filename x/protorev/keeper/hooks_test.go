@@ -315,7 +315,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
@@ -360,7 +360,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
