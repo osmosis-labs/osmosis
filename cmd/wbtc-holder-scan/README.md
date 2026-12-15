@@ -20,8 +20,10 @@ The tool only reads state. It never commits to the database.
 2. Build from this branch, using the same Go toolchain as the node build:
 
    ```sh
-   go build -o wbtc-holder-scan ./cmd/wbtc-holder-scan
+   go build -tags pebbledb -o wbtc-holder-scan ./cmd/wbtc-holder-scan
    ```
+
+   Without `-tags pebbledb` the binary can only open goleveldb homes.
 
 3. Run:
 

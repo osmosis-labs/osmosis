@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	icatypes "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/types"
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
@@ -26,6 +27,15 @@ import (
 //go:embed wbtc_unindexed_holders.txt
 var wbtcUnindexedHolders string
 
+// wbtcNeverSignedHolders lists the WBTC holders on osmosis-1 that have never signed a transaction, so
+// their account has no public key. Each was checked to be a plain account owned by a key: not a module
+// account, contract, pool, ICA host account or IBC transfer escrow. A fixed list is used, rather than
+// every account without a public key, because protocol accounts have no public key either, and
+// because anyone could otherwise add fresh accounts to the upgrade block by sending them WBTC.
+//
+//go:embed wbtc_never_signed_holders.txt
+var wbtcNeverSignedHolders string
+
 // WBTCMigration configures MigrateWBTCToAllBTC.
 type WBTCMigration struct {
 	// Transmuter is the alloy transmuter that WBTC is deposited into.
@@ -42,6 +52,10 @@ type WBTCMigration struct {
 	Excluded []sdk.AccAddress
 	// UnindexedHolders are holders of WBTCDenom that the bank denom index does not list.
 	UnindexedHolders []sdk.AccAddress
+	// NeverSigned are accounts without a public key that are migrated like user accounts, as long as
+	// they are still plain accounts that are not contracts (see isNeverSignedAccount). Other accounts
+	// without a public key are never migrated.
+	NeverSigned []sdk.AccAddress
 }
 
 // WBTCMigrationResult summarizes a WBTC to allBTC migration.
@@ -68,20 +82,33 @@ type WBTCMigrationResult struct {
 // critical to the chain, so a failure is logged instead of halting the upgrade.
 func migrateWBTCAndLog(ctx sdk.Context, keepers *keepers.AppKeepers) {
 	migration, err := mainnetWBTCMigration(ctx, keepers)
-	if err != nil {
-		ctx.Logger().Error("v33 upgrade: WBTC to allBTC migration skipped", "error", err)
-		return
+	if err == nil {
+		var result WBTCMigrationResult
+		result, err = MigrateWBTCToAllBTC(ctx, keepers, migration)
+		if err == nil {
+			ctx.Logger().Info("v33 upgrade: WBTC migrated to allBTC",
+				"migrated", result.Migrated, "skipped", result.Skipped, "failed", result.Failed,
+				"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String(),
+				"escrows_converted", result.EscrowsConverted, "escrows_migrated", result.EscrowsMigrated,
+				"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String())
+			return
+		}
 	}
-	result, err := MigrateWBTCToAllBTC(ctx, keepers, migration)
-	if err != nil {
-		ctx.Logger().Error("v33 upgrade: WBTC to allBTC migration skipped", "error", err)
-		return
-	}
-	ctx.Logger().Info("v33 upgrade: WBTC migrated to allBTC",
-		"migrated", result.Migrated, "skipped", result.Skipped, "failed", result.Failed,
-		"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String(),
-		"escrows_converted", result.EscrowsConverted, "escrows_migrated", result.EscrowsMigrated,
-		"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String())
+	ctx.Logger().Error("v33 upgrade: WBTC to allBTC migration skipped", "error", err)
+	// A skipped migration leaves the escrows unconverted, so the event still reports the outcome.
+	emitEscrowConversionEvent(ctx, false, 0, sdk.NewCoin(WBTCDenom, osmomath.ZeroInt()))
+}
+
+// emitEscrowConversionEvent records whether the IBC escrows were converted. The outcome decides
+// whether returning WBTC vouchers are paid in the alloyed denom, so it is recorded in the block
+// events and not only in the node log.
+func emitEscrowConversionEvent(ctx sdk.Context, converted bool, escrows int, amount sdk.Coin) {
+	ctx.EventManager().EmitEvent(sdk.NewEvent(
+		EventTypeWBTCEscrowConversion,
+		sdk.NewAttribute(AttributeKeyConverted, strconv.FormatBool(converted)),
+		sdk.NewAttribute(AttributeKeyEscrows, strconv.Itoa(escrows)),
+		sdk.NewAttribute(AttributeKeyAmount, amount.String()),
+	))
 }
 
 // mainnetWBTCMigration returns the osmosis-1 migration: the issuer's merchants and custodian are
@@ -91,6 +118,10 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 	unindexed, err := parseAddresses(wbtcUnindexedHolders)
 	if err != nil {
 		return WBTCMigration{}, fmt.Errorf("unindexed WBTC holders: %w", err)
+	}
+	neverSigned, err := parseAddresses(wbtcNeverSignedHolders)
+	if err != nil {
+		return WBTCMigration{}, fmt.Errorf("never-signed WBTC holders: %w", err)
 	}
 	excluded, err := wbtcIssuerMembers(ctx, keepers, WBTCIssuerAddress)
 	if err != nil {
@@ -103,6 +134,7 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 		AlloyedDenom:     AllBTCDenom,
 		Excluded:         excluded,
 		UnindexedHolders: unindexed,
+		NeverSigned:      neverSigned,
 	}, nil
 }
 
@@ -145,7 +177,7 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 		return noResult, err
 	}
 	// Collect the holders before changing any balance, since every deposit updates the denom index.
-	holders, err := collectHolders(ctx, keepers, m.WBTCDenom, m.UnindexedHolders)
+	holders, err := collectHolders(ctx, keepers, m.WBTCDenom, append(append([]sdk.AccAddress{}, m.UnindexedHolders...), m.NeverSigned...))
 	if err != nil {
 		return noResult, err
 	}
@@ -172,14 +204,7 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 	if err != nil {
 		return noResult, err
 	}
-	// The outcome decides whether returning WBTC vouchers are paid in the alloyed denom, so it is
-	// recorded in the block events and not only in the node log.
-	ctx.EventManager().EmitEvent(sdk.NewEvent(
-		EventTypeWBTCEscrowConversion,
-		sdk.NewAttribute(AttributeKeyConverted, strconv.FormatBool(result.EscrowsConverted)),
-		sdk.NewAttribute(AttributeKeyEscrows, strconv.Itoa(result.EscrowsMigrated)),
-		sdk.NewAttribute(AttributeKeyAmount, sdk.NewCoin(m.WBTCDenom, result.EscrowsTotal).String()),
-	))
+	emitEscrowConversionEvent(ctx, result.EscrowsConverted, result.EscrowsMigrated, sdk.NewCoin(m.WBTCDenom, result.EscrowsTotal))
 	return result, nil
 }
 
@@ -187,13 +212,8 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 // transmuter. See MigrateWBTCToAllBTC.
 func depositHolders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, transmuter sdk.AccAddress, holders []sdk.AccAddress) WBTCMigrationResult {
 	result := WBTCMigrationResult{Total: osmomath.ZeroInt(), EscrowsTotal: osmomath.ZeroInt()}
-	excluded := make(map[string]struct{}, len(m.Excluded))
-	for _, addr := range m.Excluded {
-		excluded[string(addr)] = struct{}{}
-	}
-
 	for _, holder := range holders {
-		if _, isExcluded := excluded[string(holder)]; isExcluded || !isUserAccount(ctx, keepers, holder) {
+		if !isMigratable(ctx, keepers, m, holder) {
 			result.Skipped++
 			continue
 		}
@@ -231,7 +251,7 @@ func convertIBCEscrows(
 	convertedTotal := osmomath.ZeroInt()
 	err := osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
 		for _, escrow := range transferEscrowsHolding(cacheCtx, keepers, m.WBTCDenom) {
-			coin := keepers.BankKeeper.GetBalance(cacheCtx, escrow, m.WBTCDenom)
+			coin := keepers.BankKeeper.SpendableCoin(cacheCtx, escrow, m.WBTCDenom)
 			if err := joinAsHolder(cacheCtx, keepers, transmuter, escrow, coin, m.AlloyedDenom); err != nil {
 				return fmt.Errorf("converting IBC escrow %s (%s): %w", escrow, coin, err)
 			}
@@ -261,10 +281,14 @@ func convertIBCEscrows(
 	return converted, convertedTotal, nil
 }
 
-// transferEscrowsHolding returns the escrow account of every transfer channel that holds denom, in
-// channel store order. It reads the balance of each channel's escrow rather than relying on a holder
-// list, so that no escrow can be missed: the receive alias is only correct if every escrow was
-// converted. Mainnet has more than 100,000 transfer channels, which costs one balance read each.
+// transferEscrowsHolding returns the escrow account of every transfer channel that holds spendable
+// denom, in channel store order. It reads the balance of each channel's escrow rather than relying
+// on a holder list, so that no escrow can be missed: the receive alias is only correct if every
+// escrow was converted. Mainnet has more than 100,000 transfer channels, which costs one balance
+// read each. Only spendable balances count: anyone can create a locked vesting account at the escrow
+// address of an unused channel, and its locked coins could not be deposited, which would fail the
+// whole conversion. Coins the transfer module escrows into such an account later are spendable, so
+// they are still converted.
 func transferEscrowsHolding(ctx sdk.Context, keepers *keepers.AppKeepers, denom string) []sdk.AccAddress {
 	channels := keepers.IBCKeeper.ChannelKeeper.GetAllChannelsWithPortPrefix(ctx, transfertypes.PortID)
 	escrows := make([]sdk.AccAddress, 0, 64)
@@ -274,7 +298,7 @@ func transferEscrowsHolding(ctx sdk.Context, keepers *keepers.AppKeepers, denom 
 			continue
 		}
 		escrow := transfertypes.GetEscrowAddress(transfertypes.PortID, ch.ChannelId)
-		if keepers.BankKeeper.GetBalance(ctx, escrow, denom).IsPositive() {
+		if keepers.BankKeeper.SpendableCoin(ctx, escrow, denom).IsPositive() {
 			escrows = append(escrows, escrow)
 		}
 	}
@@ -495,6 +519,35 @@ func collectHolders(ctx sdk.Context, keepers *keepers.AppKeepers, denom string, 
 		add(addr)
 	}
 	return holders, nil
+}
+
+// isMigratable reports whether the WBTC of addr is converted: addr is not excluded, and is either a
+// user account or a listed account that has never signed.
+func isMigratable(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, addr sdk.AccAddress) bool {
+	for _, excluded := range m.Excluded {
+		if excluded.Equals(addr) {
+			return false
+		}
+	}
+	if isUserAccount(ctx, keepers, addr) {
+		return true
+	}
+	for _, listed := range m.NeverSigned {
+		if listed.Equals(addr) {
+			return isNeverSignedAccount(ctx, keepers, addr)
+		}
+	}
+	return false
+}
+
+// isNeverSignedAccount reports whether addr is still a plain account (a base account, not a module,
+// vesting or ICA host account) that is not a contract. A listed account that has since signed is a
+// user account and is migrated as one.
+func isNeverSignedAccount(ctx sdk.Context, keepers *keepers.AppKeepers, addr sdk.AccAddress) bool {
+	if _, isBase := keepers.AccountKeeper.GetAccount(ctx, addr).(*authtypes.BaseAccount); !isBase {
+		return false
+	}
+	return !keepers.WasmKeeper.HasContractInfo(ctx, addr)
 }
 
 // isUserAccount reports whether addr is an account controlled by a key: an existing account with a
