@@ -26794,10 +26794,49 @@ paths:
 
                             corresponds to the amount of ms required to execute
                             a swap on that contract.
-                        title: The weight of a cosmwasm pool (by contract address)
+                        description: >-
+                          The weight of a cosmwasm pool (by contract address).
+                          These entries take
+
+                          precedence over code_id_weights. A weight of 0
+                          excludes the pool.
+                      code_id_weights:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            code_id:
+                              type: string
+                              format: uint64
+                              title: The code id of the pool contracts
+                            weight:
+                              type: string
+                              format: uint64
+                              title: >-
+                                The weight of a cosmwasm pool running this code
+                                id
+                          description: >-
+                            CodeIdWeight maps a cosmwasm code id to a weight. It
+                            applies to every
+
+                            cosmwasm pool whose contract runs that code, unless
+                            the pool's contract
+
+                            address has its own entry in weight_maps.
+                        title: >-
+                          The weight of a cosmwasm pool (by the code id of its
+                          contract)
                     description: >-
                       CosmwasmPoolInfo contains meta data pertaining to a
                       cosmwasm pool type.
+
+                      A cosmwasm pool's weight is the weight_maps entry for its
+                      contract address
+
+                      if there is one, otherwise the code_id_weights entry for
+                      its code id. A pool
+
+                      with neither is not routable.
             description: |-
               QueryGetProtoRevInfoByPoolTypeResponse is response type for the
               Query/GetProtoRevInfoByPoolType RPC method.
@@ -92314,6 +92353,21 @@ definitions:
       the
 
       binary search that is used to find the optimal swap amount
+  osmosis.protorev.v1beta1.CodeIdWeight:
+    type: object
+    properties:
+      code_id:
+        type: string
+        format: uint64
+        title: The code id of the pool contracts
+      weight:
+        type: string
+        format: uint64
+        title: The weight of a cosmwasm pool running this code id
+    description: |-
+      CodeIdWeight maps a cosmwasm code id to a weight. It applies to every
+      cosmwasm pool whose contract runs that code, unless the pool's contract
+      address has its own entry in weight_maps.
   osmosis.protorev.v1beta1.ConcentratedPoolInfo:
     type: object
     properties:
@@ -92349,8 +92403,42 @@ definitions:
 
             corresponds to the amount of ms required to execute a swap on that
             contract.
-        title: The weight of a cosmwasm pool (by contract address)
-    description: CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool type.
+        description: >-
+          The weight of a cosmwasm pool (by contract address). These entries
+          take
+
+          precedence over code_id_weights. A weight of 0 excludes the pool.
+      code_id_weights:
+        type: array
+        items:
+          type: object
+          properties:
+            code_id:
+              type: string
+              format: uint64
+              title: The code id of the pool contracts
+            weight:
+              type: string
+              format: uint64
+              title: The weight of a cosmwasm pool running this code id
+          description: >-
+            CodeIdWeight maps a cosmwasm code id to a weight. It applies to
+            every
+
+            cosmwasm pool whose contract runs that code, unless the pool's
+            contract
+
+            address has its own entry in weight_maps.
+        title: The weight of a cosmwasm pool (by the code id of its contract)
+    description: >-
+      CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool type.
+
+      A cosmwasm pool's weight is the weight_maps entry for its contract address
+
+      if there is one, otherwise the code_id_weights entry for its code id. A
+      pool
+
+      with neither is not routable.
   osmosis.protorev.v1beta1.CyclicArbTracker:
     type: object
     properties:
@@ -92435,10 +92523,44 @@ definitions:
 
                 corresponds to the amount of ms required to execute a swap on
                 that contract.
-            title: The weight of a cosmwasm pool (by contract address)
+            description: >-
+              The weight of a cosmwasm pool (by contract address). These entries
+              take
+
+              precedence over code_id_weights. A weight of 0 excludes the pool.
+          code_id_weights:
+            type: array
+            items:
+              type: object
+              properties:
+                code_id:
+                  type: string
+                  format: uint64
+                  title: The code id of the pool contracts
+                weight:
+                  type: string
+                  format: uint64
+                  title: The weight of a cosmwasm pool running this code id
+              description: >-
+                CodeIdWeight maps a cosmwasm code id to a weight. It applies to
+                every
+
+                cosmwasm pool whose contract runs that code, unless the pool's
+                contract
+
+                address has its own entry in weight_maps.
+            title: The weight of a cosmwasm pool (by the code id of its contract)
         description: >-
           CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool
           type.
+
+          A cosmwasm pool's weight is the weight_maps entry for its contract
+          address
+
+          if there is one, otherwise the code_id_weights entry for its code id.
+          A pool
+
+          with neither is not routable.
     description: >-
       InfoByPoolType contains information pertaining to how expensive (in terms
       of
@@ -92772,10 +92894,45 @@ definitions:
 
                     corresponds to the amount of ms required to execute a swap
                     on that contract.
-                title: The weight of a cosmwasm pool (by contract address)
+                description: >-
+                  The weight of a cosmwasm pool (by contract address). These
+                  entries take
+
+                  precedence over code_id_weights. A weight of 0 excludes the
+                  pool.
+              code_id_weights:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code_id:
+                      type: string
+                      format: uint64
+                      title: The code id of the pool contracts
+                    weight:
+                      type: string
+                      format: uint64
+                      title: The weight of a cosmwasm pool running this code id
+                  description: >-
+                    CodeIdWeight maps a cosmwasm code id to a weight. It applies
+                    to every
+
+                    cosmwasm pool whose contract runs that code, unless the
+                    pool's contract
+
+                    address has its own entry in weight_maps.
+                title: The weight of a cosmwasm pool (by the code id of its contract)
             description: >-
               CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool
               type.
+
+              A cosmwasm pool's weight is the weight_maps entry for its contract
+              address
+
+              if there is one, otherwise the code_id_weights entry for its code
+              id. A pool
+
+              with neither is not routable.
     description: |-
       QueryGetProtoRevInfoByPoolTypeResponse is response type for the
       Query/GetProtoRevInfoByPoolType RPC method.

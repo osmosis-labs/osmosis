@@ -587,7 +587,7 @@ func (k Keeper) forceUndelegateAndBurnOsmoTokens(ctx sdk.Context,
 		return err
 	}
 	err = osmoutils.ApplyFuncIfNoError(ctx, func(cacheCtx sdk.Context) error {
-		undelegatedCoins, err := k.instantUndelegate(cacheCtx, intermediaryAcc.GetAccAddress(), valAddr, shares)
+		undelegatedCoins, err := k.InstantUndelegate(cacheCtx, intermediaryAcc.GetAccAddress(), valAddr, shares)
 		if err != nil {
 			return err
 		}

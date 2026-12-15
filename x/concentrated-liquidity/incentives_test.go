@@ -3,6 +3,8 @@ package concentrated_liquidity_test
 import (
 	"errors"
 	"fmt"
+	"math/big"
+	"slices"
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -3805,7 +3807,8 @@ func (s *KeeperTestSuite) assertUptimeAccumsEmpty(poolId uint64) {
 // TestRedepositForfeitedIncentives tests the redeposit of forfeited incentives into uptime accumulators.
 // In the cases where the pool has active liquidity and the incentives need to be redeposited,
 // it asserts that forfeitedIncentives / activeLiquidity was deposited into the accumulators.
-// In the cases where the pool has no active liquidity, it asserts that the forfeited incentives were sent to the owner.
+// In the cases where the pool has no active liquidity, it asserts that the forfeited incentives were sent to the community pool
+// and never to the owner.
 func (s *KeeperTestSuite) TestRedepositForfeitedIncentives() {
 	tests := map[string]struct {
 		setupPoolWithActiveLiquidity bool
@@ -3832,7 +3835,7 @@ func (s *KeeperTestSuite) TestRedepositForfeitedIncentives() {
 			setupPoolWithActiveLiquidity: false,
 			forfeitedIncentives:          []sdk.Coins{sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins()},
 		},
-		"No active liquidity with forfeited incentives sent to owner": {
+		"No active liquidity with forfeited incentives sent to community pool": {
 			setupPoolWithActiveLiquidity: false,
 			forfeitedIncentives:          []sdk.Coins{{sdk.NewCoin("foo", osmomath.NewInt(10000))}, sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins(), sdk.NewCoins()},
 		},
@@ -3865,16 +3868,22 @@ func (s *KeeperTestSuite) TestRedepositForfeitedIncentives() {
 			}
 
 			// Get balances before the operation to compare after
+			communityPoolAddr := s.App.AccountKeeper.GetModuleAddress(distributiontypes.ModuleName)
 			balancesBefore := s.App.BankKeeper.GetAllBalances(s.Ctx, owner)
+			communityPoolBalancesBefore := s.App.BankKeeper.GetAllBalances(s.Ctx, communityPoolAddr)
 
 			// --- System under test ---
 
-			err := s.App.ConcentratedLiquidityKeeper.RedepositForfeitedIncentives(s.Ctx, poolId, owner, tc.forfeitedIncentives, totalForfeitedIncentives)
+			err := s.App.ConcentratedLiquidityKeeper.RedepositForfeitedIncentives(s.Ctx, poolId, tc.forfeitedIncentives, totalForfeitedIncentives)
 
 			// --- Assertions ---
 
 			balancesAfter := s.App.BankKeeper.GetAllBalances(s.Ctx, owner)
 			balanceChange := balancesAfter.Sub(balancesBefore...)
+			communityPoolBalanceChange := s.App.BankKeeper.GetAllBalances(s.Ctx, communityPoolAddr).Sub(communityPoolBalancesBefore...)
+
+			// Forfeited incentives never go back to the owner.
+			s.Require().Equal(sdk.NewCoins(), sdk.NewCoins(balanceChange...))
 
 			// If an error is expected, check if it matches the expected error
 			if tc.expectedError != nil {
@@ -3890,19 +3899,17 @@ func (s *KeeperTestSuite) TestRedepositForfeitedIncentives() {
 
 			s.Require().NoError(err)
 
-			// If there is no active liquidity, the forfeited incentives should be sent to the owner
+			// If there is no active liquidity, the forfeited incentives should be sent to the community pool
 			if !tc.setupPoolWithActiveLiquidity {
-				// Check if the owner received the forfeited incentives
-				s.Require().Equal(totalForfeitedIncentives, balanceChange)
+				s.Require().Equal(totalForfeitedIncentives, sdk.NewCoins(communityPoolBalanceChange...))
 
 				// Assert that uptime accumulators remain empty
 				s.assertUptimeAccumsEmpty(poolId)
 				return
 			}
 
-			// If there is active liquidity, the forfeited incentives should not
-			// be sent to the owner, but instead redeposited into the uptime accumulators.
-			s.Require().Equal(sdk.NewCoins(), sdk.NewCoins(balanceChange...))
+			// If there is active liquidity, the forfeited incentives are redeposited into the uptime accumulators.
+			s.Require().Equal(sdk.NewCoins(), sdk.NewCoins(communityPoolBalanceChange...))
 
 			// Refetch updated pool and accumulators
 			pool, err = s.App.ConcentratedLiquidityKeeper.GetPoolById(s.Ctx, poolId)
@@ -3922,4 +3929,59 @@ func (s *KeeperTestSuite) TestRedepositForfeitedIncentives() {
 			}
 		})
 	}
+}
+
+// An incentive record whose emission does not fit in its uptime accumulator is skipped and keeps its remaining
+// coins. Other records keep emitting.
+func (s *KeeperTestSuite) TestUpdatePoolUptimeAccumulatorsToNow_SkipsOverflowingRecord() {
+	s.SetupTest()
+	clKeeper := s.App.ConcentratedLiquidityKeeper
+	pool := s.PrepareConcentratedPool()
+	poolId := pool.GetId()
+	s.SetupDefaultPosition(poolId)
+
+	const overflowDenom, healthyDenom = "overflow", "healthy"
+	minUptime := types.DefaultAuthorizedUptimes[0]
+	uptimeIndex := slices.Index(types.SupportedUptimes, minUptime)
+
+	// Push the uptime accumulator's value for overflowDenom to the largest valid Dec (2^256 * 10^18 - 1 raw units).
+	maxRaw := new(big.Int).Mul(new(big.Int).Lsh(big.NewInt(1), 256), new(big.Int).Exp(big.NewInt(10), big.NewInt(osmomath.DecPrecision), nil))
+	maxRaw.Sub(maxRaw, big.NewInt(1))
+	maxDec := osmomath.NewDecFromBigIntWithPrec(maxRaw, osmomath.DecPrecision)
+	uptimeAccums, err := clKeeper.GetUptimeAccumulators(s.Ctx, poolId)
+	s.Require().NoError(err)
+	uptimeAccums[uptimeIndex].AddToAccumulator(sdk.NewDecCoins(sdk.NewDecCoinFromDec(overflowDenom, maxDec)))
+
+	incentiveCoins := sdk.NewCoins(sdk.NewCoin(overflowDenom, osmomath.NewInt(1_000_000)), sdk.NewCoin(healthyDenom, osmomath.NewInt(1_000_000)))
+	s.FundAcc(s.TestAccs[0], incentiveCoins)
+	for _, coin := range incentiveCoins {
+		_, err := clKeeper.CreateIncentive(s.Ctx, poolId, s.TestAccs[0], coin, osmomath.NewDec(100), s.Ctx.BlockTime(), minUptime)
+		s.Require().NoError(err)
+	}
+
+	s.Ctx = s.Ctx.WithBlockTime(s.Ctx.BlockTime().Add(time.Minute))
+
+	// --- System under test ---
+	s.Require().NotPanics(func() {
+		err = clKeeper.UpdatePoolUptimeAccumulatorsToNow(s.Ctx, poolId)
+	})
+	s.Require().NoError(err)
+
+	// --- Assertions ---
+	records, err := clKeeper.GetAllIncentiveRecordsForPool(s.Ctx, poolId)
+	s.Require().NoError(err)
+	s.Require().Len(records, 2)
+	for _, record := range records {
+		remaining := record.IncentiveRecordBody.RemainingCoin
+		if remaining.Denom == overflowDenom {
+			s.Require().Equal(osmomath.NewDec(1_000_000), remaining.Amount, "skipped record must keep its remaining coins")
+		} else {
+			s.Require().Equal(osmomath.NewDec(1_000_000-100*60), remaining.Amount, "healthy record must still emit")
+		}
+	}
+
+	uptimeAccums, err = clKeeper.GetUptimeAccumulators(s.Ctx, poolId)
+	s.Require().NoError(err)
+	s.Require().Equal(maxDec, uptimeAccums[uptimeIndex].GetValue().AmountOf(overflowDenom))
+	s.Require().True(uptimeAccums[uptimeIndex].GetValue().AmountOf(healthyDenom).IsPositive())
 }

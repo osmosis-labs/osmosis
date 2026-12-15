@@ -8,6 +8,7 @@ import (
 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
 
 	errorsmod "cosmossdk.io/errors"
+	storetypes "cosmossdk.io/store/types"
 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 
@@ -45,6 +46,10 @@ func (h WasmHooks) ProperlyConfigured() bool {
 func (h WasmHooks) OnRecvPacketOverride(im IBCMiddleware, ctx sdk.Context, packet channeltypes.Packet, relayer sdk.AccAddress) ibcexported.Acknowledgement {
 	if !h.ProperlyConfigured() {
 		// Not configured
+		return im.App.OnRecvPacket(ctx, packet, relayer)
+	}
+	// Wasm hooks only apply to ICS-20 transfers.
+	if packet.GetDestPort() != transfertypes.PortID {
 		return im.App.OnRecvPacket(ctx, packet, relayer)
 	}
 	isIcs20, data := isIcs20Packet(packet.GetData())
@@ -87,6 +92,11 @@ func (h WasmHooks) OnRecvPacketOverride(im IBCMiddleware, ctx sdk.Context, packe
 
 	// Execute the receive
 	ack := im.App.OnRecvPacket(ctx, packet, relayer)
+	if ack == nil {
+		// The app below did not acknowledge synchronously (packet-forward-middleware does this when the memo
+		// also has a "forward" key). The contract call needs the funds now, so this cannot be combined.
+		return osmoutils.NewEmitErrorAcknowledgement(ctx, types.ErrMsgValidation, "wasm hooks cannot be combined with an asynchronous acknowledgement such as a forward")
+	}
 	if !ack.Success() {
 		return ack
 	}
@@ -242,6 +252,11 @@ func ValidateAndParseMemo(memo string, receiver string) (isWasmRouted bool, cont
 }
 
 func (h WasmHooks) SendPacketOverride(i ICS4Middleware, ctx sdk.Context, chanCap *capabilitytypes.Capability, sourcePort string, sourceChannel string, timeoutHeight clienttypes.Height, timeoutTimestamp uint64, data []byte) (uint64, error) {
+	// Callbacks only apply to ICS-20 transfers. Packets on other ports (ICA, wasm.*) can also be shaped like
+	// ICS-20 JSON, and must be sent unchanged.
+	if sourcePort != transfertypes.PortID {
+		return i.channel.SendPacket(ctx, chanCap, sourcePort, sourceChannel, timeoutHeight, timeoutTimestamp, data) // continue
+	}
 	isIcs20, ics20data := isIcs20Packet(data)
 	if !isIcs20 {
 		return i.channel.SendPacket(ctx, chanCap, sourcePort, sourceChannel, timeoutHeight, timeoutTimestamp, data) // continue
@@ -257,7 +272,12 @@ func (h WasmHooks) SendPacketOverride(i ICS4Middleware, ctx sdk.Context, chanCap
 	// If the only available key in the memo is the callback, we should remove the memo
 	// from the data completely so the packet is sent without it.
 	// This way receiver chains that are on old versions of IBC will be able to process the packet
-	callbackRaw := metadata[types.IBCCallbackKey] // This will be used later.
+	// The callback must be an existing contract. This is checked before sending, so an invalid callback
+	// fails the send.
+	contract, err := h.validateCallbackContract(ctx, metadata[types.IBCCallbackKey])
+	if err != nil {
+		return 0, err
+	}
 	delete(metadata, types.IBCCallbackKey)
 	bzMetadata, err := json.Marshal(metadata)
 	if err != nil {
@@ -279,18 +299,69 @@ func (h WasmHooks) SendPacketOverride(i ICS4Middleware, ctx sdk.Context, chanCap
 		return 0, err
 	}
 
-	// Make sure the callback contract is a string and a valid bech32 addr. If it isn't, ignore this packet
-	contract, ok := callbackRaw.(string)
-	if !ok {
-		return 0, nil
-	}
-	_, err = sdk.AccAddressFromBech32(contract)
-	if err != nil {
-		return 0, nil
-	}
-
 	h.ibcHooksKeeper.StorePacketCallback(ctx, sourceChannel, seq, contract)
 	return seq, nil
+}
+
+// validateCallbackContract returns the ibc_callback value as an address string if it is a bech32 address
+// of an existing contract.
+func (h WasmHooks) validateCallbackContract(ctx sdk.Context, callbackRaw interface{}) (string, error) {
+	contract, ok := callbackRaw.(string)
+	if !ok {
+		return "", errorsmod.Wrap(types.ErrInvalidContractAddr, "ibc_callback must be a string")
+	}
+	contractAddr, err := sdk.AccAddressFromBech32(contract)
+	if err != nil {
+		return "", errorsmod.Wrapf(types.ErrInvalidContractAddr, "ibc_callback %q is not a valid address: %s", contract, err)
+	}
+	if h.ContractKeeper == nil || !h.ContractKeeper.HasContractInfo(ctx, contractAddr) {
+		return "", errorsmod.Wrapf(types.ErrInvalidContractAddr, "ibc_callback %s is not a contract", contract)
+	}
+	return contract, nil
+}
+
+// runCallback runs a contract callback in a cache context with its own gas meter of at most
+// types.CallbackGasLimit. Its writes and events are kept only if it returns nil. An error, a panic, or
+// running out of gas is returned as an error and nothing it did is kept, so that the acknowledgement or
+// timeout the callback belongs to (and the refund it may carry) still goes through.
+//
+// The callback never gets more gas than the transaction has left. A successful callback is charged the gas
+// it used; a failed one is charged the full types.CallbackGasLimit. So a failure is only kept as a failure
+// when the full limit was available: with less gas left, charging the limit runs the transaction out of gas
+// and nothing is committed. Whether a callback fails therefore depends only on the contract and this
+// constant, not on the gas chosen for the transaction. Gas estimation by simulation includes the charge.
+func runCallback(ctx sdk.Context, callback func(ctx sdk.Context) error) (err error) {
+	callbackGasMeter := storetypes.NewGasMeter(min(types.CallbackGasLimit, ctx.GasMeter().GasRemaining()))
+	cacheCtx, write := ctx.CacheContext()
+	cacheCtx = cacheCtx.WithGasMeter(callbackGasMeter)
+
+	// The immediately invoked function scopes the panic recovery to the callback alone.
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("callback did not complete (gas limit %d): %v", callbackGasMeter.Limit(), r)
+			}
+			gasUsed := callbackGasMeter.GasConsumedToLimit()
+			if err != nil {
+				gasUsed = types.CallbackGasLimit
+			}
+			// Panics with out of gas if the transaction has less gas left than this.
+			ctx.GasMeter().ConsumeGas(gasUsed, "ibc hooks callback")
+		}()
+		err = callback(cacheCtx)
+	}()
+	if err != nil {
+		return err
+	}
+	write()
+	return nil
+}
+
+func (h WasmHooks) sudoCallback(ctx sdk.Context, contractAddr sdk.AccAddress, sudoMsg []byte) error {
+	return runCallback(ctx, func(cacheCtx sdk.Context) error {
+		_, err := h.ContractKeeper.Sudo(cacheCtx, contractAddr, sudoMsg)
+		return err
+	})
 }
 
 func (h WasmHooks) OnAcknowledgementPacketOverride(im IBCMiddleware, ctx sdk.Context, packet channeltypes.Packet, acknowledgement []byte, relayer sdk.AccAddress) error {
@@ -333,11 +404,19 @@ func (h WasmHooks) OnAcknowledgementPacketOverride(im IBCMiddleware, ctx sdk.Con
 	sudoMsg := []byte(fmt.Sprintf(
 		`{"ibc_lifecycle_complete": {"ibc_ack": {"channel": "%s", "sequence": %d, "ack": %s, "success": %s}}}`,
 		packet.SourceChannel, packet.Sequence, ackAsJson, success))
-	_, err = h.ContractKeeper.Sudo(ctx, contractAddr, sudoMsg)
+	err = h.sudoCallback(ctx, contractAddr, sudoMsg)
 	if err != nil {
-		// error processing the callback
-		// ToDo: Open Question: Should we also delete the callback here?
-		return errorsmod.Wrap(err, "Ack callback error")
+		// A failed callback does not fail the acknowledgement, so the refund of an error ack still goes
+		// through. Nothing the callback did is kept. An ack is delivered once, so the callback is deleted
+		// like a successful one.
+		ctx.EventManager().EmitEvents(sdk.Events{
+			sdk.NewEvent(
+				types.EventTypeAckCallbackError,
+				sdk.NewAttribute("contract", contractAddr.String()),
+				sdk.NewAttribute("message", string(sudoMsg)),
+				sdk.NewAttribute("error", err.Error()),
+			),
+		})
 	}
 	h.ibcHooksKeeper.DeletePacketCallback(ctx, packet.GetSourceChannel(), packet.GetSequence())
 	return nil
@@ -368,14 +447,15 @@ func (h WasmHooks) OnTimeoutPacketOverride(im IBCMiddleware, ctx sdk.Context, pa
 	sudoMsg := []byte(fmt.Sprintf(
 		`{"ibc_lifecycle_complete": {"ibc_timeout": {"channel": "%s", "sequence": %d}}}`,
 		packet.SourceChannel, packet.Sequence))
-	_, err = h.ContractKeeper.Sudo(ctx, contractAddr, sudoMsg)
+	err = h.sudoCallback(ctx, contractAddr, sudoMsg)
 	if err != nil {
 		// error processing the callback. This could be because the contract doesn't implement the message type to
 		// process the callback. Retrying this will not help, so we can delete the callback from storage.
 		// Since the packet has timed out, we don't expect any other responses that may trigger the callback.
+		// Nothing the failed callback did is kept.
 		ctx.EventManager().EmitEvents(sdk.Events{
 			sdk.NewEvent(
-				"ibc-timeout-callback-error",
+				types.EventTypeTimeoutCallbackError,
 				sdk.NewAttribute("contract", contractAddr.String()),
 				sdk.NewAttribute("message", string(sudoMsg)),
 				sdk.NewAttribute("error", err.Error()),

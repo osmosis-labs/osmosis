@@ -701,6 +701,54 @@ func (suite *HooksTestSuite) TestSendWithoutMemo() {
 	suite.Require().Contains(ack, "result")
 }
 
+// When a callback contract's sudo call fails, the error ack still refunds the sender.
+func (suite *HooksTestSuite) TestFailingAckCallbackStillRefunds() {
+	// cw20-base has no sudo entry point, so every callback to it fails.
+	codeId := suite.chainA.StoreContractCodeDirect(&suite.Suite, "./bytecode/cw20_base.wasm")
+	callbackAddr := suite.chainA.InstantiateContract(&suite.Suite, `{"name": "Callback", "symbol": "cbk", "decimals": 6, "initial_balances": []}`, codeId)
+
+	osmosisApp := suite.chainA.GetOsmosisApp()
+	sender := suite.chainA.SenderAccount.GetAddress()
+	// The memo left after the callback is stripped is rejected on chainB, so chainB writes an error ack.
+	memo := fmt.Sprintf(`{"ibc_callback":"%s","wasm":"not-an-object"}`, callbackAddr)
+	transferMsg := NewMsgTransfer(sdk.NewCoin(sdk.DefaultBondDenom, osmomath.NewInt(1000)), sender.String(), suite.chainB.SenderAccount.GetAddress().String(), "channel-0", memo)
+	sendResult, err := suite.chainA.SendMsgsNoCheck(transferMsg)
+	suite.Require().NoError(err)
+	packet, err := ibctesting.ParsePacketFromEvents(sendResult.GetEvents())
+	suite.Require().NoError(err)
+	suite.Require().Equal(callbackAddr.String(), osmosisApp.IBCHooksKeeper.GetPacketCallback(suite.chainA.GetContext(), packet.SourceChannel, packet.Sequence))
+	balanceBefore := osmosisApp.BankKeeper.GetBalance(suite.chainA.GetContext(), sender, sdk.DefaultBondDenom)
+
+	_, ack := suite.RelayPacket(packet, AtoB)
+	suite.Require().Contains(string(ack), "error")
+
+	balanceAfter := osmosisApp.BankKeeper.GetBalance(suite.chainA.GetContext(), sender, sdk.DefaultBondDenom)
+	suite.Require().Equal(balanceBefore.Amount.AddRaw(1000), balanceAfter.Amount)
+	suite.Require().Empty(osmosisApp.IBCHooksKeeper.GetPacketCallback(suite.chainA.GetContext(), packet.SourceChannel, packet.Sequence))
+}
+
+// An ibc_callback that is not a contract is rejected before the packet is sent.
+func (suite *HooksTestSuite) TestCallbackMustBeAContract() {
+	sender := suite.chainA.SenderAccount.GetAddress().String()
+	for _, callback := range []string{`"` + sender + `"`, `"not-bech32"`, `1`} {
+		memo := fmt.Sprintf(`{"ibc_callback":%s}`, callback)
+		transferMsg := NewMsgTransfer(sdk.NewCoin(sdk.DefaultBondDenom, osmomath.NewInt(1000)), sender, sender, "channel-0", memo)
+		_, err := suite.chainA.SendMsgsNoCheck(transferMsg)
+		suite.Require().ErrorContains(err, "invalid contract address", callback)
+	}
+}
+
+// A wasm hook combined with a forward gets an error ack.
+func (suite *HooksTestSuite) TestWasmHookWithForwardReturnsErrorAck() {
+	suite.chainA.StoreContractCode(&suite.Suite, "./bytecode/echo.wasm")
+	addr := suite.chainA.InstantiateContract(&suite.Suite, "{}", 1)
+
+	memo := fmt.Sprintf(`{"wasm": {"contract": "%s", "msg": {"echo": {"msg": "test"}}}, "forward": {"receiver": "%s", "port": "transfer", "channel": "%s"}}`,
+		addr, suite.chainC.SenderAccount.GetAddress(), suite.pathAC.EndpointA.ChannelID)
+	ackBytes := suite.receivePacket(addr.String(), memo)
+	suite.Require().Contains(string(ackBytes), "error")
+}
+
 // This is a copy of the SetupGammPoolsWithBondDenomMultiplier from the  test helpers, but using chainA instead of the default
 func (suite *HooksTestSuite) SetupPools(chainName Chain, multipliers []osmomath.Dec) []gammtypes.CFMMPoolI {
 	chain := suite.GetChain(chainName)

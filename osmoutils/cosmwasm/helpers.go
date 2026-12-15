@@ -58,8 +58,18 @@ func Query[T any, K any](ctx sdk.Context, wasmKeeper WasmKeeper, contractAddress
 		return response, err
 	}
 
-	// Check remaining gas in parent context and use the lesser of the query gas limit and remaining gas
-	gasLimit := min(ctx.GasMeter().GasRemaining(), wasmKeeper.QueryGasLimit())
+	// Run the query on its own gas meter, capped at the lesser of the gas remaining in the parent context and
+	// DefaultContractCallGasLimit. On consensus paths the cap is this constant rather than
+	// wasmKeeper.QueryGasLimit() (the node's app.toml query_gas_limit setting), so every node runs the query under
+	// the same limit.
+	gasLimit := min(ctx.GasMeter().GasRemaining(), DefaultContractCallGasLimit)
+	// gRPC query, CheckTx and ReCheckTx contexts also keep the node's setting as a ceiling, so an operator can
+	// still bound the work a public query does. None of them is consensus. Simulate also runs on a check context
+	// but is excluded so its gas estimate matches DeliverTx; FinalizeBlock and the proposal handlers are not check
+	// contexts and get the constant cap above.
+	if ctx.IsCheckTx() && ctx.ExecMode() != sdk.ExecModeSimulate {
+		gasLimit = min(gasLimit, wasmKeeper.QueryGasLimit())
+	}
 	childCtx := ctx.WithGasMeter(storetypes.NewGasMeter(gasLimit))
 
 	// Execute the query with proper gas tracking and panic recovery

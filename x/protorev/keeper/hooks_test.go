@@ -315,7 +315,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
@@ -360,7 +360,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
@@ -523,6 +523,19 @@ func (s *KeeperTestSuite) TestGetComparablePoolLiquidity() {
 				expectedComparableLiquidity: osmomath.NewInt(100),
 			},
 			expectPass: true,
+		},
+		{
+			name: "Return error for a pool holding a single coin",
+			param: param{
+				executePoolCreation: func() uint64 {
+					pool := s.PrepareConcentratedPool()
+					err := s.App.BankKeeper.SendCoins(s.Ctx, s.TestAccs[0], pool.GetAddress(), sdk.NewCoins(sdk.NewCoin("eth", osmomath.NewInt(10))))
+					s.Require().NoError(err)
+					return pool.GetId()
+				},
+				expectedComparableLiquidity: osmomath.Int{},
+			},
+			expectPass: false,
 		},
 		{
 			name: "Catch overflow error on liquidity multiplication",

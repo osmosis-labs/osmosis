@@ -29,6 +29,8 @@ import (
 //   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
 //     (see pruneStaleGauges),
 //   - raises every validator's commission to MinCommissionRate (see raiseMinCommission),
+//   - exits every remaining superfluid position and deletes all superfluid state (see cleanupSuperfluid),
+//   - converts clawback vesting accounts with nothing left to vest to base accounts,
 //   - migrates native WBTC held by user accounts and IBC transfer escrows to allBTC on mainnet (see
 //     MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
@@ -84,6 +86,43 @@ func CreateUpgradeHandler(
 		} else {
 			write()
 			sdkCtx.Logger().Info("v33 upgrade: minimum commission raised", "min_commission_rate", MinCommissionRate.String(), "validators_modified", raised)
+		}
+
+		// A failure is logged and the cleanup is applied entirely or not at all: superfluid state is
+		// either fully removed or left as it was, never half cleaned.
+		cacheCtx, write = sdkCtx.CacheContext()
+		cleaned, err := cleanupSuperfluid(cacheCtx, keepers)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: superfluid cleanup skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: superfluid state removed",
+				"intermediary_accounts_undelegated", cleaned.undelegatedAccounts,
+				"delegations_skipped_missing_validator", cleaned.missingValidators,
+				"burned_uosmo", cleaned.burned.String(),
+				"locks_unlocked", cleaned.unlockedLocks,
+				"store_keys_deleted", cleaned.deletedKeys)
+		}
+
+		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, that
+		// have nothing left to vest, or whose vesting schedule is invalid, are converted to base
+		// accounts. A failure is logged and nothing is changed.
+		cacheCtx, write = sdkCtx.CacheContext()
+		convertedAccounts, err := convertClawbackVestingAccounts(cacheCtx, keepers.AccountKeeper)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: clawback vesting account conversion skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: clawback vesting accounts converted to base accounts", "count", len(convertedAccounts), "addresses", convertedAccounts)
+		}
+
+		cacheCtx, write = sdkCtx.CacheContext()
+		resetLocks, err := resetBlockedRewardReceivers(cacheCtx, keepers)
+		if err != nil {
+			sdkCtx.Logger().Error("v33 upgrade: blocked reward receiver reset skipped", "error", err)
+		} else {
+			write()
+			sdkCtx.Logger().Info("v33 upgrade: blocked reward receivers reset to lock owners", "count", len(resetLocks), "lock_ids", fmt.Sprint(resetLocks))
 		}
 
 		if sdkCtx.ChainID() == MainnetChainID {

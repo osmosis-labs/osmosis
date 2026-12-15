@@ -357,7 +357,7 @@ func (s *KeeperTestSuite) TestCollectIncentives_Events() {
 			numPositionsToCreate:                1,
 			expectedTotalCollectIncentivesEvent: 1,
 			expectedCollectIncentivesEvent:      1,
-			expectedMessageEvents:               1, // 1 for collect send
+			expectedMessageEvents:               2, // 1 for collect send, 1 for forfeits sent to the community pool (no other position to redistribute to)
 		},
 		"two position IDs": {
 			upperTick:                           DefaultUpperTick,
@@ -450,6 +450,29 @@ func (s *KeeperTestSuite) TestCollectIncentives_Events() {
 				s.AssertEventEmitted(ctx, types.TypeEvtTotalCollectIncentives, tc.expectedTotalCollectIncentivesEvent)
 				s.AssertEventEmitted(ctx, types.TypeEvtCollectIncentives, tc.expectedCollectIncentivesEvent)
 				s.AssertEventEmitted(ctx, sdk.EventTypeMessage, tc.expectedMessageEvents)
+
+				// Forfeited incentives are redeposited for the in-range positions: whatever is
+				// left in the incentives address is claimable or forfeitable by the positions again, up to truncation
+				// dust of at most one unit per position and uptime.
+				s.Require().False(response.ForfeitedIncentives.IsZero())
+				redeposited := sdk.NewCoins()
+				for _, positionId := range tc.positionIds {
+					claimable, forfeitable, err := s.App.ConcentratedLiquidityKeeper.GetClaimableIncentives(ctx, positionId)
+					s.Require().NoError(err)
+					redeposited = redeposited.Add(claimable...).Add(forfeitable...)
+				}
+				maxDust := osmomath.NewInt(int64(len(tc.positionIds) * len(types.SupportedUptimes)))
+				leftInIncentivesAddress := s.App.BankKeeper.GetAllBalances(ctx, pool.GetIncentivesAddress())
+				for _, forfeited := range response.ForfeitedIncentives {
+					unclaimable := leftInIncentivesAddress.AmountOf(forfeited.Denom).Sub(redeposited.AmountOf(forfeited.Denom))
+					s.Require().False(unclaimable.IsNegative(), "redeposited more %s than the incentives address holds", forfeited.Denom)
+					s.Require().True(unclaimable.LTE(maxDust), "forfeited %s stranded: %s", forfeited.Denom, unclaimable)
+				}
+
+				// A position never earns from its own forfeits: the last position collected keeps nothing.
+				claimable, forfeitable, err := s.App.ConcentratedLiquidityKeeper.GetClaimableIncentives(ctx, tc.positionIds[len(tc.positionIds)-1])
+				s.Require().NoError(err)
+				s.Require().True(claimable.IsZero() && forfeitable.IsZero(), "claimable %s, forfeitable %s", claimable, forfeitable)
 			} else {
 				s.Require().Error(err)
 				s.Require().ErrorAs(err, &tc.expectedError)

@@ -70,7 +70,7 @@ func (k Keeper) ValidateValidatorSetPreference(ctx sdk.Context, delegator string
 	// checks that all the validators exist on chain
 	valSetPref, err := k.IsPreferenceValid(ctx, preferences)
 	if err != nil {
-		return types.ValidatorSetPreferences{}, errors.New("The validator preference list is not valid")
+		return types.ValidatorSetPreferences{}, fmt.Errorf("The validator preference list is not valid: %w", err)
 	}
 
 	return types.ValidatorSetPreferences{Preferences: valSetPref}, nil
@@ -80,6 +80,10 @@ func (k Keeper) ValidateValidatorSetPreference(ctx sdk.Context, delegator string
 // If the valset does not exist, it delegates to existing staking position.
 // For ex: delegate 10osmo with validator-set {ValA -> 0.5, ValB -> 0.3, ValC -> 0.2}
 // our delegate logic would attempt to delegate 5osmo to A , 2osmo to B, 3osmo to C
+//
+// Validators that are jailed or not bonded are skipped, and the weights of the remaining
+// validators are renormalised so they share the full amount. Errors if no validator is left.
+// Entries whose computed amount is zero are skipped so no zero-share delegation is created.
 // nolint: staticcheck
 func (k Keeper) DelegateToValidatorSet(ctx sdk.Context, delegatorAddr string, coin sdk.Coin) error {
 	// get valset formatted delegation either from existing val set preference or existing delegations
@@ -93,27 +97,66 @@ func (k Keeper) DelegateToValidatorSet(ctx sdk.Context, delegatorAddr string, co
 		return err
 	}
 
-	// totalDelAmt is the amount that keeps running track of the amount of tokens delegated
-	totalDelAmt := osmomath.NewInt(0)
-	tokenAmt := osmomath.NewInt(0)
-
-	// loop through the validatorSetPreference and delegate the proportion of the tokens based on weights
-	for i, val := range existingSet.Preferences {
+	// Keep only the validators that can earn rewards, in stored preference order.
+	type eligibleVal struct {
+		weight         osmomath.Dec
+		valOperAddress string
+	}
+	var eligible []eligibleVal
+	eligibleWeight := osmomath.ZeroDec()
+	for _, val := range existingSet.Preferences {
 		_, validator, err := k.getValAddrAndVal(ctx, val.ValOperAddress)
 		if err != nil {
 			return err
 		}
+		// A zero weight gets nothing, and must not be the last entry that takes the remainder.
+		if validator.IsJailed() || !validator.IsBonded() || !val.Weight.IsPositive() {
+			continue
+		}
+		eligible = append(eligible, eligibleVal{weight: val.Weight, valOperAddress: val.ValOperAddress})
+		eligibleWeight = eligibleWeight.Add(val.Weight)
+	}
 
-		// in the last valset iteration we dont calculate it from shares using decimals and truncation,
-		// we use what's remaining to get more accurate value
-		if len(existingSet.Preferences)-1 == i {
-			tokenAmt = coin.Amount.Sub(totalDelAmt).ToLegacyDec().TruncateInt()
+	if len(eligible) == 0 || !eligibleWeight.IsPositive() {
+		return types.NoBondedValidatorInSetError{DelegatorAddr: delegatorAddr}
+	}
+
+	// Only renormalise when an entry was skipped, so the split for a set with no
+	// skipped validator is unchanged.
+	renormalise := len(eligible) != len(existingSet.Preferences)
+
+	// totalDelAmt is the amount that keeps running track of the amount of tokens delegated
+	totalDelAmt := osmomath.NewInt(0)
+	tokenAmt := osmomath.NewInt(0)
+
+	// loop through the eligible validators and delegate the proportion of the tokens based on weights
+	for i, val := range eligible {
+		// in the last iteration we dont calculate it from shares using decimals and truncation,
+		// we use what's remaining so the amounts delegated sum exactly to coin.Amount
+		if len(eligible)-1 == i {
+			tokenAmt = coin.Amount.Sub(totalDelAmt)
 		} else {
+			weight := val.weight
+			if renormalise {
+				weight = weight.Quo(eligibleWeight)
+			}
 			// tokenAmt takes the amount to delegate, calculated by {val_distribution_weight * tokenAmt}
-			tokenAmt = val.Weight.MulInt(coin.Amount).TruncateInt()
+			tokenAmt = weight.MulInt(coin.Amount).TruncateInt()
 			totalDelAmt = totalDelAmt.Add(tokenAmt)
 		}
-		// TODO: What happens here if validator unbonding
+
+		// a zero amount is skipped, so no zero-share delegation is created
+		if tokenAmt.IsZero() {
+			continue
+		}
+
+		// Read the validator right before delegating, so each Delegate starts from the validator state
+		// written by any earlier Delegate in this loop.
+		_, validator, err := k.getValAddrAndVal(ctx, val.valOperAddress)
+		if err != nil {
+			return err
+		}
+
 		// Delegate the unbonded tokens
 		_, err = k.stakingKeeper.Delegate(ctx, delegator, tokenAmt, stakingtypes.Unbonded, validator, true)
 		if err != nil {
@@ -169,7 +212,7 @@ func (k Keeper) UndelegateFromValidatorSet(ctx sdk.Context, delegatorAddr string
 
 			// in the last valset iteration we don't calculate it from shares using decimals and truncation,
 			// we use what's remaining to get more accurate value
-			if len(existingSet.Preferences)-1 == index {
+			if len(valSetRatio)-1 == index {
 				amountToUnDelegate = undelegation.Amount.Sub(totalUnDelAmt).ToLegacyDec().TruncateInt()
 			} else {
 				// Calculate the amount to undelegate based on the existing weightxs
@@ -286,8 +329,8 @@ func (k Keeper) UndelegateFromRebalancedValidatorSet(ctx sdk.Context, delegatorA
 		validator := validators[val.ValAddr.String()]
 
 		// in the last valset iteration we don't calculate it from shares using decimals and truncation,
-		// we use what's remaining to get more accurate value
-		if len(existingSet.Preferences)-1 == index {
+		// we use what's remaining to get more accurate value.
+		if len(valSetRatio)-1 == index {
 			// Directly retrieve the delegation to the last validator
 			// Use the min between our undelegation amount calculated via iterations of undelegating
 			// and the amount actually delegated to the validator. This is done to prevent an error
@@ -307,6 +350,11 @@ func (k Keeper) UndelegateFromRebalancedValidatorSet(ctx sdk.Context, delegatorA
 		sharesAmt, err := validator.SharesFromTokens(amountToUnDelegate)
 		if err != nil {
 			return err
+		}
+
+		// a zero-share undelegation would still use one of the validator's unbonding entries
+		if sharesAmt.IsZero() {
+			continue
 		}
 
 		_, _, err = k.stakingKeeper.Undelegate(ctx, delegator, val.ValAddr, sharesAmt) // this has to be shares amount
@@ -387,13 +435,18 @@ func (k Keeper) PreformRedelegation(ctx sdk.Context, delegator sdk.AccAddress, e
 			return err
 		}
 
-		// check if the user has delegated tokens to the valset
+		// check if the user has delegated tokens to the valset. A preference entry can have no delegation,
+		// since delegating by preference skips jailed, non-bonded and zero-amount entries; it holds zero tokens.
+		tokenFromShares := osmomath.ZeroDec()
 		delegation, err := k.stakingKeeper.GetDelegation(ctx, delegator, valAddr)
-		if err != nil {
+		if err == nil {
+			// a zero-share row holds no tokens, and its validator may have zero delegator shares
+			if delegation.Shares.IsPositive() {
+				tokenFromShares = validator.TokensFromShares(delegation.Shares)
+			}
+		} else if !errors.Is(err, stakingtypes.ErrNoDelegation) {
 			return err
 		}
-
-		tokenFromShares := validator.TokensFromShares(delegation.Shares)
 		existing_val, existing_val_zero_amount := k.GetValSetStruct(existingVals, tokenFromShares)
 		existingValSet = append(existingValSet, existing_val)
 		newValSet = append(newValSet, existing_val_zero_amount)
@@ -435,7 +488,14 @@ func (k Keeper) PreformRedelegation(ctx sdk.Context, delegator sdk.AccAddress, e
 						break
 					}
 
-					_, err = k.stakingKeeper.BeginRedelegation(ctx, delegator, valSource, valTarget, transferAmount)
+					// transferAmount is in tokens but BeginRedelegation takes shares, which differ
+					// once the source validator has been slashed.
+					transferShares, err := k.redelegationSharesFromTokens(ctx, delegator, valSource, transferAmount.TruncateInt())
+					if err != nil {
+						return err
+					}
+
+					_, err = k.stakingKeeper.BeginRedelegation(ctx, delegator, valSource, valTarget, transferShares)
 					if err != nil {
 						return err
 					}
@@ -452,6 +512,31 @@ func (k Keeper) PreformRedelegation(ctx sdk.Context, delegator sdk.AccAddress, e
 	}
 
 	return nil
+}
+
+// redelegationSharesFromTokens converts a token amount to the delegator's shares on the source validator,
+// capped at the delegation's shares so rounding cannot ask for more shares than the delegator holds.
+func (k Keeper) redelegationSharesFromTokens(ctx sdk.Context, delegator sdk.AccAddress, valSource sdk.ValAddress, tokens osmomath.Int) (osmomath.Dec, error) {
+	validator, err := k.stakingKeeper.GetValidator(ctx, valSource)
+	if err != nil {
+		return osmomath.Dec{}, err
+	}
+
+	shares, err := validator.SharesFromTokens(tokens)
+	if err != nil {
+		return osmomath.Dec{}, err
+	}
+
+	delegation, err := k.stakingKeeper.GetDelegation(ctx, delegator, valSource)
+	if err != nil {
+		return osmomath.Dec{}, err
+	}
+
+	if shares.GT(delegation.Shares) {
+		shares = delegation.Shares
+	}
+
+	return shares, nil
 }
 
 // getValTargetAndSource formats the validator address and returns sdk.ValAddress formatted value.
@@ -560,15 +645,21 @@ func (k Keeper) getValAddrAndVal(ctx sdk.Context, valOperAddress string) (sdk.Va
 }
 
 // IsPreferenceValid loops through the validator preferences and checks its existence and validity.
+// Errors if a validator does not exist or is jailed.
 func (k Keeper) IsPreferenceValid(ctx sdk.Context, preferences []types.ValidatorPreference) ([]types.ValidatorPreference, error) {
 	var weightsRoundedValPrefList []types.ValidatorPreference
 	for _, val := range preferences {
 		// round up weights
 		valWeightStr := osmomath.SigFigRound(val.Weight, osmomath.NewDec(10).Power(2).TruncateInt())
 
-		_, _, err := k.GetValidatorInfo(ctx, val.ValOperAddress)
+		_, validator, err := k.GetValidatorInfo(ctx, val.ValOperAddress)
 		if err != nil {
 			return nil, err
+		}
+
+		// A jailed validator earns no rewards. Tombstoned validators are jailed permanently, so this covers them too.
+		if validator.IsJailed() {
+			return nil, fmt.Errorf("validator %s is jailed", val.ValOperAddress)
 		}
 
 		weightsRoundedValPrefList = append(weightsRoundedValPrefList, types.ValidatorPreference{

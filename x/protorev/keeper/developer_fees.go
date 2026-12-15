@@ -38,7 +38,10 @@ func (k Keeper) DistributeProfit(ctx sdk.Context, arbProfits sdk.Coins) error {
 	// Calculate the developer fee from all arb profits
 	for _, arbProfit := range arbProfits {
 		devProfitAmount := arbProfit.Amount.MulRaw(profitSplit).QuoRaw(100)
-		devProfit = append(devProfit, sdk.NewCoin(arbProfit.Denom, devProfitAmount))
+		// Skip a developer coin that rounds to zero
+		if devProfitAmount.IsPositive() {
+			devProfit = append(devProfit, sdk.NewCoin(arbProfit.Denom, devProfitAmount))
+		}
 	}
 
 	// Send the developer profit to the developer account

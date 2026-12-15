@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
+	wasmvmtypes "github.com/CosmWasm/wasmvm/v2/types"
 	"github.com/stretchr/testify/suite"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -48,6 +50,15 @@ func (s *MsgCircuitTestSuite) TestCreateClawbackVestingAccountIsDisabled() {
 	// its own message, which authz accepts without a grant, so the message reaches the router.
 	exec := authz.NewMsgExec(s.TestAccs[0], []sdk.Msg{msg})
 	err = s.route(&exec)
+	s.Require().ErrorContains(err, circuitErr)
+
+	// A contract dispatching the message goes through wasmd's SDK message handler to the same router.
+	value, err := s.App.AppCodec().Marshal(msg)
+	s.Require().NoError(err)
+	wasmHandler := wasmkeeper.NewSDKMessageHandler(s.App.AppCodec(), s.App.MsgServiceRouter(), wasmkeeper.DefaultEncoders(s.App.AppCodec(), nil))
+	_, _, _, err = wasmHandler.DispatchMsg(s.Ctx, s.TestAccs[0], "", wasmvmtypes.CosmosMsg{
+		Any: &wasmvmtypes.AnyMsg{TypeURL: sdk.MsgTypeURL(msg), Value: value},
+	})
 	s.Require().ErrorContains(err, circuitErr)
 
 	recipient, err := s.App.AccountKeeper.AddressCodec().StringToBytes(msg.ToAddress)
