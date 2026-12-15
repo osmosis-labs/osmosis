@@ -88,15 +88,17 @@ var HuahuaStuckGauges = []struct {
 // Native WBTC to allBTC migration, approved by governance in proposal TODO(prop): fill in the
 // proposal number and link before merging.
 //
-// The spendable native WBTC of every account that has a public key, apart from the WBTC issuer's
-// merchants and custodian, is deposited into the allBTC alloy transmuter on its behalf (join_pool),
-// which mints the same amount of allBTC back to the account. IBC transfer escrow accounts holding
-// WBTC are also converted in place to allBTC, and their accounted total escrow is moved from WBTC
-// to allBTC so returning WBTC vouchers and refunds settle in allBTC through the denom-alias
-// middleware. Other accounts without a public key are skipped. Most are protocol accounts (module
-// accounts, pools, contracts, CL spread reward and incentive addresses, ICA host accounts) whose
-// WBTC balance is owed to someone else. The rest have never signed a transaction; they keep their
-// WBTC and can join the transmuter themselves.
+// Liquidity in gamm and CL pools holding WBTC, and the limit orders of the WBTC orderbooks, are
+// first withdrawn to their owners. Then the spendable native WBTC of every account that has a public
+// key, and of the listed accounts that have never signed a transaction, apart from the WBTC
+// issuer's merchants and custodian, is deposited into the allBTC alloy transmuter on its behalf
+// (join_pool), which mints the same amount of allBTC back to the account. IBC transfer escrow
+// accounts holding WBTC are also converted in place to allBTC, and their accounted total escrow is
+// moved from WBTC to allBTC so returning WBTC vouchers and refunds settle in allBTC through the
+// denom-alias middleware. Other accounts without a public key are skipped: they are protocol
+// accounts (module accounts, pools, contracts, CL spread reward and incentive addresses, ICA host
+// accounts) whose WBTC balance is owed to someone else. Positions and orders owned by such accounts
+// are not withdrawn either.
 //
 // The transmuter's WBTC limiters would reject deposits that push WBTC's weight past their bounds.
 // The gov module, the transmuter's admin, lifts the WBTC limiters for the user and escrow deposits,
@@ -118,6 +120,9 @@ const (
 	// maxWBTCIssuerMembers bounds the merchant list read from the WBTC issuer.
 	maxWBTCIssuerMembers = 100
 )
+
+// WBTCOrderbookPoolIDs are the orderbook pools on osmosis-1 that trade WBTC.
+var WBTCOrderbookPoolIDs = []uint64{1904}
 
 // MinCommissionRate is the network minimum validator commission from v33, approved by governance in
 // proposal 1066 (https://www.mintscan.io/osmosis/proposals/1066).

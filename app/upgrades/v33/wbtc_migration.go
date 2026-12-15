@@ -36,6 +36,13 @@ var wbtcUnindexedHolders string
 //go:embed wbtc_never_signed_holders.txt
 var wbtcNeverSignedHolders string
 
+// wbtcLPShareHolders lists the holders of the shares of gamm pools holding WBTC on osmosis-1, taken
+// from a full scan of the balances store. Like the WBTC balances, many share balances are missing
+// from the bank denom index, so the index alone would miss liquidity owed to them.
+//
+//go:embed wbtc_lp_share_holders.txt
+var wbtcLPShareHolders string
+
 // WBTCMigration configures MigrateWBTCToAllBTC.
 type WBTCMigration struct {
 	// Transmuter is the alloy transmuter that WBTC is deposited into.
@@ -56,6 +63,11 @@ type WBTCMigration struct {
 	// they are still plain accounts that are not contracts (see isNeverSignedAccount). Other accounts
 	// without a public key are never migrated.
 	NeverSigned []sdk.AccAddress
+	// LPShareHolders are holders of the shares of gamm pools holding WBTCDenom that the bank denom
+	// index may not list (see withdrawWBTCPositions).
+	LPShareHolders []sdk.AccAddress
+	// Orderbooks are the orderbook pools whose limit orders are withdrawn before the migration.
+	Orderbooks []uint64
 }
 
 // WBTCMigrationResult summarizes a WBTC to allBTC migration.
@@ -76,6 +88,8 @@ type WBTCMigrationResult struct {
 	EscrowsMigrated int
 	// EscrowsTotal is the amount of WBTC converted in place for IBC transfer escrow accounts.
 	EscrowsTotal osmomath.Int
+	// Positions counts the liquidity positions and limit orders withdrawn before the migration.
+	Positions WBTCPositionsResult
 }
 
 // migrateWBTCAndLog runs the mainnet WBTC migration and logs the outcome. The migration is not
@@ -90,7 +104,9 @@ func migrateWBTCAndLog(ctx sdk.Context, keepers *keepers.AppKeepers) {
 				"migrated", result.Migrated, "skipped", result.Skipped, "failed", result.Failed,
 				"total", sdk.NewCoin(migration.WBTCDenom, result.Total).String(),
 				"escrows_converted", result.EscrowsConverted, "escrows_migrated", result.EscrowsMigrated,
-				"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String())
+				"escrows_total", sdk.NewCoin(migration.WBTCDenom, result.EscrowsTotal).String(),
+				"positions_withdrawn", result.Positions.Withdrawn, "positions_failed", result.Positions.Failed,
+				"positions_skipped", result.Positions.Skipped)
 			return
 		}
 	}
@@ -123,6 +139,10 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 	if err != nil {
 		return WBTCMigration{}, fmt.Errorf("never-signed WBTC holders: %w", err)
 	}
+	lpShareHolders, err := parseAddresses(wbtcLPShareHolders)
+	if err != nil {
+		return WBTCMigration{}, fmt.Errorf("WBTC LP share holders: %w", err)
+	}
 	excluded, err := wbtcIssuerMembers(ctx, keepers, WBTCIssuerAddress)
 	if err != nil {
 		return WBTCMigration{}, err
@@ -135,6 +155,8 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 		Excluded:         excluded,
 		UnindexedHolders: unindexed,
 		NeverSigned:      neverSigned,
+		LPShareHolders:   lpShareHolders,
+		Orderbooks:       WBTCOrderbookPoolIDs,
 	}, nil
 }
 
@@ -176,6 +198,9 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 	if err != nil {
 		return noResult, err
 	}
+	// Liquidity positions and limit orders are withdrawn to their owners first, so their WBTC is
+	// migrated with the owner's account.
+	positions := withdrawWBTCPositions(ctx, keepers, m)
 	// Collect the holders before changing any balance, since every deposit updates the denom index.
 	holders, err := collectHolders(ctx, keepers, m.WBTCDenom, append(append([]sdk.AccAddress{}, m.UnindexedHolders...), m.NeverSigned...))
 	if err != nil {
@@ -204,6 +229,7 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 	if err != nil {
 		return noResult, err
 	}
+	result.Positions = positions
 	emitEscrowConversionEvent(ctx, result.EscrowsConverted, result.EscrowsMigrated, sdk.NewCoin(m.WBTCDenom, result.EscrowsTotal))
 	return result, nil
 }
