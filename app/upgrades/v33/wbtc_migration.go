@@ -181,7 +181,8 @@ func mainnetWBTCMigration(ctx sdk.Context, keepers *keepers.AppKeepers) (WBTCMig
 //
 // An error is returned, with no state changed, if the transmuter fails pre-flight (it does not
 // accept WBTC 1:1 with the alloyed denom, m.Admin is not its admin, or a WBTC limiter has an
-// unknown type), or the limiters cannot be lifted or restored.
+// unknown type), or the limiters cannot be lifted or restored. In that case no liquidity position or
+// limit order is withdrawn either.
 func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration) (WBTCMigrationResult, error) {
 	noResult := WBTCMigrationResult{Total: osmomath.ZeroInt(), EscrowsTotal: osmomath.ZeroInt()}
 	transmuterAddr, err := sdk.AccAddressFromBech32(m.Transmuter)
@@ -198,17 +199,18 @@ func MigrateWBTCToAllBTC(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMig
 	if err != nil {
 		return noResult, err
 	}
-	// Liquidity positions and limit orders are withdrawn to their owners first, so their WBTC is
-	// migrated with the owner's account.
-	positions := withdrawWBTCPositions(ctx, keepers, m)
-	// Collect the holders before changing any balance, since every deposit updates the denom index.
-	holders, err := collectHolders(ctx, keepers, m.WBTCDenom, append(append([]sdk.AccAddress{}, m.UnindexedHolders...), m.NeverSigned...))
-	if err != nil {
-		return noResult, err
-	}
-
 	var result WBTCMigrationResult
+	var positions WBTCPositionsResult
 	err = osmoutils.ApplyFuncIfNoError(ctx, func(cacheCtx sdk.Context) error {
+		// Liquidity positions and limit orders are withdrawn to their owners first, so their WBTC is
+		// migrated with the owner's account. They are withdrawn inside this cache context so that a
+		// limiter failure below rolls them back with the rest of the migration.
+		positions = withdrawWBTCPositions(cacheCtx, keepers, m)
+		// Collect the holders before changing any balance, since every deposit updates the denom index.
+		holders, err := collectHolders(cacheCtx, keepers, m.WBTCDenom, append(append([]sdk.AccAddress{}, m.UnindexedHolders...), m.NeverSigned...))
+		if err != nil {
+			return err
+		}
 		if err := setLimiterBounds(cacheCtx, keepers, transmuterAddr, m.Admin, m.WBTCDenom, limiters, true); err != nil {
 			return fmt.Errorf("lifting %s limiters: %w", m.WBTCDenom, err)
 		}

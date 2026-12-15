@@ -54,7 +54,9 @@ The tool only reads state. It never commits to the database.
 `would_migrate` applies the proposed v33 rule. A holder migrates either if it is a user account with
 a public key and spendable WBTC (not a module account, contract, ICA host account, CL pool
 sub-address, WBTC merchant, WBTC custodian, or the allBTC transmuter), or if it is an IBC transfer
-escrow account holding WBTC (converted in place to allBTC).
+escrow account holding WBTC (converted in place to allBTC). The column does not apply v33's fixed
+list of never-signed accounts: those accounts have no public key, so they show `would_migrate=false`
+here, but v33 migrates them unless they are contracts.
 
 ## Refreshing the v33 unindexed holder list
 
