@@ -264,7 +264,7 @@ func depositHolders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigratio
 	return result
 }
 
-// convertIBCEscrows deposits the full WBTC balance of every IBC transfer escrow account into the
+// convertIBCEscrows deposits the spendable WBTC of every IBC transfer escrow account into the
 // transmuter in place, then moves the transfer module's accounted total escrow from WBTC to the
 // alloyed denom. All escrow deposits and accounting updates run in a single cache context so that
 // any failure rolls them all back without affecting the user-account migration. The caller logs the

@@ -171,9 +171,9 @@ type orderbookOrder struct {
 }
 
 // withdrawOrders cancels, as its owner, every limit order of a migratable owner in the orderbook
-// pool poolID, which refunds the unfilled amount and pays out the filled amount. An order that is
-// already fully filled cannot be cancelled, so it is claimed instead. An error is returned if poolID
-// is not an orderbook that trades m.WBTCDenom.
+// pool poolID, which refunds its amount. An order that is partly or fully filled cannot be
+// cancelled, so its filled amount is claimed first and what is left of it is then cancelled. An
+// error is returned if poolID is not an orderbook that trades m.WBTCDenom.
 func withdrawOrders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, poolID uint64, record func(string, sdk.AccAddress, uint64, error)) error {
 	pool, err := keepers.CosmwasmPoolKeeper.GetPoolById(ctx, poolID)
 	if err != nil {
@@ -208,17 +208,41 @@ func withdrawOrders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigratio
 			continue
 		}
 		ids := map[string]any{"tick_id": order.TickID, "order_id": order.OrderID}
-		err = osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
-			return executeAs(cacheCtx, keepers, contract, owner, "cancel_limit", ids)
-		})
-		if err != nil {
-			err = osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
-				return executeAs(cacheCtx, keepers, contract, owner, "claim_limit", ids)
+		execute := func(method string) error {
+			return osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
+				return executeAs(cacheCtx, keepers, contract, owner, method, ids)
 			})
+		}
+		err = execute("cancel_limit")
+		if cancelErr := err; cancelErr != nil {
+			// The claim pays out the filled amount and keeps the order only if part of it is still
+			// unfilled; that part can then be cancelled.
+			if err = execute("claim_limit"); err != nil {
+				err = errors.Join(cancelErr, err)
+			} else if exists, qerr := orderExists(ctx, keepers, contract, order); qerr != nil {
+				err = qerr
+			} else if exists {
+				err = execute("cancel_limit")
+			}
 		}
 		record("orderbook", owner, order.OrderID, err)
 	}
 	return nil
+}
+
+// orderExists reports whether order is still open in the orderbook contract.
+func orderExists(ctx sdk.Context, keepers *keepers.AppKeepers, contract sdk.AccAddress, order orderbookOrder) (bool, error) {
+	query, err := json.Marshal(map[string]any{"orders_by_tick": map[string]any{"tick_id": order.TickID, "start_from": order.OrderID, "limit": 1}})
+	if err != nil {
+		return false, err
+	}
+	var page struct {
+		Orders []orderbookOrder `json:"orders"`
+	}
+	if err := querySmart(ctx, keepers, contract, string(query), &page); err != nil {
+		return false, err
+	}
+	return len(page.Orders) > 0 && page.Orders[0].OrderID == order.OrderID, nil
 }
 
 // listOrders returns every open order of the orderbook contract, tick by tick.

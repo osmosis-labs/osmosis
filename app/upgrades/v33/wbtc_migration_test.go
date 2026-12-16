@@ -223,8 +223,10 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCEscrowFailureRollsBackAllEscro
 	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
 	s.Require().Equal(1, result.Migrated)
 	s.Require().Equal(osmomath.NewInt(5_000), result.Total)
+	s.Require().False(result.EscrowsConverted)
 	s.Require().Zero(result.EscrowsMigrated)
 	s.Require().True(result.EscrowsTotal.IsZero())
+	s.requireEscrowConversionEvent("false", "0", sdk.NewInt64Coin(v33.WBTCDenom, 0))
 
 	// User migration stayed.
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, user, v33.WBTCDenom).IsZero())

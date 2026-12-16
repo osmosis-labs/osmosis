@@ -141,11 +141,7 @@ func (r *Report) add(h Holder) {
 	r.Categories[h.Category] = c
 	if h.WouldMigrate {
 		r.WouldMigrate.Accounts++
-		if h.Category == categoryIBCEscrow {
-			r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Amount)
-		} else {
-			r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Spendable)
-		}
+		r.WouldMigrate.Amount = r.WouldMigrate.Amount.Add(h.Spendable)
 	}
 }
 
@@ -303,8 +299,7 @@ func classify(ctx sdk.Context, k *keepers.AppKeepers, addr string, amount osmoma
 		h.Spendable = k.BankKeeper.SpendableCoin(ctx, acc, denom).Amount
 	}
 	h.Category = category(h)
-	h.WouldMigrate = (h.Category == "user_pubkey" && h.Spendable.IsPositive()) ||
-		(h.Category == categoryIBCEscrow && h.Amount.IsPositive())
+	h.WouldMigrate = (h.Category == "user_pubkey" || h.Category == categoryIBCEscrow) && h.Spendable.IsPositive()
 	return h
 }
 

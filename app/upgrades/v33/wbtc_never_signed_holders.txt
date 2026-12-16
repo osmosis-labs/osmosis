@@ -1,5 +1,7 @@
 # Accounts on osmosis-1 holding WBTC that have never signed a transaction (no public key), as of
-# height 77953712. Each is a base account that is not a contract, pool or IBC transfer escrow.
+# height 77953712. Each is a base account that is not a contract, pool or IBC transfer escrow, and
+# has a 20-byte address: 32-byte addresses are derived (for example ibc-hooks senders or
+# instantiate2 addresses), so no key controls them, and they are left out.
 osmo1055yf4rm5srdqr22e4xwrv6knuyl4yxws2z7up
 osmo10hdz5qq0728p7mp8thy3krfg3wcncevwe2tztv
 osmo10hpcr89vd9lppyzcf7ye7ptq3zxpfpwysqwcsp
@@ -79,11 +81,9 @@ osmo1v0cmq0r2unevwf9ayqvrcnm7v9pyz0xk29gdt3
 osmo1vgwvzg63qrcj8pp6qj9tr94x25mpggjhmkpz5u
 osmo1vrc72ahpsl6p3qvl8zrpyk7855fpgwacp3t343
 osmo1vvy3rmlxm4nv49tcmts7ne7uupjuupe8308zfy
-osmo1wfdfa6rqqk59hlenlv0djt397zkvp9ghnv2es2xavcmay4yaaufswlghh2
 osmo1wy5k4etz8ledj4zd3xuw47rwc9v0svpeej6kuk
 osmo1wz9796ym3jxepqyqj3s9yqenena62dlst2m0w7
 osmo1xcqyrp4dqhnv2khjkphgrtpujvkswy2u4wrf5v
-osmo1xtnch4clerhh8wqam7emfknmnkwq550rcphw8rfpumfh9jrcq3zqrw4xp5
 osmo1xyt9jmflads2pstkkdq2dyc2xlpsp9hu0yuw7l
 osmo1ycrd489dldx0xp3ujf8cvk8peqdzft4jyangpg
 osmo1ytfq72y0uw8mwtdg6wt0neypftynx77wjwrvgt

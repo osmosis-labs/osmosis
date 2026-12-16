@@ -97,7 +97,7 @@ func (s *UpgradeTestSuite) TestWBTCHolderLists() {
 		list string
 		len  int
 	}{
-		"never signed":     {v33.WBTCNeverSignedHolders, 89},
+		"never signed":     {v33.WBTCNeverSignedHolders, 87},
 		"LP share holders": {v33.WBTCLPShareHolders, 24},
 	} {
 		addrs, err := v33.ParseAddresses(tc.list)
