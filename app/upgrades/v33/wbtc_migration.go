@@ -549,23 +549,41 @@ func collectHolders(ctx sdk.Context, keepers *keepers.AppKeepers, denom string, 
 	return holders, nil
 }
 
-// isMigratable reports whether the WBTC of addr is converted: addr is not excluded, and is either a
-// user account or a listed account that has never signed.
+// isMigratable reports whether the WBTC of addr is converted: addr is not excluded, is either a
+// user account or a listed account that has never signed, and may send coins to the transmuter.
 func isMigratable(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, addr sdk.AccAddress) bool {
 	for _, excluded := range m.Excluded {
 		if excluded.Equals(addr) {
 			return false
 		}
 	}
-	if isUserAccount(ctx, keepers, addr) {
-		return true
+	if !isUserAccount(ctx, keepers, addr) && !isListedNeverSigned(ctx, keepers, m, addr) {
+		return false
 	}
+	return canDeposit(ctx, keepers, m, addr)
+}
+
+// isListedNeverSigned reports whether addr is in m.NeverSigned and still a plain account.
+func isListedNeverSigned(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, addr sdk.AccAddress) bool {
 	for _, listed := range m.NeverSigned {
 		if listed.Equals(addr) {
 			return isNeverSignedAccount(ctx, keepers, addr)
 		}
 	}
 	return false
+}
+
+// canDeposit reports whether the bank send restrictions let addr send coins to the transmuter, by
+// sending it no coins in a context that is discarded. An account whose deposit they would refuse,
+// such as a frozen or recovery-locked account, is left alone, so that its liquidity positions and
+// limit orders are not withdrawn for a deposit that cannot happen.
+func canDeposit(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigration, addr sdk.AccAddress) bool {
+	transmuter, err := sdk.AccAddressFromBech32(m.Transmuter)
+	if err != nil {
+		return false
+	}
+	cacheCtx, _ := ctx.CacheContext()
+	return keepers.BankKeeper.SendCoins(cacheCtx, addr, transmuter, sdk.Coins{}) == nil
 }
 
 // isNeverSignedAccount reports whether addr is still a plain account (a base account, not a module,

@@ -1,6 +1,9 @@
 package v33_test
 
 import (
+	"context"
+	"errors"
+
 	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -12,7 +15,8 @@ import (
 
 // TestMigrateWBTCToAllBTCWithdrawsPositions checks that gamm liquidity and CL positions holding WBTC
 // are withdrawn to a user before its account is migrated, so the user ends with allBTC and no WBTC,
-// and that the position of an account without a public key is left alone. The orderbook step needs
+// and that the positions of an account without a public key and of an account the bank refuses to
+// send from are left alone. The orderbook step needs
 // the deployed orderbook contract, so it is exercised on a mainnet fork instead.
 func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCWithdrawsPositions() {
 	transmuter, alloyed := s.prepareWBTCTransmuter()
@@ -38,14 +42,30 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCWithdrawsPositions() {
 	keylessPosition, err := s.App.ConcentratedLiquidityKeeper.CreateFullRangePosition(s.Ctx, clPool.GetId(), keyless, positionCoins)
 	s.Require().NoError(err)
 
+	// An account whose deposit would be refused, as for a frozen or recovery-locked account.
+	locked := s.newUser()
+	s.FundAcc(locked, funds)
+	lockedPosition, err := s.App.ConcentratedLiquidityKeeper.CreateFullRangePosition(s.Ctx, clPool.GetId(), locked, positionCoins)
+	s.Require().NoError(err)
+	s.App.BankKeeper.AppendSendRestriction(func(_ context.Context, from, to sdk.AccAddress, _ sdk.Coins) (sdk.AccAddress, error) {
+		if from.Equals(locked) {
+			return nil, errors.New("locked")
+		}
+		return to, nil
+	})
+
 	migration := s.wbtcMigration(transmuter, alloyed, nil, nil)
 	migration.LPShareHolders = []sdk.AccAddress{user}
 	result, err := v33.MigrateWBTCToAllBTC(s.Ctx, &s.App.AppKeepers, migration)
 	s.Require().NoError(err)
 
 	// Two gamm exits and one CL withdrawal. The creator's half of the shared pool and the keyless
-	// position belong to accounts without a public key, so they are skipped.
-	s.Require().Equal(v33.WBTCPositionsResult{Withdrawn: 3, Skipped: 2}, result.Positions)
+	// position belong to accounts without a public key, and the locked account cannot deposit, so
+	// they are skipped.
+	s.Require().Equal(v33.WBTCPositionsResult{Withdrawn: 3, Skipped: 3}, result.Positions)
+	_, err = s.App.ConcentratedLiquidityKeeper.GetPosition(s.Ctx, lockedPosition.ID)
+	s.Require().NoError(err)
+	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, locked, alloyed).IsZero())
 
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, user, v33.WBTCDenom).IsZero())
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, user, gammtypes.GetPoolShareDenom(shared)).IsZero())
