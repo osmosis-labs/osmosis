@@ -85,8 +85,7 @@ var HuahuaStuckGauges = []struct {
 	{1959, "GAMM606"},
 }
 
-// Native WBTC to allBTC migration, approved by governance in proposal TODO(prop): fill in the
-// proposal number and link before merging.
+// Native WBTC to allBTC migration, approved by governance in proposal 1071.
 //
 // Liquidity in gamm and CL pools holding WBTC, and the limit orders of the WBTC orderbooks, are
 // first withdrawn to their owners. Then the spendable native WBTC of every account that has a public
