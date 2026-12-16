@@ -330,15 +330,27 @@ func (s *UpgradeTestSuite) TestMigrateWBTCToAllBTCIsolatesFailures() {
 	tooLarge := osmomath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 128))
 	small, large := s.newUser(), s.newUser()
 	s.FundAcc(small, sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 100_000_000)))
-	s.FundAcc(large, sdk.NewCoins(sdk.NewCoin(v33.WBTCDenom, tooLarge)))
+	s.FundAcc(large, sdk.NewCoins(sdk.NewCoin(v33.WBTCDenom, tooLarge), sdk.NewInt64Coin("uosmo", 1_000_000)))
+
+	// The CL position of large is withdrawn before its deposit fails, and stays withdrawn.
+	clPool := s.PrepareCustomConcentratedPool(s.TestAccs[0], v33.WBTCDenom, "uosmo", 1, osmomath.ZeroDec())
+	position, err := s.App.ConcentratedLiquidityKeeper.CreateFullRangePosition(s.Ctx, clPool.GetId(), large,
+		sdk.NewCoins(sdk.NewInt64Coin(v33.WBTCDenom, 1_000_000), sdk.NewInt64Coin("uosmo", 1_000_000)))
+	s.Require().NoError(err)
+	held := s.App.BankKeeper.GetBalance(s.Ctx, large, v33.WBTCDenom).Amount
 
 	result := s.migrateWBTC(transmuter, alloyed, nil, nil)
 	s.Require().Equal(1, result.Migrated)
 	s.Require().Equal(1, result.Failed)
+	s.Require().Equal(v33.WBTCPositionsResult{Withdrawn: 1}, result.Positions)
+	_, err = s.App.ConcentratedLiquidityKeeper.GetPosition(s.Ctx, position.ID)
+	s.Require().Error(err)
 
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, small, v33.WBTCDenom).IsZero())
 	s.Require().Equal(osmomath.NewInt(100_000_000), s.App.BankKeeper.GetBalance(s.Ctx, small, alloyed).Amount)
-	s.Require().Equal(tooLarge, s.App.BankKeeper.GetBalance(s.Ctx, large, v33.WBTCDenom).Amount)
+	// large keeps its WBTC, now including what the withdrawal returned (the deposit less rounding).
+	withdrawn := s.App.BankKeeper.GetBalance(s.Ctx, large, v33.WBTCDenom).Amount.Sub(held)
+	s.Require().True(withdrawn.GTE(osmomath.NewInt(999_990)) && withdrawn.LTE(osmomath.NewInt(1_000_000)), withdrawn.String())
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, large, alloyed).IsZero())
 }
 

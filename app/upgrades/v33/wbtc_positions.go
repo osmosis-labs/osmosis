@@ -27,7 +27,8 @@ type WBTCPositionsResult struct {
 	// cancellations or claims that succeeded.
 	Withdrawn int
 	// Failed is the number of withdrawals that failed and were rolled back. The position or order is
-	// left as it was.
+	// left as it was, except that a limit order whose filled amount was claimed keeps that claim when
+	// its remainder cannot be cancelled.
 	Failed int
 	// Skipped is the number of positions and orders left in place because their owner is not
 	// migrated, such as a contract.
@@ -209,29 +210,27 @@ func withdrawOrders(ctx sdk.Context, keepers *keepers.AppKeepers, m WBTCMigratio
 			continue
 		}
 		ids := map[string]any{"tick_id": order.TickID, "order_id": order.OrderID}
-		// The claim and the cancel of what is left are applied together or not at all, so the order is
-		// either fully withdrawn or left as it was.
-		err = osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(orderCtx sdk.Context) error {
-			execute := func(method string) error {
-				return osmoutils.ApplyFuncIfNoErrorLogToDebug(orderCtx, func(cacheCtx sdk.Context) error {
-					return executeAs(cacheCtx, keepers, contract, owner, method, ids)
-				})
-			}
-			cancelErr := execute("cancel_limit")
-			if cancelErr == nil {
-				return nil
-			}
+		execute := func(method string) error {
+			return osmoutils.ApplyFuncIfNoErrorLogToDebug(ctx, func(cacheCtx sdk.Context) error {
+				return executeAs(cacheCtx, keepers, contract, owner, method, ids)
+			})
+		}
+		err = execute("cancel_limit")
+		if cancelErr := err; cancelErr != nil {
 			// The claim pays out the filled amount and keeps the order only if part of it is still
-			// unfilled; that part can then be cancelled.
-			if err := execute("claim_limit"); err != nil {
-				return errors.Join(cancelErr, err)
+			// unfilled; that part can then be cancelled. A claim that succeeded is kept even if the
+			// cancel then fails, and the order left open is logged so that it can be reconciled.
+			if err = execute("claim_limit"); err != nil {
+				err = errors.Join(cancelErr, err)
+			} else if exists, qerr := orderExists(ctx, keepers, contract, order); qerr != nil {
+				err = qerr
+			} else if exists {
+				if err = execute("cancel_limit"); err != nil {
+					ctx.Logger().Error("v33 upgrade: WBTC order claimed, remainder left open", "pool_id", poolID,
+						"tick_id", order.TickID, "order_id", order.OrderID, "owner", owner.String(), "error", err)
+				}
 			}
-			exists, err := orderExists(orderCtx, keepers, contract, order)
-			if err != nil || !exists {
-				return err
-			}
-			return execute("cancel_limit")
-		})
+		}
 		record("orderbook", owner, order.OrderID, err)
 	}
 	return nil
