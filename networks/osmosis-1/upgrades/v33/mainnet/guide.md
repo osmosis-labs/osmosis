@@ -2,6 +2,7 @@
 
 ## Overview
 
+- **v33 Proposal**: [Proposal Page](https://www.mintscan.io/osmosis/proposals/1072)
 - **v33 Upgrade Block Height**: 78391000
 - **v33 Upgrade Countdown**: [Block Countdown](https://www.mintscan.io/osmosis/blocks/78391000)
 
