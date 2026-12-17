@@ -10,8 +10,8 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 // superfluidCleanupResult counts what cleanupSuperfluid changed, for the upgrade log.

@@ -13,11 +13,11 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
-	"github.com/osmosis-labs/osmosis/v32/x/protorev/keeper"
-	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/x/protorev/keeper"
+	"github.com/osmosis-labs/osmosis/v33/x/protorev/types"
 
 	storetypes "cosmossdk.io/store/types"
 )

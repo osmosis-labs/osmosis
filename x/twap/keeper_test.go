@@ -10,9 +10,9 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/x/twap"
-	"github.com/osmosis-labs/osmosis/v32/x/twap/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/x/twap"
+	"github.com/osmosis-labs/osmosis/v33/x/twap/types"
 )
 
 // TODO: Consider switching this everywhere

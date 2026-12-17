@@ -9,11 +9,11 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	gammmigration "github.com/osmosis-labs/osmosis/v32/x/gamm/types/migration"
-	poolincentivestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	gammmigration "github.com/osmosis-labs/osmosis/v33/x/gamm/types/migration"
+	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 )
 
 const (

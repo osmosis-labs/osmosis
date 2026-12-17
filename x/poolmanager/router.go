@@ -12,9 +12,9 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/client/queryproto"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/client/queryproto"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 var (

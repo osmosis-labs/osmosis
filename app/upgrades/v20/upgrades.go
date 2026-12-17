@@ -9,13 +9,13 @@ import (
 
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	poolincenitvestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	poolincenitvestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 type IncentivizedCFMMDirectWhenMigrationLinkPresentError struct {

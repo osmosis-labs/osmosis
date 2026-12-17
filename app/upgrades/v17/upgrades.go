@@ -16,16 +16,16 @@ import (
 
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	gammmigration "github.com/osmosis-labs/osmosis/v32/x/gamm/types/migration"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	gammmigration "github.com/osmosis-labs/osmosis/v33/x/gamm/types/migration"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
-	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
+	"github.com/osmosis-labs/osmosis/v33/x/protorev/types"
 
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 // clPoolCreationInfo encapsulates the returns from CL pool

@@ -8,7 +8,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 )
 
 type IndexerStreamingService = indexerStreamingService

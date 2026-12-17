@@ -16,7 +16,7 @@ import (
 	ibcexported "github.com/cosmos/ibc-go/v8/modules/core/exported"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v33/x/ibc-denom-alias"
 )
 
 const (

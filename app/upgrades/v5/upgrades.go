@@ -12,9 +12,9 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
 
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
-	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
+	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 )
 
 func CreateUpgradeHandler(

@@ -26,7 +26,7 @@ import (
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/x/authz"
 
-	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/core"
+	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/core"
 )
 
 // MaxDepth caps recursive unpacking of wrapper messages (authz MsgExec).

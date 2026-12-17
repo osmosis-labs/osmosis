@@ -12,15 +12,15 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v26 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v26"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v26 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v26"
 
 	"cosmossdk.io/x/upgrade"
 
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 const (

@@ -19,21 +19,21 @@ import (
 	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	poolitypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
-	protorevtypes "github.com/osmosis-labs/osmosis/v32/x/protorev/types"
-	twaptypes "github.com/osmosis-labs/osmosis/v32/x/twap/types"
-	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	poolitypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
+	protorevtypes "github.com/osmosis-labs/osmosis/v33/x/protorev/types"
+	twaptypes "github.com/osmosis-labs/osmosis/v33/x/twap/types"
+	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 	epochtypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 
 	types1 "github.com/cosmos/cosmos-sdk/codec/types"
 
-	"github.com/osmosis-labs/osmosis/v32/tests/e2e/util"
+	"github.com/osmosis-labs/osmosis/v33/tests/e2e/util"
 )
 
 // NodeConfig is a configuration for the node supplied from the test runner

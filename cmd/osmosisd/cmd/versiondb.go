@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/syndtr/goleveldb/leveldb/opt"
 
-	osmosis "github.com/osmosis-labs/osmosis/v32/app"
+	osmosis "github.com/osmosis-labs/osmosis/v33/app"
 )
 
 // addVersionDBCommands adds "osmosisd changeset ...": extract change sets

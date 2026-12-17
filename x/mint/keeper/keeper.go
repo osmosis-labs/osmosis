@@ -9,8 +9,8 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
-	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	"github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 
 	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"

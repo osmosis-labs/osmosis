@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 )
 
 type QueryTestSuite struct {

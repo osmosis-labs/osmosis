@@ -43,7 +43,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/spf13/viper"
 
-	osmosis "github.com/osmosis-labs/osmosis/v32/app"
+	osmosis "github.com/osmosis-labs/osmosis/v33/app"
 )
 
 const (

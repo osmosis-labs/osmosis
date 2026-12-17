@@ -6,9 +6,9 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cosmos/cosmos-sdk/codec"
 
-	commondomain "github.com/osmosis-labs/osmosis/v32/ingest/common/domain"
-	"github.com/osmosis-labs/osmosis/v32/ingest/sqs/domain"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
+	"github.com/osmosis-labs/osmosis/v33/ingest/sqs/domain"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 )
 
 var _ commondomain.WriteListener = (*cfmmPoolWriteListener)(nil)

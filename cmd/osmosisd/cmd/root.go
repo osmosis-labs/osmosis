@@ -27,10 +27,10 @@ import (
 	confixcmd "cosmossdk.io/tools/confix/cmd"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	v23 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v23" // should be automated to be updated to current version every upgrade
-	"github.com/osmosis-labs/osmosis/v32/ingest/indexer"
-	"github.com/osmosis-labs/osmosis/v32/ingest/sqs"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	v23 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v23" // should be automated to be updated to current version every upgrade
+	"github.com/osmosis-labs/osmosis/v33/ingest/indexer"
+	"github.com/osmosis-labs/osmosis/v33/ingest/sqs"
 
 	"cosmossdk.io/log"
 	tmcfg "github.com/cometbft/cometbft/config"
@@ -76,7 +76,7 @@ import (
 
 	"github.com/joho/godotenv"
 
-	osmosis "github.com/osmosis-labs/osmosis/v32/app"
+	osmosis "github.com/osmosis-labs/osmosis/v33/app"
 )
 
 // coinArgRegex matches a lowercased CLI value that is an amount followed by a symbol ("1.5usdc",

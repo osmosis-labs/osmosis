@@ -30,9 +30,9 @@ import (
 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	lockupkeeper "github.com/osmosis-labs/osmosis/v32/x/lockup/keeper"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	lockupkeeper "github.com/osmosis-labs/osmosis/v33/x/lockup/keeper"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 const routerRefusal = "listed accounts may act only in transactions paid by a fee payer"

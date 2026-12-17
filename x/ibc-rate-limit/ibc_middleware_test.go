@@ -21,11 +21,11 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	txfeetypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	txfeetypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/tests/osmosisibctesting"
-	"github.com/osmosis-labs/osmosis/v32/x/ibc-rate-limit/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/tests/osmosisibctesting"
+	"github.com/osmosis-labs/osmosis/v33/x/ibc-rate-limit/types"
 )
 
 type MiddlewareTestSuite struct {

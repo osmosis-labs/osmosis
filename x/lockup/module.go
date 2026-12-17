@@ -26,12 +26,12 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 
-	"github.com/osmosis-labs/osmosis/v32/simulation/simtypes"
-	"github.com/osmosis-labs/osmosis/v32/x/lockup/client/cli"
-	"github.com/osmosis-labs/osmosis/v32/x/lockup/keeper"
+	"github.com/osmosis-labs/osmosis/v33/simulation/simtypes"
+	"github.com/osmosis-labs/osmosis/v33/x/lockup/client/cli"
+	"github.com/osmosis-labs/osmosis/v33/x/lockup/keeper"
 
-	simulation "github.com/osmosis-labs/osmosis/v32/x/lockup/simulation"
-	"github.com/osmosis-labs/osmosis/v32/x/lockup/types"
+	simulation "github.com/osmosis-labs/osmosis/v33/x/lockup/simulation"
+	"github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 var (

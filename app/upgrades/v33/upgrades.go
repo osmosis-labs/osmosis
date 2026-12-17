@@ -11,13 +11,13 @@ import (
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
-	incentiveskeeper "github.com/osmosis-labs/osmosis/v32/x/incentives/keeper"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	mintkeeper "github.com/osmosis-labs/osmosis/v32/x/mint/keeper"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
+	incentiveskeeper "github.com/osmosis-labs/osmosis/v33/x/incentives/keeper"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	mintkeeper "github.com/osmosis-labs/osmosis/v33/x/mint/keeper"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
 )
 
 // CreateUpgradeHandler returns the v33 upgrade handler. After the module migrations it:

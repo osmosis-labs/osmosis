@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/client/cli"
+	"github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/client/cli"
 )
 
 func TestGetQueryCmdRegistersTotalLiquidity(t *testing.T) {

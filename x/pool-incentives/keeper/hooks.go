@@ -4,7 +4,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 )
 
 type Hooks struct {

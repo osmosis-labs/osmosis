@@ -10,10 +10,10 @@ import (
 	"github.com/osmosis-labs/osmosis/osmoutils"
 	"github.com/osmosis-labs/osmosis/osmoutils/coinutil"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	"github.com/osmosis-labs/osmosis/v32/x/incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	"github.com/osmosis-labs/osmosis/v33/x/incentives/types"
 )
 
 var (

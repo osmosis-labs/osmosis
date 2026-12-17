@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/events"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/events"
 )
 
 type PoolManagerEventsTestSuite struct {

@@ -13,8 +13,8 @@ import (
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 )
 
 // maxIssuerMembers bounds the merchant list read from the WBTC controller. The query is not

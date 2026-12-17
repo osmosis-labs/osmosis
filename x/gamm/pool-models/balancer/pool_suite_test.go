@@ -12,11 +12,11 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	v10 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v10"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	v10 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v10"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 )
 
 const (

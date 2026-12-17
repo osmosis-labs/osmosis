@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 
 	govtypesv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 )
 
 const (

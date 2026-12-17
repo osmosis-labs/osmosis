@@ -9,7 +9,7 @@ import (
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/core"
+	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/core"
 )
 
 // DistrReader is the part of the distribution keeper the rules need.

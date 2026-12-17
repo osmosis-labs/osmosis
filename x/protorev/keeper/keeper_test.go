@@ -10,16 +10,16 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/x/protorev"
-	protorevkeeper "github.com/osmosis-labs/osmosis/v32/x/protorev/keeper"
-	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/x/protorev"
+	protorevkeeper "github.com/osmosis-labs/osmosis/v33/x/protorev/keeper"
+	"github.com/osmosis-labs/osmosis/v33/x/protorev/types"
 
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/stableswap"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/stableswap"
 
-	osmosisapp "github.com/osmosis-labs/osmosis/v32/app"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
+	osmosisapp "github.com/osmosis-labs/osmosis/v33/app"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 )
 
 type KeeperTestSuite struct {

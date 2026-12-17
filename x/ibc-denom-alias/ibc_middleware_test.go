@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/tests/osmosisibctesting"
-	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	txfeetypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/tests/osmosisibctesting"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v33/x/ibc-denom-alias"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	txfeetypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 )
 
 type DenomAliasIBCTestSuite struct {

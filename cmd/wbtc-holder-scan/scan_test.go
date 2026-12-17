@@ -20,8 +20,8 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
 )
 
 const testDenom = "factory/osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743/wbtc"

@@ -5,8 +5,8 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/osmosis-labs/osmosis/v32/wasmbinding/bindings"
-	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v32/x/tokenfactory/keeper"
+	"github.com/osmosis-labs/osmosis/v33/wasmbinding/bindings"
+	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/keeper"
 )
 
 type QueryPlugin struct {

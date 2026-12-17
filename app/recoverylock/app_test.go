@@ -41,16 +41,16 @@ import (
 	icacontrollerkeeper "github.com/cosmos/ibc-go/v8/modules/apps/27-interchain-accounts/controller/keeper"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50"
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	lockupkeeper "github.com/osmosis-labs/osmosis/v32/x/lockup/keeper"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
-	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
-	tftypes "github.com/osmosis-labs/osmosis/v32/x/tokenfactory/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	lockupkeeper "github.com/osmosis-labs/osmosis/v33/x/lockup/keeper"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
+	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
+	tftypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
 
 const (
@@ -674,7 +674,7 @@ func (s *LockSuite) TestExpiryEdge() {
 // path.
 func TestBypassCallSites(t *testing.T) {
 	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
-	out, err := exec.Command(goBin, "list", "-tags", "recoverylock_test", "-deps", "-f", "{{.ImportPath}}|{{.Dir}}|{{join .GoFiles \",\"}}", "github.com/osmosis-labs/osmosis/v32/cmd/osmosisd").Output()
+	out, err := exec.Command(goBin, "list", "-tags", "recoverylock_test", "-deps", "-f", "{{.ImportPath}}|{{.Dir}}|{{join .GoFiles \",\"}}", "github.com/osmosis-labs/osmosis/v33/cmd/osmosisd").Output()
 	if err != nil {
 		t.Fatalf("go list failed: %v", err)
 	}
@@ -703,13 +703,13 @@ func TestBypassCallSites(t *testing.T) {
 		"github.com/cosmos/cosmos-sdk/x/bank/keeper/send.go SendManyCoins":                                  3,
 		"github.com/cosmos/cosmos-sdk/x/staking/keeper/delegation.go DelegateCoinsFromAccountToModule":      1,
 		"github.com/cosmos/cosmos-sdk/x/staking/types/expected_keepers.go DelegateCoinsFromAccountToModule": 1,
-		"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50/components.go DelegateCoins":            1,
+		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoins":            1,
 		// attacker freeze staking guard: same wrapper pattern as sdk50.StakingBank
-		"github.com/osmosis-labs/osmosis/v32/app/attackerfreeze/freeze.go DelegateCoins":                               2,
-		"github.com/osmosis-labs/osmosis/v32/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":            3,
-		"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule":    3,
-		"github.com/osmosis-labs/osmosis/v32/x/incentives/keeper/distribute.go SendCoinsFromModuleToManyAccounts":      1,
-		"github.com/osmosis-labs/osmosis/v32/x/incentives/types/expected_keepers.go SendCoinsFromModuleToManyAccounts": 1,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                               2,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":            3,
+		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule":    3,
+		"github.com/osmosis-labs/osmosis/v33/x/incentives/keeper/distribute.go SendCoinsFromModuleToManyAccounts":      1,
+		"github.com/osmosis-labs/osmosis/v33/x/incentives/types/expected_keepers.go SendCoinsFromModuleToManyAccounts": 1,
 	}
 	for k, n := range got {
 		if want[k] != n {

@@ -1,8 +1,8 @@
 package gammsimulation
 
 import (
-	"github.com/osmosis-labs/osmosis/v32/simulation/simtypes"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/keeper"
+	"github.com/osmosis-labs/osmosis/v33/simulation/simtypes"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/keeper"
 )
 
 func DefaultActions(keeper keeper.Keeper) []simtypes.Action {

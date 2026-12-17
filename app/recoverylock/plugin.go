@@ -8,14 +8,14 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	distrkeeper "github.com/cosmos/cosmos-sdk/x/distribution/keeper"
 
-	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/core"
-	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50"
+	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/core"
+	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50"
 
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 // LazyDistr lets the lock read the distribution keeper, which Osmosis creates

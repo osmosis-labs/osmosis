@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	txfeetypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	txfeetypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/authenticator"
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/testutils"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/authenticator"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/testutils"
 
-	"github.com/osmosis-labs/osmosis/v32/app"
-	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
+	"github.com/osmosis-labs/osmosis/v33/app"
+	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
@@ -23,9 +23,9 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/tests/osmosisibctesting"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/tests/osmosisibctesting"
 )
 
 type AuthenticatorSuite struct {
