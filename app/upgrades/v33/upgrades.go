@@ -29,7 +29,10 @@ import (
 //   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
 //     (see pruneStaleGauges),
 //   - raises every validator's commission to MinCommissionRate (see raiseMinCommission),
-//   - exits every remaining superfluid position and deletes all superfluid state (see cleanupSuperfluid).
+//   - exits every remaining superfluid position and deletes all superfluid state (see cleanupSuperfluid),
+//   - converts clawback vesting accounts with nothing left to vest to base accounts,
+//   - migrates native WBTC held by user accounts and IBC transfer escrows to allBTC on mainnet (see
+//     MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
@@ -120,6 +123,12 @@ func CreateUpgradeHandler(
 		} else {
 			write()
 			sdkCtx.Logger().Info("v33 upgrade: blocked reward receivers reset to lock owners", "count", len(resetLocks), "lock_ids", fmt.Sprint(resetLocks))
+		}
+
+		if sdkCtx.ChainID() == MainnetChainID {
+			migrateWBTCAndLog(sdkCtx, keepers)
+		} else {
+			sdkCtx.Logger().Info("v33 upgrade: skipping WBTC to allBTC migration on non-mainnet chain", "chain_id", sdkCtx.ChainID())
 		}
 
 		return migrations, nil
