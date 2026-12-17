@@ -1,6 +1,10 @@
 package keepers
 
 import (
+	"github.com/osmosis-labs/osmosis/v32/app/attackerfreeze"
+	"github.com/osmosis-labs/osmosis/v32/app/recoverylock"
+	"github.com/osmosis-labs/osmosis/v32/app/recoverylock/sdk50"
+
 	"fmt"
 	"math"
 
@@ -25,8 +29,6 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	consensusparamkeeper "github.com/cosmos/cosmos-sdk/x/consensus/keeper"
 	consensusparamtypes "github.com/cosmos/cosmos-sdk/x/consensus/types"
-	crisiskeeper "github.com/cosmos/cosmos-sdk/x/crisis/keeper"
-	crisistypes "github.com/cosmos/cosmos-sdk/x/crisis/types"
 	distrkeeper "github.com/cosmos/cosmos-sdk/x/distribution/keeper"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
@@ -54,6 +56,7 @@ import (
 	downtimedetector "github.com/osmosis-labs/osmosis/v32/x/downtime-detector"
 	downtimetypes "github.com/osmosis-labs/osmosis/v32/x/downtime-detector/types"
 	"github.com/osmosis-labs/osmosis/v32/x/gamm"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
 	ibcratelimit "github.com/osmosis-labs/osmosis/v32/x/ibc-rate-limit"
 	ibcratelimittypes "github.com/osmosis-labs/osmosis/v32/x/ibc-rate-limit/types"
 	"github.com/osmosis-labs/osmosis/v32/x/poolmanager"
@@ -100,7 +103,6 @@ import (
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
 	mintkeeper "github.com/osmosis-labs/osmosis/v32/x/mint/keeper"
 	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	poolincentives "github.com/osmosis-labs/osmosis/v32/x/pool-incentives"
 	poolincentiveskeeper "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/keeper"
 	poolincentivestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
 	protorevkeeper "github.com/osmosis-labs/osmosis/v32/x/protorev/keeper"
@@ -128,6 +130,22 @@ import (
 
 const (
 	AccountAddressPrefix = "osmo"
+
+	// MainnetChainID is the chain ID of Osmosis mainnet.
+	MainnetChainID = "osmosis-1"
+
+	// WBTCIssuerAddress is the WBTC controller contract. Its merchants and custodian hold WBTC that
+	// backs mints and burns, so they are not migrated.
+	WBTCIssuerAddress = "osmo1z0qrq605sjgcqpylfl4aa6s90x738j7m58wyatt0tdzflg2ha26q67k743"
+
+	// WBTCDenom is native WBTC, issued on Osmosis through tokenfactory.
+	WBTCDenom = "factory/" + WBTCIssuerAddress + "/wbtc"
+
+	// AllBTCTransmuterAddress is the alloy transmuter contract that mints allBTC.
+	AllBTCTransmuterAddress = "osmo1z6r6qdknhgsc0zeracktgpcxf43j6sekq07nw8sxduc9lg0qjjlqfu25e3"
+
+	// AllBTCDenom is the alloyed denom minted by AllBTCTransmuterAddress.
+	AllBTCDenom = "factory/" + AllBTCTransmuterAddress + "/alloyed/allBTC"
 )
 
 // noLimit disables a Wasm static validation limit.
@@ -148,7 +166,6 @@ type AppKeepers struct {
 	// "Special" keepers
 	ParamsKeeper          *paramskeeper.Keeper
 	CapabilityKeeper      *capabilitykeeper.Keeper
-	CrisisKeeper          *crisiskeeper.Keeper
 	UpgradeKeeper         *upgradekeeper.Keeper
 	ConsensusParamsKeeper *consensusparamkeeper.Keeper
 
@@ -163,6 +180,8 @@ type AppKeepers struct {
 	// "Normal" keepers
 	AccountKeeper                *authkeeper.AccountKeeper
 	BankKeeper                   *bankkeeper.BaseKeeper
+	RecoveryLock                 *sdk50.Lock
+	AttackerFreeze               *attackerfreeze.Freeze
 	AuthzKeeper                  *authzkeeper.Keeper
 	StakingKeeper                *stakingkeeper.Keeper
 	DistrKeeper                  *distrkeeper.Keeper
@@ -200,6 +219,8 @@ type AppKeepers struct {
 	// IBC modules
 	// transfer module
 	RawIcs20TransferAppModule transfer.AppModule
+	DenomAliasICS4Wrapper     *ibcdenomalias.ICS4Wrapper
+	DenomAliasTransferStack   *ibcdenomalias.IBCModule
 	RateLimitingICS4Wrapper   *ibcratelimit.ICS4Wrapper
 	TransferStack             *ibchooks.IBCMiddleware
 	Ics20WasmHooks            *ibchooks.WasmHooks
@@ -250,6 +271,32 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	)
 	appKeepers.BankKeeper = &bankKeeper
 
+	// Recovery lock: built right after the bank keeper because the staking
+	// keeper and the message routers below need it. The distribution keeper is
+	// created later, so the lock reads it through LazyDistr.
+	lockAddrCodec := addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix())
+	lockDistr := &recoverylock.LazyDistr{}
+	recoveryLock := sdk50.New(recoverylock.MustConfig(lockAddrCodec, blockedAddress, bApp.Logger()), appCodec, lockAddrCodec, lockDistr, bApp.LastBlockHeight)
+	recoverylock.RegisterRules(recoveryLock)
+	appKeepers.BankKeeper.AppendSendRestriction(recoveryLock.SendRestriction())
+	appKeepers.RecoveryLock = recoveryLock
+
+	// Attacker freeze: no expiry, same activation height as the other v32.0.1
+	// changes. A frozen account must not be a listed wallet, the recovery
+	// address or a fee payer of the recovery lock.
+	frozen := attackerfreeze.MustLoad(lockAddrCodec, blockedAddress)
+	for _, a := range frozen {
+		if recoveryLock.Cfg.IsListed(a) || recoveryLock.Cfg.IsRecovery(a) || recoveryLock.Cfg.IsFeePayer(a) {
+			panic(fmt.Sprintf("attacker freeze list: %s is also in the recovery lock configuration", sdk.AccAddress(a)))
+		}
+	}
+	attackerFreeze := attackerfreeze.New(frozen, appparams.V32PatchActivationHeight, appCodec, bApp.LastBlockHeight)
+	appKeepers.BankKeeper.AppendSendRestriction(attackerFreeze.SendRestriction())
+	appKeepers.AttackerFreeze = attackerFreeze
+	bApp.Logger().Info("attacker freeze", "activation_height", appparams.V32PatchActivationHeight, "frozen_accounts", attackerFreeze.Count())
+
+	lockRouter := sdk50.Router{Inner: attackerfreeze.Router{Inner: bApp.MsgServiceRouter(), F: attackerFreeze}, L: recoveryLock}
+
 	// Initialize authenticators
 	appKeepers.AuthenticatorManager = authenticator.NewAuthenticatorManager()
 	appKeepers.AuthenticatorManager.InitializeAuthenticators([]authenticator.Authenticator{
@@ -274,7 +321,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	authzKeeper := authzkeeper.NewKeeper(
 		runtime.NewKVStoreService(appKeepers.keys[authzkeeper.StoreKey]),
 		appCodec,
-		bApp.MsgServiceRouter(),
+		lockRouter,
 		appKeepers.AccountKeeper,
 	)
 	appKeepers.AuthzKeeper = &authzKeeper
@@ -283,7 +330,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appCodec,
 		runtime.NewKVStoreService(appKeepers.keys[stakingtypes.StoreKey]),
 		appKeepers.AccountKeeper,
-		appKeepers.BankKeeper,
+		sdk50.StakingBank{BankKeeper: attackerfreeze.StakingBank{BankKeeper: appKeepers.BankKeeper, F: attackerFreeze}, L: recoveryLock},
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32ValidatorAddrPrefix()),
 		addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32ConsensusAddrPrefix()),
@@ -299,6 +346,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 	)
 	appKeepers.DistrKeeper = &distrKeeper
+	lockDistr.K = appKeepers.DistrKeeper
 
 	appKeepers.DowntimeKeeper = downtimedetector.NewKeeper(
 		appKeepers.keys[downtimetypes.StoreKey],
@@ -368,7 +416,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.IBCKeeper.PortKeeper,
 		appKeepers.AccountKeeper,
 		appKeepers.ScopedICAHostKeeper,
-		bApp.MsgServiceRouter(),
+		lockRouter,
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 	)
 	icaHostKeeper.WithQueryRouter(bApp.GRPCQueryRouter())
@@ -414,8 +462,8 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	ibcRouter := porttypes.NewRouter()
 	ibcRouter.AddRoute(icacontrollertypes.SubModuleName, icaControllerStack).
 		AddRoute(icahosttypes.SubModuleName, icaHostStack).
-		// The transferIBC module is replaced by rateLimitingTransferModule
-		AddRoute(ibctransfertypes.ModuleName, appKeepers.TransferStack).
+		// The transferIBC module is wrapped by denom-alias -> ibc-hooks -> ibc-rate-limit -> packet-forward -> transfer
+		AddRoute(ibctransfertypes.ModuleName, appKeepers.DenomAliasTransferStack).
 		// Add icq modules to IBC router
 		AddRoute(icqtypes.ModuleName, icqModule)
 	// Note: the sealing is done after creating wasmd and wiring that up
@@ -443,7 +491,6 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.AccountKeeper,
 		appKeepers.BankKeeper,
 		appKeepers.GAMMKeeper,
-		appKeepers.PoolIncentivesKeeper,
 		appKeepers.IncentivesKeeper,
 		appKeepers.LockupKeeper,
 		appKeepers.DistrKeeper,
@@ -456,9 +503,8 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.GetSubspace(gammtypes.ModuleName),
 		appKeepers.AccountKeeper,
 		// TODO: Add a mintcoins restriction
-		appKeepers.BankKeeper, appKeepers.DistrKeeper,
+		appKeepers.BankKeeper,
 		appKeepers.ConcentratedLiquidityKeeper,
-		appKeepers.PoolIncentivesKeeper,
 		appKeepers.IncentivesKeeper)
 	appKeepers.GAMMKeeper = &gammKeeper
 	appKeepers.ConcentratedLiquidityKeeper.SetGammKeeper(appKeepers.GAMMKeeper)
@@ -533,6 +579,10 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.PoolIncentivesKeeper,
 		appKeepers.ProtoRevKeeper,
 	)
+	// Recovery lock: while the lock is active, lock rewards of a listed owner
+	// go to the owner unless the receiver is the owner or the recovery address
+	// (set before the keeper is handed to other keepers).
+	appKeepers.IncentivesKeeper.SetRewardReceiverFunc(recoverylock.LockRewardReceiver(appKeepers.RecoveryLock))
 	appKeepers.ConcentratedLiquidityKeeper.SetIncentivesKeeper(appKeepers.IncentivesKeeper)
 	appKeepers.GAMMKeeper.SetIncentivesKeeper(appKeepers.IncentivesKeeper)
 
@@ -542,7 +592,6 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.AccountKeeper,
 		appKeepers.BankKeeper,
 		appKeepers.DistrKeeper,
-		appKeepers.EpochsKeeper,
 		authtypes.FeeCollectorName,
 	)
 	appKeepers.MintKeeper = &mintKeeper
@@ -551,18 +600,11 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.keys[poolincentivestypes.StoreKey],
 		appKeepers.GetSubspace(poolincentivestypes.ModuleName),
 		appKeepers.AccountKeeper,
-		appKeepers.BankKeeper,
 		appKeepers.IncentivesKeeper,
-		appKeepers.DistrKeeper,
 		appKeepers.PoolManagerKeeper,
-		appKeepers.EpochsKeeper,
-		appKeepers.GAMMKeeper,
 	)
 	appKeepers.PoolIncentivesKeeper = &poolIncentivesKeeper
-	appKeepers.PoolManagerKeeper.SetPoolIncentivesKeeper(appKeepers.PoolIncentivesKeeper)
 	appKeepers.IncentivesKeeper.SetPoolIncentivesKeeper(appKeepers.PoolIncentivesKeeper)
-	appKeepers.ConcentratedLiquidityKeeper.SetPoolIncentivesKeeper(appKeepers.PoolIncentivesKeeper)
-	appKeepers.GAMMKeeper.SetPoolIncentivesKeeper(appKeepers.PoolIncentivesKeeper)
 
 	tokenFactoryKeeper := tokenfactorykeeper.NewKeeper(
 		appKeepers.keys[tokenfactorytypes.StoreKey],
@@ -576,7 +618,6 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 
 	validatorSetPreferenceKeeper := valsetpref.NewKeeper(
 		appKeepers.keys[valsetpreftypes.StoreKey],
-		appKeepers.GetSubspace(valsetpreftypes.ModuleName),
 		appKeepers.StakingKeeper,
 		appKeepers.DistrKeeper,
 		appKeepers.LockupKeeper,
@@ -623,7 +664,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.IBCKeeper.PortKeeper,
 		appKeepers.ScopedWasmKeeper,
 		appKeepers.TransferKeeper,
-		bApp.MsgServiceRouter(),
+		lockRouter,
 		bApp.GRPCQueryRouter(),
 		wasmDir,
 		wasmConfig,
@@ -661,7 +702,6 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	govRouter := govtypesv1.NewRouter()
 	govRouter.AddRoute(govtypes.RouterKey, govtypesv1.ProposalHandler).
 		AddRoute(paramproposal.RouterKey, params.NewParamChangeProposalHandler(*appKeepers.ParamsKeeper)).
-		AddRoute(poolincentivestypes.RouterKey, poolincentives.NewPoolIncentivesProposalHandler(*appKeepers.PoolIncentivesKeeper)).
 		AddRoute(txfeestypes.RouterKey, txfees.NewUpdateFeeTokenProposalHandler(*appKeepers.TxFeesKeeper)).
 		AddRoute(superfluidtypes.RouterKey, superfluid.NewSuperfluidProposalHandler(*appKeepers.SuperfluidKeeper, *appKeepers.EpochsKeeper, *appKeepers.GAMMKeeper)).
 		AddRoute(protorevtypes.RouterKey, protorev.NewProtoRevProposalHandler(*appKeepers.ProtoRevKeeper)).
@@ -685,9 +725,9 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 // WireICS20PreWasmKeeper Create the IBC Transfer Stack from bottom to top:
 //
 // * SendPacket. Originates from the transferKeeper and goes up the stack:
-// transferKeeper.SendPacket -> ibc_rate_limit.SendPacket -> ibc_hooks.SendPacket -> channel.SendPacket
+// transferKeeper.SendPacket -> ibc_rate_limit.SendPacket -> ibc_hooks.SendPacket -> ibc_denom_alias.SendPacket -> channel.SendPacket
 // * RecvPacket, message that originates from core IBC and goes down to app, the flow is the other way
-// channel.RecvPacket -> ibc_hooks.OnRecvPacket -> ibc_rate_limit.OnRecvPacket -> forward.OnRecvPacket -> transfer.OnRecvPacket
+// channel.RecvPacket -> ibc_denom_alias.OnRecvPacket -> ibc_hooks.OnRecvPacket -> ibc_rate_limit.OnRecvPacket -> forward.OnRecvPacket -> transfer.OnRecvPacket
 //
 // Note that the forward middleware is only integrated on the "receive" direction. It can be safely skipped when sending.
 // Note also that the forward middleware is called "router", but we are using the name "forward" for clarity
@@ -700,12 +740,20 @@ func (appKeepers *AppKeepers) WireICS20PreWasmKeeper(
 	bApp *baseapp.BaseApp,
 	hooksKeeper *ibchookskeeper.Keeper,
 ) {
+	// Innermost ICS4Wrapper rejecting outbound transfers of native WBTC on mainnet.
+	appKeepers.DenomAliasICS4Wrapper = ibcdenomalias.NewICS4Wrapper(
+		appKeepers.IBCKeeper.ChannelKeeper,
+		MainnetChainID,
+		WBTCDenom,
+		AllBTCDenom,
+	)
+
 	// Setup the ICS4Wrapper used by the hooks middleware
 	osmoPrefix := sdk.GetConfig().GetBech32AccountAddrPrefix()
 	wasmHooks := ibchooks.NewWasmHooks(hooksKeeper, nil, osmoPrefix) // The contract keeper needs to be set later
 	appKeepers.Ics20WasmHooks = &wasmHooks
 	appKeepers.HooksICS4Wrapper = ibchooks.NewICS4Middleware(
-		appKeepers.IBCKeeper.ChannelKeeper,
+		appKeepers.DenomAliasICS4Wrapper,
 		appKeepers.Ics20WasmHooks,
 	)
 
@@ -762,15 +810,23 @@ func (appKeepers *AppKeepers) WireICS20PreWasmKeeper(
 	// Hooks Middleware
 	hooksTransferModule := ibchooks.NewIBCMiddleware(&rateLimitingTransferModule, &appKeepers.HooksICS4Wrapper)
 	appKeepers.TransferStack = &hooksTransferModule
+
+	// Denom Alias Middleware (outermost receive layer)
+	appKeepers.DenomAliasTransferStack = ibcdenomalias.NewIBCModule(
+		appKeepers.TransferStack,
+		appKeepers.TransferKeeper,
+		MainnetChainID,
+		WBTCDenom,
+		AllBTCDenom,
+	)
 }
 
-// InitSpecialKeepers initiates special keepers (crisis appkeeper, upgradekeeper, params keeper)
+// InitSpecialKeepers initiates special keepers (upgradekeeper, params keeper)
 func (appKeepers *AppKeepers) InitSpecialKeepers(
 	appCodec codec.Codec,
 	bApp *baseapp.BaseApp,
 	wasmDir string,
 	cdc *codec.LegacyAmino,
-	invCheckPeriod uint,
 	skipUpgradeHeights map[int64]bool,
 	homePath string,
 ) {
@@ -794,12 +850,6 @@ func (appKeepers *AppKeepers) InitSpecialKeepers(
 	appKeepers.ScopedICQKeeper = appKeepers.CapabilityKeeper.ScopeToModule(icqtypes.ModuleName)
 	appKeepers.CapabilityKeeper.Seal()
 
-	// TODO: Make a SetInvCheckPeriod fn on CrisisKeeper.
-	// IMO, its bad design atm that it requires this in state machine initialization
-	crisisKeeper := crisiskeeper.NewKeeper(
-		appCodec, runtime.NewKVStoreService(appKeepers.keys[crisistypes.StoreKey]), invCheckPeriod, appKeepers.BankKeeper, authtypes.FeeCollectorName, authtypes.NewModuleAddress(govtypes.ModuleName).String(), addresscodec.NewBech32Codec(sdk.GetConfig().GetBech32AccountAddrPrefix()))
-	appKeepers.CrisisKeeper = crisisKeeper
-
 	upgradeKeeper := upgradekeeper.NewKeeper(
 		skipUpgradeHeights,
 		runtime.NewKVStoreService(appKeepers.keys[upgradetypes.StoreKey]),
@@ -822,7 +872,6 @@ func (appKeepers *AppKeepers) initParamsKeeper(appCodec codec.BinaryCodec, legac
 	paramsKeeper.Subspace(distrtypes.ModuleName)
 	paramsKeeper.Subspace(slashingtypes.ModuleName)
 	paramsKeeper.Subspace(govtypes.ModuleName)
-	paramsKeeper.Subspace(crisistypes.ModuleName)
 
 	// register the key tables for legacy param subspaces
 	keyTable := ibcclienttypes.ParamKeyTable()
@@ -868,6 +917,9 @@ func (appKeepers *AppKeepers) SetupHooks() {
 
 	appKeepers.StakingKeeper.SetHooks(
 		stakingtypes.NewMultiStakingHooks(
+			// Recovery lock first: resets an unsafe withdraw address of a listed
+			// delegator before the distribution hook pays rewards.
+			sdk50.StakingHooks{L: appKeepers.RecoveryLock, D: appKeepers.DistrKeeper},
 			appKeepers.DistrKeeper.Hooks(),
 			appKeepers.SlashingKeeper.Hooks(),
 			appKeepers.SuperfluidKeeper.Hooks(),
@@ -906,8 +958,7 @@ func (appKeepers *AppKeepers) SetupHooks() {
 
 	appKeepers.MintKeeper.SetHooks(
 		minttypes.NewMultiMintHooks(
-			// insert mint hooks receivers here
-			appKeepers.PoolIncentivesKeeper.Hooks(),
+		// insert mint hooks receivers here
 		),
 	)
 
@@ -941,7 +992,6 @@ func KVStoreKeys() []string {
 		downtimetypes.StoreKey,
 		slashingtypes.StoreKey,
 		govtypes.StoreKey,
-		crisistypes.StoreKey,
 		paramstypes.StoreKey,
 		consensusparamtypes.StoreKey,
 		ibchost.StoreKey,

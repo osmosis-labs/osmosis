@@ -18,10 +18,6 @@ type Querier struct {
 	cl.Keeper
 }
 
-func NewQuerier(k cl.Keeper) Querier {
-	return Querier{Keeper: k}
-}
-
 // UserPositions returns positions of a specified address. Each position is broken down by:
 // - the position itself
 // - the underlying assets

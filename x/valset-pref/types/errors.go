@@ -7,9 +7,7 @@ import (
 	"cosmossdk.io/math"
 )
 
-var (
-	ErrNoDelegation = errors.New("No existing delegation")
-)
+var ErrNoDelegation = errors.New("No existing delegation")
 
 type UndelegateMoreThanDelegatedError struct {
 	TotalDelegatedAmt math.LegacyDec
@@ -42,4 +40,12 @@ type ValidatorNotFoundError struct {
 
 func (e ValidatorNotFoundError) Error() string {
 	return fmt.Sprintf("validator %s not found", e.ValidatorAddr)
+}
+
+type NoBondedValidatorInSetError struct {
+	DelegatorAddr string
+}
+
+func (e NoBondedValidatorInSetError) Error() string {
+	return fmt.Sprintf("user %s has no bonded, non-jailed validator in their validator set or existing delegations; set a new validator set preference", e.DelegatorAddr)
 }

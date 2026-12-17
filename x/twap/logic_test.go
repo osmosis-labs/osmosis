@@ -132,7 +132,7 @@ func (s *TestSuite) TestNewTwapRecord() {
 		},
 	}
 	// iterate twice on the test cases, once with Balancer pools, once with Concentrated liquidity pools
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		for name, test := range tests {
 			s.Run(name, func() {
 				s.SetupTest()
@@ -1413,10 +1413,10 @@ func (s *TestSuite) TestTwapLog() {
 			osmoassert.ConditionalPanic(s.T(), tc.expectPanic, func() {
 				result := twap.TwapLog(tc.price)
 
-				smallestAdditiveTolerance.CompareBigDec(
+				s.Require().Equal(0, smallestAdditiveTolerance.CompareBigDec(
 					osmomath.BigDecFromDec(tc.expected),
 					osmomath.BigDecFromDec(result),
-				)
+				))
 			})
 		})
 	}

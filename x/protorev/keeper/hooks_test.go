@@ -51,7 +51,6 @@ func (s *KeeperTestSuite) TestSwapping() {
 					},
 				},
 				executeSwap: func() {
-
 					route := []poolmanagertypes.SwapAmountInRoute{{PoolId: 1, TokenOutDenom: "Atom"}}
 
 					_, err := s.App.PoolManagerKeeper.RouteExactAmountIn(s.Ctx, s.TestAccs[0], route, sdk.NewCoin("akash", osmomath.NewInt(100)), osmomath.NewInt(1))
@@ -71,7 +70,6 @@ func (s *KeeperTestSuite) TestSwapping() {
 					},
 				},
 				executeSwap: func() {
-
 					route := []poolmanagertypes.SwapAmountOutRoute{{PoolId: 1, TokenInDenom: "akash"}}
 
 					_, err := s.App.PoolManagerKeeper.RouteExactAmountOut(s.Ctx, s.TestAccs[0], route, osmomath.NewInt(10000), sdk.NewCoin("Atom", osmomath.NewInt(100)))
@@ -96,7 +94,6 @@ func (s *KeeperTestSuite) TestSwapping() {
 					},
 				},
 				executeSwap: func() {
-
 					route := []poolmanagertypes.SwapAmountInRoute{{PoolId: 1, TokenOutDenom: "Atom"}, {PoolId: 1, TokenOutDenom: "akash"}}
 
 					_, err := s.App.PoolManagerKeeper.RouteExactAmountIn(s.Ctx, s.TestAccs[0], route, sdk.NewCoin("akash", osmomath.NewInt(100)), osmomath.NewInt(1))
@@ -116,7 +113,6 @@ func (s *KeeperTestSuite) TestSwapping() {
 					},
 				},
 				executeSwap: func() {
-
 					route := []poolmanagertypes.SwapAmountInRoute{{PoolId: 50, TokenOutDenom: "epochTwo"}}
 
 					_, err := s.App.PoolManagerKeeper.RouteExactAmountIn(s.Ctx, s.TestAccs[0], route, sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(10)), osmomath.NewInt(1))
@@ -319,7 +315,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
@@ -364,7 +360,7 @@ func (s *KeeperTestSuite) TestPoolCreation() {
 							Weight: osmomath.NewInt(1),
 						},
 					},
-						osmomath.NewDecWithPrec(1, 1),
+						osmomath.NewDecWithPrec(2, 3),
 						osmomath.NewDecWithPrec(0, 2),
 					)
 
@@ -527,6 +523,19 @@ func (s *KeeperTestSuite) TestGetComparablePoolLiquidity() {
 				expectedComparableLiquidity: osmomath.NewInt(100),
 			},
 			expectPass: true,
+		},
+		{
+			name: "Return error for a pool holding a single coin",
+			param: param{
+				executePoolCreation: func() uint64 {
+					pool := s.PrepareConcentratedPool()
+					err := s.App.BankKeeper.SendCoins(s.Ctx, s.TestAccs[0], pool.GetAddress(), sdk.NewCoins(sdk.NewCoin("eth", osmomath.NewInt(10))))
+					s.Require().NoError(err)
+					return pool.GetId()
+				},
+				expectedComparableLiquidity: osmomath.Int{},
+			},
+			expectPass: false,
 		},
 		{
 			name: "Catch overflow error on liquidity multiplication",

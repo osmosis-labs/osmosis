@@ -10,14 +10,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
-// iteratorAfterTime returns an iterator over all gauges in the {prefix} space of state, that begin distributing rewards after a specific time.
-func (k Keeper) iteratorAfterTime(ctx sdk.Context, prefix []byte, time time.Time) storetypes.Iterator {
-	store := ctx.KVStore(k.storeKey)
-	timeKey := getTimeKey(time)
-	key := combineKeys(prefix, timeKey)
-	return store.Iterator(storetypes.InclusiveEndBytes(key), storetypes.PrefixEndBytes(prefix))
-}
-
 // iteratorBeforeTime returns an iterator over all gauges in the {prefix} space of state, that begin distributing rewards before a specific time.
 func (k Keeper) iteratorBeforeTime(ctx sdk.Context, prefix []byte, time time.Time) storetypes.Iterator {
 	store := ctx.KVStore(k.storeKey)
@@ -30,11 +22,6 @@ func (k Keeper) iteratorBeforeTime(ctx sdk.Context, prefix []byte, time time.Tim
 func (k Keeper) iterator(ctx sdk.Context, prefix []byte) storetypes.Iterator {
 	store := ctx.KVStore(k.storeKey)
 	return storetypes.KVStorePrefixIterator(store, prefix)
-}
-
-// UpcomingGaugesIteratorAfterTime returns the iterator to get all upcoming gauges that start distribution after a specific time.
-func (k Keeper) UpcomingGaugesIteratorAfterTime(ctx sdk.Context, time time.Time) storetypes.Iterator {
-	return k.iteratorAfterTime(ctx, types.KeyPrefixUpcomingGauges, time)
 }
 
 // UpcomingGaugesIteratorBeforeTime returns the iterator to get all upcoming gauges that have already started distribution before a specific time.

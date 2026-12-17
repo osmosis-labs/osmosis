@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"math/rand"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,11 +19,9 @@ type decimalTestSuite struct {
 	suite.Suite
 }
 
-var (
-	zeroAdditiveErrTolerance = osmomath.ErrTolerance{
-		AdditiveTolerance: osmomath.ZeroDec(),
-	}
-)
+var zeroAdditiveErrTolerance = osmomath.ErrTolerance{
+	AdditiveTolerance: osmomath.ZeroDec(),
+}
 
 func TestDecimalTestSuite(t *testing.T) {
 	suite.Run(t, new(decimalTestSuite))
@@ -89,6 +88,7 @@ func (s *decimalTestSuite) TestQuoMut() {
 		})
 	}
 }
+
 func TestDecApproxEq(t *testing.T) {
 	// d1 = 0.55, d2 = 0.6, tol = 0.1
 	d1 := osmomath.NewBigDecWithPrec(55, 2)
@@ -189,8 +189,10 @@ var interestingDecNumbers = []string{
 	"1428571428571428571428571428571428571428571428571428571428571.428571428571428571428571428571428571", // Repeating decimal for 1/7 extended
 }
 
-var interestingDecNumbersBigDec = []osmomath.BigDec{}
-var interestingDecNumbersDec = []osmomath.Dec{}
+var (
+	interestingDecNumbersBigDec = []osmomath.BigDec{}
+	interestingDecNumbersDec    = []osmomath.Dec{}
+)
 
 func init() {
 	for _, str := range interestingDecNumbers {
@@ -766,7 +768,7 @@ func BenchmarkMarshalTo(b *testing.B) {
 }
 
 func (s *decimalTestSuite) TestLog2() {
-	var expectedErrTolerance = osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000000100")
+	expectedErrTolerance := osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000000100")
 
 	tests := map[string]struct {
 		initialValue osmomath.BigDec
@@ -862,7 +864,7 @@ func (s *decimalTestSuite) TestLog2() {
 }
 
 func (s *decimalTestSuite) TestLn() {
-	var expectedErrTolerance = osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000000100")
+	expectedErrTolerance := osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000000100")
 
 	tests := map[string]struct {
 		initialValue osmomath.BigDec
@@ -1134,7 +1136,7 @@ func (s *decimalTestSuite) TestCustomBaseLog() {
 }
 
 func (s *decimalTestSuite) TestPowerInteger() {
-	var expectedErrTolerance = osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000100000")
+	expectedErrTolerance := osmomath.MustNewBigDecFromStr("0.000000000000000000000000000000100000")
 
 	tests := map[string]struct {
 		base           osmomath.BigDec
@@ -1253,7 +1255,6 @@ func (s *decimalTestSuite) TestPowerInteger() {
 	for name, tc := range tests {
 		tc := tc
 		s.Run(name, func() {
-
 			tolerance := expectedErrTolerance
 			if !tc.expectedToleranceOverwrite.IsNil() {
 				tolerance = tc.expectedToleranceOverwrite
@@ -1293,7 +1294,6 @@ func (s *decimalTestSuite) TestClone() {
 	for name, tc := range tests {
 		tc := tc
 		s.Run(name, func() {
-
 			copy := tc.startValue.Clone()
 
 			s.Require().Equal(tc.startValue, copy)
@@ -1308,7 +1308,6 @@ func (s *decimalTestSuite) TestClone() {
 // TestMul_Mutation tests that MulMut mutates the receiver
 // while Mut is not.
 func (s *decimalTestSuite) TestMul_Mutation() {
-
 	mulBy := osmomath.MustNewBigDecFromStr("2")
 
 	tests := map[string]struct {
@@ -1346,7 +1345,6 @@ func (s *decimalTestSuite) TestMul_Mutation() {
 // TestPowerInteger_Mutation tests that PowerIntegerMut mutates the receiver
 // while PowerInteger is not.
 func (s *decimalTestSuite) TestPowerInteger_Mutation() {
-
 	exponent := uint64(2)
 
 	tests := map[string]struct {
@@ -1468,6 +1466,7 @@ func (s *decimalTestSuite) TestChopPrecision_Mutative() {
 		})
 	}
 }
+
 func (s *decimalTestSuite) TestQuoRoundUp_MutativeAndNonMutative() {
 	tests := []struct {
 		d1, d2, expQuoRoundUpMut osmomath.BigDec
@@ -1601,4 +1600,106 @@ func (s *decimalTestSuite) TestBigIntMut() {
 	p2.SetInt64(50)
 	s.Require().NotEqual(big.NewInt(50), d.BigIntMut())
 	s.Require().NotEqual(big.NewInt(50), d.BigInt())
+}
+
+// referenceLogBase2 is the original loop-based LogBase2 implementation used as a bit-exactness oracle.
+func referenceLogBase2(x osmomath.BigDec) osmomath.BigDec {
+	one := osmomath.OneBigDec()
+	two := osmomath.NewBigDec(2)
+	negOne := one.Neg()
+	oneHalf := one.Quo(two)
+
+	xCopy := x.Clone()
+	y := osmomath.ZeroBigDec()
+
+	for xCopy.LT(one) {
+		xCopy.BigIntMut().Lsh(xCopy.BigIntMut(), 1)
+		y.AddMut(negOne)
+	}
+	for xCopy.GTE(two) {
+		xCopy.BigIntMut().Rsh(xCopy.BigIntMut(), 1)
+		y.AddMut(one)
+	}
+
+	b := oneHalf.Clone()
+	for i := 0; i < 300; i++ {
+		xCopy.MulMut(xCopy)
+		if xCopy.GTE(two) {
+			xCopy.BigIntMut().Rsh(xCopy.BigIntMut(), 1)
+			y.AddMut(b)
+		}
+		b.BigIntMut().Rsh(b.BigIntMut(), 1)
+	}
+	return y
+}
+
+func (s *decimalTestSuite) TestLogBase2BitExactWithReference() {
+	smallest := osmomath.SmallestBigDec()
+	one := osmomath.OneBigDec()
+	two := osmomath.NewBigDec(2)
+
+	cases := []osmomath.BigDec{
+		smallest,
+		smallest.Add(smallest),
+		osmomath.MustNewBigDecFromStr("0.000000000000000001"),
+		osmomath.MustNewBigDecFromStr("0.0001"),
+		osmomath.MustNewBigDecFromStr("0.25"),
+		osmomath.MustNewBigDecFromStr("0.5"),
+		osmomath.MustNewBigDecFromStr("0.5").Sub(smallest),
+		osmomath.MustNewBigDecFromStr("0.5").Add(smallest),
+		one.Sub(smallest),
+		one,
+		one.Add(smallest),
+		osmomath.MustNewBigDecFromStr("1.5"),
+		two.Sub(smallest),
+		two,
+		two.Add(smallest),
+		osmomath.NewBigDec(4),
+		osmomath.NewBigDec(4).Sub(smallest),
+		osmomath.NewBigDec(4).Add(smallest),
+		osmomath.MustNewBigDecFromStr("1024.987654321"),
+		osmomath.MustNewBigDecFromStr("912648174127941279170121098210.92821920190204131121"),
+		osmomath.BigDecFromDec(osmomath.MaxSpotPrice),
+		osmomath.BigDecFromDec(osmomath.MaxSpotPrice).Add(one),
+	}
+
+	// Powers of 2 and neighbors from 2^-118 to 2^128.
+	for exp := -118; exp <= 128; exp++ {
+		var val osmomath.BigDec
+		if exp < 0 {
+			bi := new(big.Int).Rsh(one.BigInt(), uint(-exp))
+			if bi.Sign() <= 0 {
+				continue
+			}
+			val = osmomath.NewBigDecFromBigIntMutWithPrec(bi, osmomath.BigDecPrecision)
+		} else {
+			bi := new(big.Int).Lsh(one.BigInt(), uint(exp))
+			val = osmomath.NewBigDecFromBigIntMutWithPrec(bi, osmomath.BigDecPrecision)
+		}
+		cases = append(cases, val)
+		if val.GT(smallest) {
+			cases = append(cases, val.Sub(smallest))
+		}
+		cases = append(cases, val.Add(smallest))
+	}
+
+	// Deterministic pseudo-random values spanning wide bit lengths.
+	rng := rand.New(rand.NewSource(42))
+	for i := 0; i < 200; i++ {
+		bitLen := rng.Intn(250) + 1
+		bi := new(big.Int).Rand(rng, new(big.Int).Lsh(big.NewInt(1), uint(bitLen)))
+		if bi.Sign() == 0 {
+			bi.SetInt64(1)
+		}
+		cases = append(cases, osmomath.NewBigDecFromBigIntMutWithPrec(bi, osmomath.BigDecPrecision))
+	}
+
+	for _, x := range cases {
+		xBefore := x.Clone()
+		expected := referenceLogBase2(x)
+		actual := x.LogBase2()
+		s.Require().Equal(0, expected.BigInt().Cmp(actual.BigInt()),
+			"LogBase2 mismatch for x=%s: expected=%s, actual=%s", x, expected, actual)
+		s.Require().True(xBefore.Equal(x), "LogBase2 mutated input %s", x)
+	}
 }

@@ -61,9 +61,9 @@ func DefaultParams() Params {
 		ReductionFactor:         osmomath.NewDecWithPrec(5, 1), // 0.5
 		DistributionProportions: DistributionProportions{
 			Staking:          osmomath.NewDecWithPrec(4, 1), // 0.4
-			PoolIncentives:   osmomath.NewDecWithPrec(3, 1), // 0.3
-			DeveloperRewards: osmomath.NewDecWithPrec(2, 1), // 0.2
-			CommunityPool:    osmomath.NewDecWithPrec(1, 1), // 0.1
+			PoolIncentives:   osmomath.ZeroDec(),            // deprecated, must be 0
+			DeveloperRewards: osmomath.ZeroDec(),            // deprecated, must be 0
+			CommunityPool:    osmomath.NewDecWithPrec(6, 1), // 0.6
 		},
 		WeightedDeveloperRewardsReceivers:    []WeightedAddress{},
 		MintingRewardsDistributionStartEpoch: 0,
@@ -121,19 +121,7 @@ func (p *Params) ParamSetPairs() paramtypes.ParamSetPairs {
 	}
 }
 
-// GetInflationProportion returns the inflation proportion of epoch
-// provisions.osmomath.Dec
-func (p Params) GetInflationProportion() osmomath.Dec {
-	return osmomath.OneDec().Sub(p.GetDeveloperVestingProportion())
-}
-
-// GetDeveloperVestingProportion returns the developer vesting proportion of epoch
-// provisions.osmomath.Dec
-func (p Params) GetDeveloperVestingProportion() osmomath.Dec {
-	return p.DistributionProportions.DeveloperRewards
-}
-
-func validateMintDenom(i interface{}) error {
+func validateMintDenom(i any) error {
 	v, ok := i.(string)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -149,7 +137,7 @@ func validateMintDenom(i interface{}) error {
 	return nil
 }
 
-func validateGenesisEpochProvisions(i interface{}) error {
+func validateGenesisEpochProvisions(i any) error {
 	v, ok := i.(osmomath.Dec)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -162,7 +150,7 @@ func validateGenesisEpochProvisions(i interface{}) error {
 	return nil
 }
 
-func validateReductionPeriodInEpochs(i interface{}) error {
+func validateReductionPeriodInEpochs(i any) error {
 	v, ok := i.(int64)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -175,7 +163,7 @@ func validateReductionPeriodInEpochs(i interface{}) error {
 	return nil
 }
 
-func validateReductionFactor(i interface{}) error {
+func validateReductionFactor(i any) error {
 	v, ok := i.(osmomath.Dec)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -192,7 +180,7 @@ func validateReductionFactor(i interface{}) error {
 	return nil
 }
 
-func validateDistributionProportions(i interface{}) error {
+func validateDistributionProportions(i any) error {
 	v, ok := i.(DistributionProportions)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -202,12 +190,14 @@ func validateDistributionProportions(i interface{}) error {
 		return errors.New("staking distribution ratio should not be negative")
 	}
 
-	if v.PoolIncentives.IsNegative() {
-		return errors.New("pool incentives distribution ratio should not be negative")
+	// Minted coins are no longer allocated to pool incentives.
+	if !v.PoolIncentives.IsZero() {
+		return errors.New("pool incentives distribution ratio must be zero")
 	}
 
-	if v.DeveloperRewards.IsNegative() {
-		return errors.New("developer rewards distribution ratio should not be negative")
+	// Developer vesting is no longer part of mint distribution.
+	if !v.DeveloperRewards.IsZero() {
+		return errors.New("developer rewards distribution ratio is deprecated and must be zero")
 	}
 
 	if v.CommunityPool.IsNegative() {
@@ -223,7 +213,7 @@ func validateDistributionProportions(i interface{}) error {
 	return nil
 }
 
-func validateWeightedDeveloperRewardsReceivers(i interface{}) error {
+func validateWeightedDeveloperRewardsReceivers(i any) error {
 	v, ok := i.([]WeightedAddress)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)
@@ -259,7 +249,7 @@ func validateWeightedDeveloperRewardsReceivers(i interface{}) error {
 	return nil
 }
 
-func validateMintingRewardsDistributionStartEpoch(i interface{}) error {
+func validateMintingRewardsDistributionStartEpoch(i any) error {
 	v, ok := i.(int64)
 	if !ok {
 		return fmt.Errorf("invalid parameter type: %T", i)

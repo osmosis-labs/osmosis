@@ -201,13 +201,3 @@ func GetLiquidityFromAmounts(sqrtPrice osmomath.BigDec, sqrtPriceA, sqrtPriceB o
 
 	return liquidity
 }
-
-// SquareRoundUp squares and rounds up at precision end.
-func SquareRoundUp(sqrtPrice osmomath.Dec) osmomath.Dec {
-	return sqrtPrice.MulRoundUp(sqrtPrice)
-}
-
-// SquareTruncate squares and truncates at precision end.
-func SquareTruncate(sqrtPrice osmomath.Dec) osmomath.Dec {
-	return sqrtPrice.MulTruncate(sqrtPrice)
-}

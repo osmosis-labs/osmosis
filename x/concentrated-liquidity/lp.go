@@ -290,7 +290,8 @@ func (k Keeper) WithdrawPosition(ctx sdk.Context, owner sdk.AccAddress, position
 	}
 
 	// If the position has any forfeited incentives, re-deposit them into the pool.
-	err = k.redepositForfeitedIncentives(ctx, position.PoolId, owner, scaledForfeitedIncentivesByUptime, totalForefeitedIncentives)
+	// This runs after UpdatePosition so the withdrawn liquidity no longer counts as active liquidity.
+	err = k.redepositForfeitedIncentives(ctx, position, scaledForfeitedIncentivesByUptime, totalForefeitedIncentives)
 	if err != nil {
 		return osmomath.Int{}, osmomath.Int{}, err
 	}

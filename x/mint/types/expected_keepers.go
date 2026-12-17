@@ -4,7 +4,6 @@ import (
 	context "context"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -34,9 +33,4 @@ type BankKeeper interface {
 // CommunityPoolKeeper defines the contract needed to be fulfilled for distribution keeper.
 type CommunityPoolKeeper interface {
 	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
-}
-
-// EpochKeeper defines the contract needed to be fulfilled for epochs keeper.
-type EpochKeeper interface {
-	GetEpochInfo(ctx sdk.Context, identifier string) epochstypes.EpochInfo
 }

@@ -64,7 +64,8 @@ func (k Keeper) AddToGaugeRewardsInternal(ctx sdk.Context, coins sdk.Coins, gaug
 
 // SyncVolumeSplitGroup updates the individual and total weights of the gauge records based on the volume splitting policy.
 func (k Keeper) SyncVolumeSplitGroup(ctx sdk.Context, volumeSplitGauge types.Group) error {
-	return k.syncVolumeSplitGroup(ctx, volumeSplitGauge)
+	_, err := k.syncVolumeSplitGroupWithCache(ctx, volumeSplitGauge, nil)
+	return err
 }
 
 func (k Keeper) HandleGroupPostDistribute(ctx sdk.Context, groupGauge types.Gauge, coinsDistributed sdk.Coins) error {

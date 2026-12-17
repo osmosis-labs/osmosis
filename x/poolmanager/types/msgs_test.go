@@ -444,7 +444,6 @@ func TestMsgSplitRouteSwapExactAmountIn(t *testing.T) {
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		t.Run(name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
 
@@ -558,7 +557,6 @@ func TestMsgSplitRouteSwapExactAmountOut(t *testing.T) {
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		t.Run(name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
 
@@ -641,10 +639,22 @@ func TestMsgSetDenomPairTakerFee(t *testing.T) {
 			}),
 			expectError: true,
 		},
+		"valid: taker fee at the cap": {
+			msg: createMsg(func(msg types.MsgSetDenomPairTakerFee) types.MsgSetDenomPairTakerFee {
+				msg.DenomPairTakerFee[1].TakerFee = types.MaxDenomPairTakerFee
+				return msg
+			}),
+		},
+		"invalid: taker fee above the cap": {
+			msg: createMsg(func(msg types.MsgSetDenomPairTakerFee) types.MsgSetDenomPairTakerFee {
+				msg.DenomPairTakerFee[1].TakerFee = types.MaxDenomPairTakerFee.Add(osmomath.SmallestDec())
+				return msg
+			}),
+			expectError: true,
+		},
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		t.Run(name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
 
@@ -728,7 +738,6 @@ func TestMsgSetTakerFeeShareAgreementForDenom(t *testing.T) {
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		t.Run(name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
 
@@ -789,7 +798,6 @@ func TestMsgSetRegisteredAlloyedPool(t *testing.T) {
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		t.Run(name, func(t *testing.T) {
 			err := tc.msg.ValidateBasic()
 

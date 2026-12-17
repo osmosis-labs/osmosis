@@ -16,9 +16,6 @@ const (
 
 	// QuerierRoute defines the module's query routing key
 	QuerierRoute = ModuleName
-
-	// MemStoreKey defines the in-memory store key
-	MemStoreKey = "mem_tokenfactory"
 )
 
 // KeySeparator is used to combine parts of the keys in the store
@@ -28,7 +25,6 @@ var (
 	DenomAuthorityMetadataKey      = "authoritymetadata"
 	DenomsPrefixKey                = "denoms"
 	CreatorPrefixKey               = "creator"
-	AdminPrefixKey                 = "admin"
 	BeforeSendHookAddressPrefixKey = "beforesendhook"
 )
 

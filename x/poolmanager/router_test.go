@@ -3,6 +3,7 @@ package poolmanager_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -60,9 +61,9 @@ var (
 	pointThreeFivePercent   = osmomath.MustNewDecFromStr("0.0035")
 	defaultTakerFee         = osmomath.ZeroDec()
 	defaultSwapAmount       = osmomath.NewInt(1000000)
-	gammKeeperType          = reflect.TypeOf(&gamm.Keeper{})
-	concentratedKeeperType  = reflect.TypeOf(&cl.Keeper{})
-	cosmwasmKeeperType      = reflect.TypeOf(&cwpool.Keeper{})
+	gammKeeperType          = reflect.TypeFor[*gamm.Keeper]()
+	concentratedKeeperType  = reflect.TypeFor[*cl.Keeper]()
+	cosmwasmKeeperType      = reflect.TypeFor[*cwpool.Keeper]()
 	zeroTakerFeeDistr       = expectedTakerFees{
 		communityPoolQuoteAssets:    sdk.NewCoins(),
 		communityPoolNonQuoteAssets: sdk.NewCoins(),
@@ -418,7 +419,6 @@ func (s *KeeperTestSuite) TestRouteCalculateSpotPrice() {
 	}
 
 	for name, tc := range tests {
-		tc := tc
 		s.Run(name, func() {
 			s.SetupTest()
 			poolmanagerKeeper := s.App.PoolManagerKeeper
@@ -695,10 +695,10 @@ func (s *KeeperTestSuite) TestMultihopSwapExactAmountIn() {
 			tokenIn:           sdk.NewCoin(FOO, osmomath.NewInt(100000)),
 			tokenOutMinAmount: osmomath.NewInt(1),
 		},
-		//TODO:
-		//change values in and out to be different with each swap module type
-		//tests for stable-swap pools
-		//edge cases:
+		// TODO:
+		// change values in and out to be different with each swap module type
+		// tests for stable-swap pools
+		// edge cases:
 		//  * invalid route length
 		//  * pool does not exist
 		//  * swap errors
@@ -972,6 +972,45 @@ func (s *KeeperTestSuite) TestMultihopSwapExactAmountOut() {
 			}
 		})
 	}
+}
+
+// TestRouteExactAmountOut_MaxInIncludesTakerFee checks that a single-route exact-out swap fails when
+// the pool input is within tokenInMaxAmount but the input plus the taker fee is not.
+// Uses a CL pool with a 0.01% spread factor and a 0.02% pair taker fee.
+func (s *KeeperTestSuite) TestRouteExactAmountOut_MaxInIncludesTakerFee() {
+	s.SetupTest()
+	k := s.App.PoolManagerKeeper
+	poolCoins := sdk.NewCoins(sdk.NewCoin(FOO, defaultInitPoolAmount), sdk.NewCoin(BAR, defaultInitPoolAmount))
+	s.FundAcc(s.TestAccs[0], poolCoins)
+	poolId := s.CreatePoolFromTypeWithCoinsAndSpreadFactor(types.Concentrated, poolCoins, osmomath.MustNewDecFromStr("0.0001"))
+	takerFee := osmomath.MustNewDecFromStr("0.0002")
+	k.SetDenomPairTakerFee(s.Ctx, FOO, BAR, takerFee)
+
+	route := []types.SwapAmountOutRoute{{PoolId: poolId, TokenInDenom: FOO}}
+	tokenOut := sdk.NewCoin(BAR, osmomath.NewInt(6_000_000))
+
+	swapModule, pool, err := k.GetPoolModuleAndPool(s.Ctx, poolId)
+	s.Require().NoError(err)
+	poolIn, err := swapModule.CalcInAmtGivenOut(s.Ctx, pool, tokenOut, FOO, pool.GetSpreadFactor(s.Ctx))
+	s.Require().NoError(err)
+	totalTokenIn, _ := poolmanager.CalcTakerFeeExactOut(poolIn, takerFee)
+	s.Require().True(totalTokenIn.Amount.GT(poolIn.Amount))
+
+	sender := s.TestAccs[1]
+	s.FundAcc(sender, sdk.NewCoins(sdk.NewCoin(FOO, totalTokenIn.Amount.MulRaw(2))))
+
+	// Max covers the pool input but not the taker fee: rejected.
+	// A cache context is used so the failed swap does not move the pool before the next call.
+	cacheCtx, _ := s.Ctx.CacheContext()
+	_, err = k.RouteExactAmountOut(cacheCtx, sender, route, poolIn.Amount, tokenOut)
+	s.Require().ErrorContains(err, types.PriceImpactProtectionExactOutError{Actual: totalTokenIn.Amount, MaxAmount: poolIn.Amount}.Error())
+
+	// Max equal to the input plus the taker fee: accepted, and exactly that amount is debited.
+	balanceBefore := s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO)
+	tokenInAmount, err := k.RouteExactAmountOut(s.Ctx, sender, route, totalTokenIn.Amount, tokenOut)
+	s.Require().NoError(err)
+	s.Require().Equal(totalTokenIn.Amount, tokenInAmount)
+	s.Require().Equal(totalTokenIn.Amount, balanceBefore.Sub(s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO)).Amount)
 }
 
 // TestEstimateMultihopSwapExactAmountIn tests that the estimation done via `EstimateSwapExactAmountIn`
@@ -1353,8 +1392,8 @@ func (s *KeeperTestSuite) makeGaugesIncentivized(incentivizedGauges []uint64) {
 func (s *KeeperTestSuite) calcInGivenOutAmountAsSeparateSwaps(routes []types.SwapAmountOutRoute, tokenOut sdk.Coin) sdk.Coin {
 	cacheCtx, _ := s.Ctx.CacheContext()
 	nextTokenOut := tokenOut
-	for i := len(routes) - 1; i >= 0; i-- {
-		hop := routes[i]
+	for _, hop := range slices.Backward(routes) {
+
 		hopPool, err := s.App.PoolManagerKeeper.GetPool(cacheCtx, hop.PoolId)
 		s.Require().NoError(err)
 		updatedPoolSpreadFactor := hopPool.GetSpreadFactor(cacheCtx)
@@ -2193,7 +2232,6 @@ func (s *KeeperTestSuite) TestEstimateTradeBasedOnPriceImpact() {
 		},
 	}
 	for name, tc := range tests {
-		tc := tc
 		s.Run(name, func() {
 			s.SetupTest()
 			poolmanagerKeeper := s.App.PoolManagerKeeper
@@ -2790,7 +2828,6 @@ func (s *KeeperTestSuite) TestSplitRouteExactAmountIn() {
 	s.PrepareConcentratedPool()
 
 	for name, tc := range tests {
-		tc := tc
 		s.Run(name, func() {
 			s.SetupTest()
 			k := s.App.PoolManagerKeeper
@@ -3095,7 +3132,6 @@ func (s *KeeperTestSuite) TestSplitRouteExactAmountOut() {
 	s.PrepareConcentratedPool()
 
 	for name, tc := range tests {
-		tc := tc
 		s.Run(name, func() {
 			s.SetupTest()
 			k := s.App.PoolManagerKeeper
@@ -3150,6 +3186,35 @@ func (s *KeeperTestSuite) TestSplitRouteExactAmountOut() {
 			osmoassert.Equal(s.T(), errTolerance, tc.expectedTokenInEstimate, tokenIn)
 		})
 	}
+}
+
+// TestSplitRouteExactAmountOut_CosmWasmFirstHop checks that a split exact-out swap whose route starts
+// in a cosmwasm pool succeeds. The cosmwasm pool escrows the max amount in from the sender, so the
+// per-route max must be a finite amount the sender can hold.
+func (s *KeeperTestSuite) TestSplitRouteExactAmountOut_CosmWasmFirstHop() {
+	s.SetupTest()
+	k := s.App.PoolManagerKeeper
+
+	poolCoins := sdk.NewCoins(sdk.NewCoin(FOO, apptesting.DefaultCoinAmount), sdk.NewCoin(BAR, apptesting.DefaultCoinAmount))
+	s.FundAcc(s.TestAccs[0], poolCoins)
+	cwPoolId := s.CreatePoolFromTypeWithCoins(types.CosmWasm, poolCoins)
+	s.FundAcc(s.TestAccs[0], poolCoins)
+	balancerPoolId := s.CreatePoolFromTypeWithCoins(types.Balancer, poolCoins)
+
+	routes := []types.SwapAmountOutSplitRoute{
+		{Pools: []types.SwapAmountOutRoute{{PoolId: cwPoolId, TokenInDenom: FOO}}, TokenOutAmount: osmomath.NewInt(100_000)},
+		{Pools: []types.SwapAmountOutRoute{{PoolId: balancerPoolId, TokenInDenom: FOO}}, TokenOutAmount: osmomath.NewInt(100_000)},
+	}
+
+	sender := s.TestAccs[1]
+	tokenInMaxAmount := osmomath.NewInt(300_000)
+	s.FundAcc(sender, sdk.NewCoins(sdk.NewCoin(FOO, tokenInMaxAmount)))
+
+	tokenInAmount, err := k.SplitRouteExactAmountOut(s.Ctx, sender, routes, BAR, tokenInMaxAmount)
+	s.Require().NoError(err)
+	s.Require().True(tokenInAmount.LTE(tokenInMaxAmount))
+	s.Require().Equal(tokenInMaxAmount.Sub(tokenInAmount), s.App.BankKeeper.GetBalance(s.Ctx, sender, FOO).Amount)
+	s.Require().Equal(osmomath.NewInt(200_000), s.App.BankKeeper.GetBalance(s.Ctx, sender, BAR).Amount)
 }
 
 func (s *KeeperTestSuite) TestGetTotalPoolLiquidity() {
@@ -3218,7 +3283,6 @@ func (s *KeeperTestSuite) TestGetTotalPoolLiquidity() {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		s.Run(tc.name, func() {
 			s.SetupTest()
 
@@ -3704,7 +3768,6 @@ func (s *KeeperTestSuite) TestTakerFee() {
 	s.PrepareConcentratedPool()
 
 	for name, tc := range tests {
-		tc := tc
 		s.Run(name, func() {
 			s.SetupTest()
 			k := s.App.PoolManagerKeeper

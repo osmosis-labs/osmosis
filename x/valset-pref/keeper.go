@@ -10,7 +10,6 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v32/x/valset-pref/types"
@@ -20,21 +19,18 @@ import (
 
 type Keeper struct {
 	storeKey           storetypes.StoreKey
-	paramSpace         paramtypes.Subspace
 	stakingKeeper      types.StakingInterface
 	distirbutionKeeper types.DistributionKeeper
 	lockupKeeper       types.LockupKeeper
 }
 
 func NewKeeper(storeKey storetypes.StoreKey,
-	paramSpace paramtypes.Subspace,
 	stakingKeeper types.StakingInterface,
 	distirbutionKeeper types.DistributionKeeper,
 	lockupKeeper types.LockupKeeper,
 ) Keeper {
 	return Keeper{
 		storeKey:           storeKey,
-		paramSpace:         paramSpace,
 		stakingKeeper:      stakingKeeper,
 		distirbutionKeeper: distirbutionKeeper,
 		lockupKeeper:       lockupKeeper,
@@ -119,6 +115,12 @@ func (k Keeper) formatToValPrefArr(ctx sdk.Context, delegations []stakingtypes.D
 	// We cache token amounts for each delegation to avoid a second set of reads
 	tokenDelegations := make(map[stakingtypes.Delegation]osmomath.Dec)
 	for _, existingDelegation := range delegations {
+		// A zero-share delegation carries no weight, so it is skipped before its validator is looked up
+		// or its shares are converted to tokens.
+		if existingDelegation.Shares.IsZero() {
+			continue
+		}
+
 		// Fetch validator corresponding to current delegation
 		valAddr, err := sdk.ValAddressFromBech32(existingDelegation.ValidatorAddress)
 		if err != nil {
@@ -137,15 +139,23 @@ func (k Keeper) formatToValPrefArr(ctx sdk.Context, delegations []stakingtypes.D
 		totalTokens = totalTokens.Add(currentDelegationTokens)
 	}
 
+	// Every delegation has zero tokens (for example only zero-share delegations), so there are no weights to compute.
+	if len(delegations) > 0 && totalTokens.IsZero() {
+		return []types.ValidatorPreference{}, types.ErrNoDelegation
+	}
+
 	// Build ValidatorPreference array from delegations
-	valPrefs := make([]types.ValidatorPreference, len(delegations))
-	for i, delegation := range delegations {
-		valPrefs[i] = types.ValidatorPreference{
+	valPrefs := make([]types.ValidatorPreference, 0, len(delegations))
+	for _, delegation := range delegations {
+		if delegation.Shares.IsZero() {
+			continue
+		}
+		valPrefs = append(valPrefs, types.ValidatorPreference{
 			ValOperAddress: delegation.ValidatorAddress,
 			// We accept bankers rounding here as rounding direction is not critical
 			// and we want to minimize rounding error.
 			Weight: tokenDelegations[delegation].Quo(totalTokens),
-		}
+		})
 	}
 	return valPrefs, nil
 }

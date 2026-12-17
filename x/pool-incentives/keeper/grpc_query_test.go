@@ -47,7 +47,6 @@ func (s *KeeperTestSuite) TestGaugeIds() {
 			err: false,
 		},
 	} {
-		tc := tc
 		s.Run(tc.desc, func() {
 			s.SetupTest()
 			queryClient := s.queryClient
@@ -95,7 +94,6 @@ func (s *KeeperTestSuite) TestDistrInfo() {
 			expectedRecordLength: 3,
 		},
 	} {
-		tc := tc
 		s.Run(tc.desc, func() {
 			s.SetupTest()
 			keeper := s.App.PoolIncentivesKeeper
@@ -109,7 +107,7 @@ func (s *KeeperTestSuite) TestDistrInfo() {
 				s.Require().Equal(3, len(lockableDurations))
 
 				var distRecord []types.DistrRecord
-				for i := 0; i < len(lockableDurations); i++ {
+				for i := range lockableDurations {
 					gaugeId, err := keeper.GetPoolGaugeId(s.Ctx, poolId, lockableDurations[i])
 					s.Require().NoError(err)
 					distRecord = append(distRecord, types.DistrRecord{
@@ -119,8 +117,7 @@ func (s *KeeperTestSuite) TestDistrInfo() {
 				}
 
 				// Create 3 records
-				err := keeper.UpdateDistrRecords(s.Ctx, distRecord...)
-				s.Require().NoError(err)
+				s.UpdatePoolIncentivesDistrRecords(distRecord...)
 			}
 
 			res, err := queryClient.DistrInfo(context.Background(), &types.QueryDistrInfoRequest{})
@@ -187,7 +184,6 @@ func (s *KeeperTestSuite) TestIncentivizedPools() {
 			expectedRecordLength:     6, // three for gamm pool, one for cl pool, one for group gauge pointing to gamm pool, one for group gauge pointing to cl pool
 		},
 	} {
-		tc := tc
 		s.Run(tc.desc, func() {
 			s.SetupTest()
 			keeper := s.App.PoolIncentivesKeeper
@@ -246,8 +242,7 @@ func (s *KeeperTestSuite) TestIncentivizedPools() {
 				})
 
 				// Update records (store the records in state)
-				err = keeper.UpdateDistrRecords(s.Ctx, distRecords...)
-				s.Require().NoError(err)
+				s.UpdatePoolIncentivesDistrRecords(distRecords...)
 			}
 
 			// System under test.
@@ -384,8 +379,7 @@ func (s *KeeperTestSuite) TestExternalIncentiveGauges() {
 					}
 				}
 
-				// update records and ensure that non-perpetuals cannot get rewards.
-				_ = keeper.UpdateDistrRecords(s.Ctx, distRecords...)
+				s.UpdatePoolIncentivesDistrRecords(distRecords...)
 
 				// --- System under test ---
 
@@ -561,7 +555,7 @@ func (s *KeeperTestSuite) TestGaugeIncentivePercentage() {
 	s.Require().NoError(err)
 
 	// Create 3 records
-	err = keeper.UpdateDistrRecords(s.Ctx, types.DistrRecord{
+	s.UpdatePoolIncentivesDistrRecords(types.DistrRecord{
 		GaugeId: gauge1Id,
 		Weight:  osmomath.NewInt(100),
 	}, types.DistrRecord{

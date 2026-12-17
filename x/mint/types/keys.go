@@ -19,10 +19,4 @@ const (
 
 	// QuerierRoute is the querier route for the minting store.
 	QuerierRoute = StoreKey
-
-	// QueryParameters is an endpoint path for querying mint parameters.
-	QueryParameters = "parameters"
-
-	// QueryEpochProvisions is an endpoint path for querying mint epoch provisions.
-	QueryEpochProvisions = "epoch_provisions"
 )

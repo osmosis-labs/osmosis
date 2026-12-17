@@ -1,6 +1,7 @@
 package poolmanager
 
 import (
+	"math/big"
 	"sync"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -10,7 +11,10 @@ import (
 	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
 )
 
-var IntMaxValue = intMaxValue
+// IntMaxValue is 1 << 256 - 1, where 256 is the max bit length defined for osmomath.Int.
+var IntMaxValue = osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
+
+var CalculatePriceDeviation = calculatePriceDeviation
 
 func (k Keeper) GetNextPoolIdAndIncrement(ctx sdk.Context) uint64 {
 	return k.getNextPoolIdAndIncrement(ctx)
@@ -91,7 +95,7 @@ func (k Keeper) CreateNormalizationFactorsMap(assetConfigs []alloyedpooltypes.As
 }
 
 func (k Keeper) CalculateTakerFeeShareAgreements(ctx sdk.Context, totalPoolLiquidity []sdk.Coin, normalizationFactors map[string]osmomath.Dec) ([]types.TakerFeeShareAgreement, error) {
-	return k.calculateTakerFeeShareAgreements(totalPoolLiquidity, normalizationFactors)
+	return k.calculateTakerFeeShareAgreements(ctx, totalPoolLiquidity, normalizationFactors)
 }
 
 func (k *Keeper) SetRegisteredAlloyedPool(ctx sdk.Context, poolId uint64) error {
@@ -135,13 +139,11 @@ func (k Keeper) GetRegisteredAlloyedPoolFromPoolId(ctx sdk.Context, poolId uint6
 }
 
 // getCacheTrackers returns the cached trackers, used for testing.
-// nolint: unused
 func (k Keeper) GetCacheTrackers() (map[string]types.TakerFeeShareAgreement, map[string]types.AlloyContractTakerFeeShareState) {
 	return k.cachedTakerFeeShareAgreementMap, k.cachedRegisteredAlloyPoolByAlloyDenomMap
 }
 
 // setCacheTrackers sets the cached trackers, used for testing.
-// nolint: unused
 func (k *Keeper) SetCacheTrackers(takerFeeShareAgreement map[string]types.TakerFeeShareAgreement, registeredAlloyPoolToState map[string]types.AlloyContractTakerFeeShareState) {
 	if takerFeeShareAgreement != nil {
 		k.cachedTakerFeeShareAgreementMap = takerFeeShareAgreement

@@ -41,9 +41,8 @@ var (
 	UptimeAccumulatorPrefix               = []byte{0x0C}
 	PositionToLockPrefix                  = []byte{0x0D}
 	FullRangeLiquidityPrefix              = []byte{0x0E}
-	BalancerFullRangePrefix               = []byte{0x0F}
 	LockToPositionPrefix                  = []byte{0x10}
-	ConcentratedLockPrefix                = []byte{0x11}
+	// 0x0F and 0x11 are retired (balancer full range, concentrated lock); do not reuse.
 
 	KeyNextGlobalIncentiveRecordId = []byte{0x12}
 
@@ -271,12 +270,6 @@ func KeyUptimeAccumulator(poolId uint64, uptimeIndex uint64) string {
 	poolIdStr := strconv.FormatUint(poolId, base10)
 	uptimeIndexStr := strconv.FormatUint(uptimeIndex, base10)
 	return strings.Join([]string{string(UptimeAccumulatorPrefix), poolIdStr, uptimeIndexStr}, "/")
-}
-
-// Balancer Full Range Prefix Keys
-
-func KeyBalancerFullRange(clPoolId, balancerPoolId, uptimeIndex uint64) []byte {
-	return []byte(fmt.Sprintf("%s%s%d%s%d%s%d", BalancerFullRangePrefix, KeySeparator, clPoolId, KeySeparator, balancerPoolId, KeySeparator, uptimeIndex))
 }
 
 // Helper Functions

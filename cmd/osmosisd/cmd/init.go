@@ -45,6 +45,10 @@ const (
 
 	// FlagRejectConfigDefaults defines a flag to reject some select defaults that override what is in the config file.
 	FlagRejectConfigDefaults = "reject-config-defaults"
+
+	// flagDeprecatedCrisisSkipAssertInvariants is the start flag of the removed x/crisis module. It is
+	// still accepted, and ignored, so that existing node start scripts keep working.
+	flagDeprecatedCrisisSkipAssertInvariants = "x-crisis-skip-assert-invariants"
 )
 
 type printInfo struct {
@@ -245,7 +249,7 @@ func CreateEnvFile(cmd *cobra.Command) error {
 			// Create ./osmosisd if not exist
 			if _, err = os.Stat(app.DefaultNodeHome); err != nil {
 				if os.IsNotExist(err) {
-					err = os.MkdirAll(app.DefaultNodeHome, 0777)
+					err = os.MkdirAll(app.DefaultNodeHome, 0o777)
 					if err != nil {
 						return err
 					}
@@ -321,7 +325,7 @@ func downloadGenesis(config *tmcfg.Config) error {
 	}
 
 	// Write the body to the destination genesis file
-	err = os.WriteFile(genFilePath, body, 0644)
+	err = os.WriteFile(genFilePath, body, 0o644)
 	if err != nil {
 		return errors.Wrap(err, "failed to write genesis file to destination")
 	}

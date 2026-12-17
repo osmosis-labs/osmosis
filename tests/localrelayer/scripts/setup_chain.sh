@@ -29,8 +29,6 @@ edit_genesis () {
     dasel put -t string -f $GENESIS '.app_state.staking.params.bond_denom' -v 'uosmo'
     dasel put -t string -f $GENESIS '.app_state.staking.params.unbonding_time' -v '240s'
 
-    # Update crisis module
-    dasel put -t string -f $GENESIS '.app_state.crisis.constant_fee.denom' -v 'uosmo'
 
     # Update gov module
     dasel put -t string -f $GENESIS '.app_state.gov.voting_params.voting_period' -v '60s'

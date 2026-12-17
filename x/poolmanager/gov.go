@@ -11,6 +11,11 @@ import (
 )
 
 func (k Keeper) HandleDenomPairTakerFeeProposal(ctx sdk.Context, p *types.DenomPairTakerFeeProposal) error {
+	// A v1 proposal wraps the content in MsgExecLegacyContent, whose ValidateBasic does not
+	// validate the content, so the taker fee bounds are checked here before any pair is written.
+	if err := p.ValidateBasic(); err != nil {
+		return err
+	}
 	for _, denomPair := range p.DenomPairTakerFee {
 		k.SetDenomPairTakerFee(ctx, denomPair.TokenInDenom, denomPair.TokenOutDenom, denomPair.TakerFee)
 	}

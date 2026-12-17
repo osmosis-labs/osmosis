@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 
@@ -69,7 +70,8 @@ func TestFormatModuleRouteKey(t *testing.T) {
 	cases := []struct {
 		id                 uint64
 		expectedSansPrefix string
-	}{0: {id: 0, expectedSansPrefix: "0"},
+	}{
+		0: {id: 0, expectedSansPrefix: "0"},
 		1: {id: 1, expectedSansPrefix: "1"},
 		2: {id: 12, expectedSansPrefix: "12"},
 		3: {id: 122, expectedSansPrefix: "122"},
@@ -84,4 +86,12 @@ func TestFormatModuleRouteKey(t *testing.T) {
 			require.Equal(t, tc.expectedSansPrefix, string(key[1:]))
 		})
 	}
+}
+
+// TestFormatRegisteredAlloyPoolKeyPoolIdOnly tests that the pool-id prefix matches only that pool's registration
+// keys, not those of pools whose id starts with the same digits.
+func TestFormatRegisteredAlloyPoolKeyPoolIdOnly(t *testing.T) {
+	prefix := types.FormatRegisteredAlloyPoolKeyPoolIdOnly(1)
+	require.True(t, bytes.HasPrefix(types.FormatRegisteredAlloyPoolKey(1, "alloyed"), prefix))
+	require.False(t, bytes.HasPrefix(types.FormatRegisteredAlloyPoolKey(12, "alloyed"), prefix))
 }

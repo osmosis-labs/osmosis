@@ -36,6 +36,8 @@ The user provides an amount to delegate and our `MsgDelegateToValidatorSet` divi
 For example: Stake 100osmo with validator-set {ValA -> 0.5, ValB -> 0.3, ValC -> 0.2}
 our delegate logic will attempt to delegate (100 * 0.5) 50osmo for ValA , (100 * 0.3) 30osmo from ValB and (100 * 0.2) 20osmo from ValC.
 
+Validators that are jailed or not bonded are skipped, and the weights of the rest are renormalised. If ValB above were jailed, ValA would get (100 * 0.5 / 0.7) 71osmo and ValC, as the last remaining validator, the remaining 29osmo. The message fails if no bonded validator is left. A validator whose share truncates to zero gets no delegation.
+
 ### Undelegate from validator set 
 
 We can imagine describing undelegate from validator set in two cases:
@@ -227,10 +229,10 @@ New ValSet        20osmos {ValD-> 0.2, ValE-> 0.2, ValF-> 0.6} [ValD-> 4osmo, Va
 
 
 ## Redelegation Constraints 
-1. ValA -> ValB redelegate upto 7 times in 21 day period 
+1. ValA -> ValB redelegate upto 7 times in 14 day period 
 2. ValA -> ValB (redelegate) ValB -> ValC (redelegate) **CONSECUTIVE REDELEGATION DOES NOT WORK**
-3. Once you redelegate from ValA -> ValB, you will not be able to redelegate from ValB to another validator for the next 21 days.
-  - the validator on the receiving end of redelegation will be on a 21-day redelegation lock
+3. Once you redelegate from ValA -> ValB, you will not be able to redelegate from ValB to another validator for the next 14 days.
+  - the validator on the receiving end of redelegation will be on a 14-day redelegation lock
 4. Cannot redelegate to same validator 
 
 ## Code Layout 

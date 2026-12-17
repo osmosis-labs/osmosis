@@ -23,7 +23,3 @@ var (
 func FormatPoolsPrefix(poolId uint64) []byte {
 	return append(PoolsKey, sdk.Uint64ToBigEndian(poolId)...)
 }
-
-func FormatCodeIdWhitelistPrefix(codeId uint64) []byte {
-	return append(CodeIdWhiteListKey, sdk.Uint64ToBigEndian(codeId)...)
-}

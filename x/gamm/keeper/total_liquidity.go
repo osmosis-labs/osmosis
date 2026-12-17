@@ -11,10 +11,12 @@ import (
 func (k Keeper) GetTotalLiquidity(ctx sdk.Context) (sdk.Coins, error) {
 	coins := sdk.Coins{}
 	k.IterateDenomLiquidity(ctx, func(coin sdk.Coin) bool {
-		coins = coins.Add(coin)
+		if coin.Amount.IsPositive() {
+			coins = append(coins, coin)
+		}
 		return false
 	})
-	return coins, nil
+	return coins.Sort(), nil
 }
 
 func (k Keeper) setTotalLiquidity(ctx sdk.Context, coins sdk.Coins) {

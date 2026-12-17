@@ -858,7 +858,7 @@ func (s *TestSuite) TestGeometricTwapToNow_BalancerPool_Randomized() {
 
 	maxUint64 := ^uint(0)
 
-	for i := 0; i < retries; i++ {
+	for range retries {
 		elapsedTimeMs := sdkrand.RandIntBetween(r, 1, int(maxUint64>>1))
 		weightA := osmomath.NewInt(int64(sdkrand.RandIntBetween(r, 1, 1000)))
 		tokenASupply := osmomath.NewInt(int64(sdkrand.RandIntBetween(r, 10_000, 1_000_000_000_000_000_000)))
@@ -900,12 +900,15 @@ func (s *TestSuite) TestGeometricTwapToNow_BalancerPool_Randomized() {
 			twap, err := app.TwapKeeper.GetGeometricTwapToNow(ctx, poolId, denom0, denom1, oldTime)
 			s.Require().NoError(err)
 
-			osmomath.ErrTolerance{
-				MultiplicativeTolerance: osmomath.SmallestDec(),
+			// Spot price is rounded to gammtypes.SpotPriceSigFigs (8 significant figures), and
+			// geometric TWAP computes log2(P0) and inverts Exp2(mean) before rounding to 8 sig figs again,
+			// which introduces up to ~1e-7 relative rounding difference.
+			s.Require().Equal(0, osmomath.ErrTolerance{
+				MultiplicativeTolerance: osmomath.NewDecWithPrec(1, 7),
 			}.CompareBigDec(
 				spotPrice,
 				osmomath.BigDecFromDec(twap),
-			)
+			), "spotPrice=%s twap=%s", spotPrice, twap)
 		})
 	}
 }

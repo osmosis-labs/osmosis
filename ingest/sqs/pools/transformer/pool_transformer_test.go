@@ -590,8 +590,6 @@ func (s *PoolTransformerTestSuite) TestComputeUOSMOPoolLiquidityCap() {
 	}
 
 	for _, tc := range tests {
-		tc := tc
-
 		s.Run(tc.name, func() {
 			s.Setup()
 			// Create OSMO / USDC pool and set the protorev route
@@ -663,8 +661,6 @@ func (s *PoolTransformerTestSuite) TestComputeUSDCPoolLiquidityCapFromUOSMO() {
 	}
 
 	for _, tc := range tests {
-		tc := tc
-
 		s.Run(tc.name, func() {
 			s.Setup()
 
@@ -757,7 +753,6 @@ func (s *PoolTransformerTestSuite) TestFilterBalances() {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		s.Run(tc.name, func() {
 			result := poolstransformer.FilterBalances(tc.balances, tc.poolMap)
 
@@ -839,7 +834,6 @@ func (s *PoolTransformerTestSuite) validatePoolConversion(expectedPool poolmanag
 }
 
 func (s *PoolTransformerTestSuite) initializePoolIngester(defaultUSDCUOSMOPoolID uint64) *poolstransformer.PoolTransformer {
-
 	sqsKeepers := commondomain.PoolExtractorKeepers{
 		GammKeeper:         s.App.GAMMKeeper,
 		ConcentratedKeeper: s.App.ConcentratedLiquidityKeeper,
@@ -886,7 +880,6 @@ func (s *PoolTransformerTestSuite) TestGetPoolDenomsMap() {
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		s.T().Run(tt.name, func(t *testing.T) {
 			result := poolstransformer.GetPoolDenomsMap(tt.input)
 
@@ -904,4 +897,35 @@ func (s *PoolTransformerTestSuite) CreateDefaultQuoteDenomUOSMOPool() uint64 {
 // descaleQuoteDenomPrecisionAmount descales the amount with the quote denom precision scaling factor.
 func descaleQuoteDenomPrecisionAmount(amount osmomath.Int) osmomath.Int {
 	return osmomath.BigDecFromSDKInt(amount).QuoMut(poolstransformer.UsdcPrecisionScalingFactor).Dec().Ceil().TruncateInt()
+}
+
+func (s *PoolTransformerTestSuite) TestComputeUOSMOPoolLiquidityCap_PopulatesPriceCache() {
+	s.Setup()
+
+	// Create a UOSMO/USDT pool and register it in protorev so USDT has a valid on-chain spot price.
+	poolID := s.PrepareBalancerPoolWithCoins(
+		sdk.NewCoin(UOSMO, defaultAmount),
+		sdk.NewCoin(USDT, halfDefaultAmount),
+	)
+	s.App.ProtoRevKeeper.SetPoolForDenomPair(s.Ctx, UOSMO, USDT, poolID)
+
+	poolIngester := s.initializePoolIngester(s.CreateDefaultQuoteDenomUOSMOPool())
+	priceInfoMap := make(map[string]osmomath.BigDec)
+
+	balances := sdk.NewCoins(sdk.NewCoin(USDT, halfDefaultAmount))
+	cap1, errStr1 := poolIngester.ComputeUOSMOPoolLiquidityCap(s.Ctx, balances, priceInfoMap)
+	s.Require().Empty(errStr1)
+	s.Require().True(cap1.IsPositive())
+
+	// Verify denomPriceMap was populated with USDT's spot price.
+	cachedPrice, ok := priceInfoMap[USDT]
+	s.Require().True(ok, "expected denomPriceMap to cache computed spot price for USDT")
+	s.Require().True(cachedPrice.IsPositive())
+
+	// Overwrite cached price to confirm a subsequent call reads from denomPriceMap instead of recomputing.
+	sentinelPrice := cachedPrice.Mul(osmomath.NewBigDec(2))
+	priceInfoMap[USDT] = sentinelPrice
+	cap2, errStr2 := poolIngester.ComputeUOSMOPoolLiquidityCap(s.Ctx, balances, priceInfoMap)
+	s.Require().Empty(errStr2)
+	s.Require().True(cap2.LT(cap1), "expected second call to use cached price from denomPriceMap")
 }

@@ -3,7 +3,6 @@ package poolmanager
 import (
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -19,8 +18,6 @@ import (
 )
 
 var (
-	// 1 << 256 - 1 where 256 is the max bit length defined for osmomath.Int
-	intMaxValue = osmomath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 	// lessPoolIFunc is used for sorting pools by poolID
 	lessPoolIFunc = func(i, j types.PoolI) bool {
 		return i.GetId() < j.GetId()
@@ -358,12 +355,24 @@ func (k Keeper) multihopEstimateOutGivenExactAmountInInternal(
 // to poolID's pool type. This function is responsible for computing the optimal output amount
 // for a given input amount when swapping tokens, taking into account the current price of the
 // tokens in the pool and any slippage.
-// Transaction succeeds if the calculated tokenInAmount of the first pool is less than the defined
-// tokenInMaxAmount defined.
+// Transaction succeeds if the tokenInAmount of the first pool, including the taker fee charged on it,
+// is at most tokenInMaxAmount.
 func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 	sender sdk.AccAddress,
 	route []types.SwapAmountOutRoute,
 	tokenInMaxAmount osmomath.Int,
+	tokenOut sdk.Coin,
+) (tokenInAmount osmomath.Int, err error) {
+	return k.routeExactAmountOut(ctx, sender, route, &tokenInMaxAmount, tokenOut)
+}
+
+// routeExactAmountOut implements RouteExactAmountOut. If tokenInMaxAmount is nil, the first pool's
+// max is its own estimated input (taker fee included) and no route-level max check is done;
+// split routes use this and check the summed input against the user's max themselves.
+func (k Keeper) routeExactAmountOut(ctx sdk.Context,
+	sender sdk.AccAddress,
+	route []types.SwapAmountOutRoute,
+	tokenInMaxAmount *osmomath.Int,
 	tokenOut sdk.Coin,
 ) (tokenInAmount osmomath.Int, err error) {
 	isMultiHopRouted, routeSpreadFactor, sumOfSpreadFactors := false, osmomath.Dec{}, osmomath.Dec{}
@@ -385,14 +394,15 @@ func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 
 	var insExpected []osmomath.Int
 	insExpected, err = k.createMultihopExpectedSwapOuts(ctx, route, tokenOut)
-
 	if err != nil {
 		return osmomath.Int{}, err
 	}
 	if len(insExpected) == 0 {
 		return osmomath.Int{}, nil
 	}
-	insExpected[0] = tokenInMaxAmount
+	if tokenInMaxAmount != nil {
+		insExpected[0] = *tokenInMaxAmount
+	}
 
 	totalTakerFeesCharged := sdk.Coins{}
 	denomsInvolvedInRoute := []string{tokenOut.Denom}
@@ -423,7 +433,7 @@ func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 		// If we determined the routeStep is an osmo multi-hop and both route are incentivized,
 		// we modify the swap fee accordingly.
 		if isMultiHopRouted {
-			spreadFactor = routeSpreadFactor.Mul((spreadFactor.Quo(sumOfSpreadFactors)))
+			spreadFactor = routeSpreadFactor.Mul(spreadFactor.Quo(sumOfSpreadFactors))
 		}
 
 		curTokenInAmount, swapErr := swapModule.SwapExactAmountOut(ctx, sender, pool, routeStep.TokenInDenom, insExpected[i], _tokenOut, spreadFactor)
@@ -454,6 +464,11 @@ func (k Keeper) RouteExactAmountOut(ctx sdk.Context,
 		if !osmoutils.Contains(denomsInvolvedInRoute, routeStep.TokenInDenom) {
 			denomsInvolvedInRoute = append(denomsInvolvedInRoute, routeStep.TokenInDenom)
 		}
+	}
+
+	// The amount debited from the sender, taker fee included, must be at most the max.
+	if tokenInMaxAmount != nil && tokenInAmount.GT(*tokenInMaxAmount) {
+		return osmomath.Int{}, types.PriceImpactProtectionExactOutError{Actual: tokenInAmount, MaxAmount: *tokenInMaxAmount}
 	}
 
 	// Run taker fee skim logic
@@ -491,21 +506,17 @@ func (k Keeper) SplitRouteExactAmountOut(
 		return osmomath.Int{}, err
 	}
 
-	var (
-		// We start the multihop min amount as int max value
-		// that is defined as one under the max bit length of osmomath.Int
-		// which is 256. This is to ensure that we utilize price impact protection
-		// on the total of in amount from all multihop paths.
-		multihopStartTokenInMaxAmount = intMaxValue
-		totalInAmount                 = osmomath.ZeroInt()
-	)
+	totalInAmount := osmomath.ZeroInt()
 
 	for _, multihopRoute := range route {
-		tokenOutAmount, err := k.RouteExactAmountOut(
+		// No per-route max: each route's first pool is bounded by its own estimated input,
+		// and price impact protection applies to the total in amount from all multihop paths.
+		// A finite first-pool max matters for cosmwasm pools, which escrow the max from the sender.
+		tokenOutAmount, err := k.routeExactAmountOut(
 			ctx,
 			sender,
 			types.SwapAmountOutRoutes(multihopRoute.Pools),
-			multihopStartTokenInMaxAmount,
+			nil,
 			sdk.NewCoin(tokenOutDenom, multihopRoute.TokenOutAmount))
 		if err != nil {
 			return osmomath.Int{}, err
@@ -741,7 +752,6 @@ func (k Keeper) TotalLiquidity(ctx sdk.Context) (sdk.Coins, error) {
 	return totalLiquidity, nil
 }
 
-// nolint: unused
 // trackVolume converts the input token into OSMO units and adds it to the global tracked volume for the given pool ID.
 // Fails quietly if an OSMO paired pool cannot be found, although this should only happen in rare scenarios where OSMO is
 // removed as a base denom from the protorev module (which this function relies on).
@@ -761,7 +771,6 @@ func (k Keeper) trackVolume(ctx sdk.Context, poolId uint64, volumeGenerated sdk.
 
 	// Get the most liquid OSMO-paired pool with `volumeGenerated`'s denom using `GetPoolForDenomPair`
 	osmoPairedPoolId, err := k.protorevKeeper.GetPoolForDenomPair(ctx, OSMO, volumeGenerated.Denom)
-
 	// If no pool is found, fail quietly.
 	//
 	// This is a rare scenario that should only happen if OSMO-paired pools are all removed from the protorev module.
@@ -778,7 +787,6 @@ func (k Keeper) trackVolume(ctx sdk.Context, poolId uint64, volumeGenerated sdk.
 	// Since we want to ultimately multiply the volume by this spot price, we want to quote OSMO in terms of the input token.
 	// This is so that once we multiply the volume by the spot price, we get the volume in units of OSMO.
 	osmoPerInputToken, err := k.RouteCalculateSpotPrice(ctx, osmoPairedPoolId, OSMO, volumeGenerated.Denom)
-
 	// We expect that if a pool is found, there should always be an available spot price as well.
 	// That being said, if there is an error finding the spot price, we fail quietly and leave tracked volume unchanged.
 	// This is because we do not want to escalate an issue with finding spot price to locking all swaps involving the given asset.
@@ -1199,7 +1207,7 @@ func (k Keeper) EstimateTradeBasedOnPriceImpactConcentratedLiquidity(
 // We have an `Abs()` at the end of the priceDeviation equation as we cannot be sure if any pool types based on their
 // configurations trade out more tokens than given for a trade, it is added just in-case.
 func calculatePriceDeviation(currFromCoin, tokenOut sdk.Coin, spotPrice osmomath.Dec) osmomath.Dec {
-	currTradePrice := osmomath.NewDec(currFromCoin.Amount.Int64()).QuoInt(tokenOut.Amount)
+	currTradePrice := osmomath.NewDecFromInt(currFromCoin.Amount).QuoInt(tokenOut.Amount)
 	priceDeviation := currTradePrice.Sub(spotPrice).Quo(spotPrice).Abs()
 	return priceDeviation
 }

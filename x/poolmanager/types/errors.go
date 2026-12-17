@@ -124,15 +124,6 @@ func (e IncorrectPoolIdError) Error() string {
 	return fmt.Sprintf("Pool was attempted to be created with incorrect pool ID. Expected (%d), actual (%d)", e.ExpectedPoolId, e.ActualPoolId)
 }
 
-type IncorrectPoolAddressError struct {
-	ExpectedPoolAddress string
-	ActualPoolAddress   string
-}
-
-func (e IncorrectPoolAddressError) Error() string {
-	return fmt.Sprintf("Pool was attempted to be created with incorrect pool address. Expected (%s), actual (%s)", e.ExpectedPoolAddress, e.ActualPoolAddress)
-}
-
 type InactivePoolError struct {
 	PoolId uint64
 }

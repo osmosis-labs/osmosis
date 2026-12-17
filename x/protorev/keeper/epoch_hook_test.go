@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
 	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
+	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/keeper"
 	"github.com/osmosis-labs/osmosis/v32/x/protorev/types"
 )
@@ -174,7 +176,6 @@ func (s *KeeperTestSuite) TestUpdateHighestLiquidityPools() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.Run(tc.name, func() {
 			// SetupTest creates all the pools used in the ProtoRev test suite,
 			// including the pools with "epoch" prefixed denoms used in this test
@@ -185,6 +186,75 @@ func (s *KeeperTestSuite) TestUpdateHighestLiquidityPools() {
 			s.Require().Equal(tc.inputBaseDenomPools, tc.expectedBaseDenomPools)
 		})
 	}
+}
+
+// TestUpdateHighestLiquidityPoolsCosmwasmWeight tests that a cosmwasm pool without a weight is not stored as the highest
+// liquidity pool for a pair, even when it is deeper than a routable pool, and that it is once its code id has a weight.
+func (s *KeeperTestSuite) TestUpdateHighestLiquidityPoolsCosmwasmWeight() {
+	s.SetupPoolsTest()
+
+	// A balancer pool with a liquidity value of 100,000,000
+	s.FundAcc(s.TestAccs[1], sdk.NewCoins(sdk.NewCoin("epochCw", osmomath.NewInt(10000)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(10000))))
+	balancerPoolId := s.createGAMMPool(
+		[]balancer.PoolAsset{
+			{Token: sdk.NewCoin("epochCw", osmomath.NewInt(10000)), Weight: osmomath.NewInt(1)},
+			{Token: sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(10000)), Weight: osmomath.NewInt(1)},
+		},
+		osmomath.NewDecWithPrec(2, 3),
+		osmomath.NewDecWithPrec(0, 2),
+	)
+
+	// A deeper cosmwasm pool for the same pair, not covered by the weights set in the setup
+	cwFunds := sdk.NewCoins(sdk.NewCoin("epochCw", osmomath.NewInt(1000000000000)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(1000000000000)))
+	s.FundAcc(s.TestAccs[0], cwFunds)
+	cwPool := s.PrepareCustomTransmuterPool(s.TestAccs[0], []string{"epochCw", appparams.BaseCoinUnit})
+	s.JoinTransmuterPool(s.TestAccs[0], cwPool.GetId(), cwFunds)
+
+	highestLiquidityPoolId := func() uint64 {
+		baseDenomPools := map[string]map[string]keeper.LiquidityPoolStruct{"epochCw": {}}
+		s.Require().NoError(s.App.ProtoRevKeeper.UpdateHighestLiquidityPools(s.Ctx, baseDenomPools))
+		return baseDenomPools["epochCw"][appparams.BaseCoinUnit].PoolId
+	}
+
+	s.Require().Equal(balancerPoolId, highestLiquidityPoolId())
+
+	poolInfo := s.App.ProtoRevKeeper.GetInfoByPoolType(s.Ctx)
+	poolInfo.Cosmwasm.CodeIdWeights = []types.CodeIdWeight{{CodeId: cwPool.GetCodeId(), Weight: 4}}
+	s.App.ProtoRevKeeper.SetInfoByPoolType(s.Ctx, poolInfo)
+
+	s.Require().Equal(cwPool.GetId(), highestLiquidityPoolId())
+}
+
+// TestUpdateHighestLiquidityPoolsSpreadFactorCap tests that a pool with a spread factor above MaxPairMapSpreadFactor is
+// not stored as the highest liquidity pool for a pair, at pool creation or by UpdateHighestLiquidityPools, even when it
+// is deeper than a pool within the cap.
+func (s *KeeperTestSuite) TestUpdateHighestLiquidityPoolsSpreadFactorCap() {
+	s.SetupPoolsTest()
+
+	createPool := func(amount int64, spreadFactor osmomath.Dec) uint64 {
+		coins := sdk.NewCoins(sdk.NewCoin("epochSf", osmomath.NewInt(amount)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(amount)))
+		s.FundAcc(s.TestAccs[1], coins)
+		return s.createGAMMPool(
+			[]balancer.PoolAsset{
+				{Token: coins[0], Weight: osmomath.NewInt(1)},
+				{Token: coins[1], Weight: osmomath.NewInt(1)},
+			},
+			spreadFactor,
+			osmomath.ZeroDec(),
+		)
+	}
+
+	// A pool at the cap, then a deeper pool just above it
+	atCapPoolId := createPool(10000, types.MaxPairMapSpreadFactor)
+	createPool(1000000, types.MaxPairMapSpreadFactor.Add(osmomath.NewDecWithPrec(1, 4)))
+
+	storedPoolId, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, appparams.BaseCoinUnit, "epochSf")
+	s.Require().NoError(err)
+	s.Require().Equal(atCapPoolId, storedPoolId)
+
+	baseDenomPools := map[string]map[string]keeper.LiquidityPoolStruct{"epochSf": {}}
+	s.Require().NoError(s.App.ProtoRevKeeper.UpdateHighestLiquidityPools(s.Ctx, baseDenomPools))
+	s.Require().Equal(atCapPoolId, baseDenomPools["epochSf"][appparams.BaseCoinUnit].PoolId)
 }
 
 func contains(baseDenoms []types.BaseDenom, denomToMatch string) bool {
@@ -301,4 +371,35 @@ func (s *KeeperTestSuite) TestAfterEpochEnd() {
 			s.Require().Equal(arbProfitsNonBaseDenoms, protorevModuleAccount)
 		})
 	}
+}
+
+// TestAfterEpochEndSkipsUnrankablePool tests that the day hook skips a pool whose liquidity can't be ranked,
+// still ranks the other pools, and still distributes profits.
+func (s *KeeperTestSuite) TestAfterEpochEndSkipsUnrankablePool() {
+	s.SetupPoolsTest()
+
+	clPool := s.PrepareCustomConcentratedPool(s.TestAccs[0], "epochBig", appparams.BaseCoinUnit, apptesting.DefaultTickSpacing, osmomath.ZeroDec())
+	s.CreateFullRangePosition(clPool, sdk.NewCoins(sdk.NewCoin("epochBig", osmomath.NewInt(1_000_000)), sdk.NewCoin(appparams.BaseCoinUnit, osmomath.NewInt(1_000_000))))
+	s.FundAcc(clPool.GetAddress(), sdk.NewCoins(sdk.NewCoin("epochBig", osmomath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 254)))))
+
+	// Clear the stored pairs so the hook has to rank the pools again
+	s.App.ProtoRevKeeper.DeleteAllPoolsForBaseDenom(s.Ctx, types.OsmosisDenomination)
+
+	devAccount := apptesting.CreateRandomAccounts(1)[0]
+	s.App.ProtoRevKeeper.SetDeveloperAccount(s.Ctx, devAccount)
+	profit := sdk.NewCoins(sdk.NewCoin(types.OsmosisDenomination, osmomath.NewInt(100_000_000)))
+	s.Require().NoError(s.App.BankKeeper.MintCoins(s.Ctx, types.ModuleName, profit))
+
+	s.Require().NoError(s.App.ProtoRevKeeper.EpochHooks().AfterEpochEnd(s.Ctx, "day", 1))
+
+	// The unrankable pool is skipped and the other pools are still ranked
+	_, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, types.OsmosisDenomination, "epochBig")
+	s.Require().Error(err)
+	poolId, err := s.App.ProtoRevKeeper.GetPoolForDenomPair(s.Ctx, types.OsmosisDenomination, "epochTwo")
+	s.Require().NoError(err)
+	s.Require().Equal(uint64(50), poolId)
+
+	// Profits are still distributed
+	expectedDevProfit := profit.AmountOf(types.OsmosisDenomination).MulRaw(types.ProfitSplitPhase1).QuoRaw(100)
+	s.Require().Equal(expectedDevProfit, s.App.BankKeeper.GetBalance(s.Ctx, devAccount, types.OsmosisDenomination).Amount)
 }

@@ -252,14 +252,14 @@ func MustNewBigDecFromStr(s string) BigDec {
 }
 
 func (d BigDec) IsNil() bool          { return d.i == nil }                    // is decimal nil
-func (d BigDec) IsZero() bool         { return (d.i).Sign() == 0 }             // is equal to zero
-func (d BigDec) IsNegative() bool     { return (d.i).Sign() == -1 }            // is negative
-func (d BigDec) IsPositive() bool     { return (d.i).Sign() == 1 }             // is positive
-func (d BigDec) Equal(d2 BigDec) bool { return (d.i).Cmp(d2.i) == 0 }          // equal decimals
-func (d BigDec) GT(d2 BigDec) bool    { return (d.i).Cmp(d2.i) > 0 }           // greater than
-func (d BigDec) GTE(d2 BigDec) bool   { return (d.i).Cmp(d2.i) >= 0 }          // greater than or equal
-func (d BigDec) LT(d2 BigDec) bool    { return (d.i).Cmp(d2.i) < 0 }           // less than
-func (d BigDec) LTE(d2 BigDec) bool   { return (d.i).Cmp(d2.i) <= 0 }          // less than or equal
+func (d BigDec) IsZero() bool         { return d.i.Sign() == 0 }               // is equal to zero
+func (d BigDec) IsNegative() bool     { return d.i.Sign() == -1 }              // is negative
+func (d BigDec) IsPositive() bool     { return d.i.Sign() == 1 }               // is positive
+func (d BigDec) Equal(d2 BigDec) bool { return d.i.Cmp(d2.i) == 0 }            // equal decimals
+func (d BigDec) GT(d2 BigDec) bool    { return d.i.Cmp(d2.i) > 0 }             // greater than
+func (d BigDec) GTE(d2 BigDec) bool   { return d.i.Cmp(d2.i) >= 0 }            // greater than or equal
+func (d BigDec) LT(d2 BigDec) bool    { return d.i.Cmp(d2.i) < 0 }             // less than
+func (d BigDec) LTE(d2 BigDec) bool   { return d.i.Cmp(d2.i) <= 0 }            // less than or equal
 func (d BigDec) Neg() BigDec          { return BigDec{new(big.Int).Neg(d.i)} } // reverse the decimal sign
 // nolint: stylecheck
 func (d BigDec) Abs() BigDec    { return BigDec{new(big.Int).Abs(d.i)} } // absolute value
@@ -344,6 +344,14 @@ func (d BigDec) MulMut(d2 BigDec) BigDec {
 	return BigDec{d.i}
 }
 
+func (d BigDec) mulMutWithRem(d2 BigDec, rem *big.Int) BigDec {
+	d.i.Mul(d.i, d2.i)
+	d.i = chopPrecisionAndRoundWithRem(d.i, rem)
+
+	assertMaxBitLen(d.i)
+	return BigDec{d.i}
+}
+
 func (d BigDec) MulDec(d2 Dec) BigDec {
 	copy := d.Clone()
 	copy.MulDecMut(d2)
@@ -423,6 +431,7 @@ func (d BigDec) QuoMut(d2 BigDec) BigDec {
 	assertMaxBitLen(d.i)
 	return d
 }
+
 func (d BigDec) QuoRaw(d2 int64) BigDec {
 	// multiply precision, so we can chop it later
 	// TODO: There is certainly more efficient ways to do this, come back later
@@ -735,18 +744,21 @@ func BigDecFromDecCoinSlice(ds []sdk.DecCoin) []BigDec {
 //
 // Mutates the input. Use the non-mutative version if that is undesired
 func chopPrecisionAndRound(d *big.Int) *big.Int {
+	return chopPrecisionAndRoundWithRem(d, new(big.Int))
+}
+
+func chopPrecisionAndRoundWithRem(d, rem *big.Int) *big.Int {
 	// remove the negative and add it back when returning
 	if d.Sign() == -1 {
 		// make d positive, compute chopped value, and then un-mutate d
 		d = d.Neg(d)
-		d = chopPrecisionAndRound(d)
+		d = chopPrecisionAndRoundWithRem(d, rem)
 		d = d.Neg(d)
 		return d
 	}
 
 	// get the truncated quotient and remainder
-	quo, rem := d, big.NewInt(0)
-	quo, rem = quo.QuoRem(d, defaultBigDecPrecisionReuse, rem)
+	quo, rem := d.QuoRem(d, defaultBigDecPrecisionReuse, rem)
 
 	if rem.Sign() == 0 { // remainder is zero
 		return quo
@@ -1068,19 +1080,30 @@ func (x BigDec) LogBase2() BigDec {
 	// y is the exponent that results in a whole multiple of 2.
 	y := ZeroBigDec()
 
-	// repeat until: x >= 1.
-	for xCopy.LT(oneBigDec) {
-		xCopy.i.Lsh(xCopy.i, 1)
-		y.AddMut(negOneBigDec)
-	}
-
-	// repeat until: x < 2.
-	for xCopy.GTE(twoBigDec) {
-		xCopy.i.Rsh(xCopy.i, 1)
-		y.AddMut(oneBigDec)
+	if xCopy.LT(oneBigDec) {
+		shift := uint(oneBigDec.i.BitLen() - xCopy.i.BitLen())
+		if shift > 0 {
+			xCopy.i.Lsh(xCopy.i, shift)
+		}
+		if xCopy.LT(oneBigDec) {
+			xCopy.i.Lsh(xCopy.i, 1)
+			shift++
+		}
+		y = NewBigDec(-int64(shift))
+	} else if xCopy.GTE(twoBigDec) {
+		shift := uint(xCopy.i.BitLen() - twoBigDec.i.BitLen())
+		if shift > 0 {
+			xCopy.i.Rsh(xCopy.i, shift)
+		}
+		if xCopy.GTE(twoBigDec) {
+			xCopy.i.Rsh(xCopy.i, 1)
+			shift++
+		}
+		y = NewBigDec(int64(shift))
 	}
 
 	b := oneHalfBigDec.Clone()
+	rem := new(big.Int)
 
 	// N.B. At this point x is a positive real number representing
 	// mantissa of the log. We estimate it using the following
@@ -1088,8 +1111,8 @@ func (x BigDec) LogBase2() BigDec {
 	// https://stm32duinoforum.com/forum/dsp/BinaryLogarithm.pdf
 	// This has shown precision of 32 digits relative
 	// to Wolfram Alpha in tests.
-	for i := 0; i < maxLog2Iterations; i++ {
-		xCopy.MulMut(xCopy)
+	for i := 0; i < maxLog2Iterations && b.i.Sign() != 0; i++ {
+		xCopy = xCopy.mulMutWithRem(xCopy, rem)
 		if xCopy.GTE(twoBigDec) {
 			xCopy.i.Rsh(xCopy.i, 1)
 			y.AddMut(b)

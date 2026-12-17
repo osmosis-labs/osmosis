@@ -614,10 +614,8 @@ func (s *KeeperTestSuite) TestSetLockRewardReceiverAddress() {
 				s.Require().NoError(err)
 				s.Require().Equal(lock.RewardReceiverAddress, newReceiver.String())
 			}
-
 		})
 	}
-
 }
 
 func (s *KeeperTestSuite) TestCreateLockNoSend() {
@@ -891,6 +889,7 @@ func (s *KeeperTestSuite) TestLock() {
 	balance = s.App.BankKeeper.GetBalance(s.Ctx, acc.GetAddress(), "stake")
 	s.Require().Equal(osmomath.NewInt(0).String(), balance.Amount.String())
 }
+
 func (s *KeeperTestSuite) TestSplitLock() {
 	defaultAmount := sdk.NewCoins(sdk.NewCoin("foo", osmomath.NewInt(100)), sdk.NewCoin("bar", osmomath.NewInt(200)))
 	defaultHalfAmount := sdk.NewCoins(sdk.NewCoin("foo", osmomath.NewInt(40)), sdk.NewCoin("bar", osmomath.NewInt(110)))
@@ -935,63 +934,66 @@ func (s *KeeperTestSuite) TestSplitLock() {
 			true,
 		},
 		{
-			"error: force unlock",
+			"happy path: unlocking lock with force unlock",
 			defaultAmount,
 			true,
-			false,
-			false,
 			true,
+			false,
+			false,
 		},
 	}
 	for _, tc := range testCases {
-		s.SetupTest()
-		defaultDuration := time.Minute
-		defaultEndTime := time.Time{}
-		lock := types.NewPeriodLock(
-			1,
-			s.TestAccs[0],
-			s.TestAccs[0].String(),
-			defaultDuration,
-			defaultEndTime,
-			defaultAmount,
-		)
-		if tc.isUnlocking {
-			lock.EndTime = s.Ctx.BlockTime()
-		}
-		if tc.useDifferentRewardAddress {
-			lock.RewardReceiverAddress = s.TestAccs[1].String()
-		}
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			defaultDuration := time.Minute
+			defaultEndTime := time.Time{}
+			lock := types.NewPeriodLock(
+				1,
+				s.TestAccs[0],
+				s.TestAccs[0].String(),
+				defaultDuration,
+				defaultEndTime,
+				defaultAmount,
+			)
+			if tc.isUnlocking {
+				lock.EndTime = s.Ctx.BlockTime()
+			}
+			if tc.useDifferentRewardAddress {
+				lock.RewardReceiverAddress = s.TestAccs[1].String()
+			}
 
-		// manually set last lock id to 1
-		s.App.LockupKeeper.SetLastLockID(s.Ctx, 1)
-		// System under test
-		newLock, err := s.App.LockupKeeper.SplitLock(s.Ctx, lock, tc.amountToSplit, tc.isForceUnlock)
-		if tc.expectedErr {
-			s.Require().Error(err)
-			return
-		}
-		s.Require().NoError(err)
+			// manually set last lock id to 1
+			s.App.LockupKeeper.SetLastLockID(s.Ctx, 1)
+			// System under test
+			newLock, err := s.App.LockupKeeper.SplitLock(s.Ctx, lock, tc.amountToSplit, tc.isForceUnlock)
+			if tc.expectedErr {
+				s.Require().Error(err)
+				return
+			}
+			s.Require().NoError(err)
 
-		// check if the new lock has correct states
-		s.Require().Equal(newLock.ID, lock.ID+1)
-		s.Require().Equal(newLock.Owner, lock.Owner)
-		s.Require().Equal(newLock.Duration, lock.Duration)
-		s.Require().Equal(newLock.EndTime, lock.EndTime)
-		s.Require().Equal(newLock.RewardReceiverAddress, lock.RewardReceiverAddress)
-		s.Require().True(newLock.Coins.Equal(tc.amountToSplit))
+			// check if the new lock has correct states
+			s.Require().Equal(newLock.ID, lock.ID+1)
+			s.Require().Equal(newLock.Owner, lock.Owner)
+			s.Require().Equal(newLock.Duration, lock.Duration)
+			s.Require().Equal(newLock.EndTime, lock.EndTime)
+			s.Require().Equal(newLock.RewardReceiverAddress, lock.RewardReceiverAddress)
+			s.Require().True(newLock.Coins.Equal(tc.amountToSplit))
 
-		// now check if the old lock has correctly updated state
-		updatedOriginalLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
-		s.Require().Equal(updatedOriginalLock.ID, lock.ID)
-		s.Require().Equal(updatedOriginalLock.Owner, lock.Owner)
-		s.Require().Equal(updatedOriginalLock.Duration, lock.Duration)
-		s.Require().Equal(updatedOriginalLock.EndTime, lock.EndTime)
-		s.Require().Equal(updatedOriginalLock.RewardReceiverAddress, lock.RewardReceiverAddress)
-		s.Require().True(updatedOriginalLock.Coins.Equal(lock.Coins.Sub(tc.amountToSplit...)))
+			// now check if the old lock has correctly updated state
+			updatedOriginalLock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lock.ID)
+			s.Require().NoError(err)
+			s.Require().Equal(updatedOriginalLock.ID, lock.ID)
+			s.Require().Equal(updatedOriginalLock.Owner, lock.Owner)
+			s.Require().Equal(updatedOriginalLock.Duration, lock.Duration)
+			s.Require().Equal(updatedOriginalLock.EndTime, lock.EndTime)
+			s.Require().Equal(updatedOriginalLock.RewardReceiverAddress, lock.RewardReceiverAddress)
+			s.Require().True(updatedOriginalLock.Coins.Equal(lock.Coins.Sub(tc.amountToSplit...)))
 
-		// check that last lock id has incremented properly
-		lastLockId := s.App.LockupKeeper.GetLastLockID(s.Ctx)
-		s.Require().Equal(lastLockId, newLock.ID)
+			// check that last lock id has incremented properly
+			lastLockId := s.App.LockupKeeper.GetLastLockID(s.Ctx)
+			s.Require().Equal(lastLockId, newLock.ID)
+		})
 	}
 }
 
@@ -1105,11 +1107,11 @@ func (s *KeeperTestSuite) TestEndblockerWithdrawAllMaturedLockups() {
 
 	// setup locks for 5 second, 1 second, and 3 seconds, and begin unbonding them.
 	setupInitLocks := func() {
-		for i := 0; i < len(times); i++ {
+		for i := range times {
 			unbondBlockTimes[i] = s.Ctx.BlockTime().Add(sortedTimes[i])
 		}
 
-		for i := 0; i < len(times); i++ {
+		for i := range times {
 			s.LockTokens(addr1, coins, times[i])
 		}
 
@@ -1117,7 +1119,7 @@ func (s *KeeperTestSuite) TestEndblockerWithdrawAllMaturedLockups() {
 		locks, err := s.App.LockupKeeper.GetPeriodLocks(s.Ctx)
 		s.Require().NoError(err)
 		s.Require().Len(locks, 3)
-		for i := 0; i < len(times); i++ {
+		for i := range times {
 			s.Require().Equal(locks[i].EndTime, time.Time{})
 			s.Require().Equal(locks[i].IsUnlocking(), false)
 		}
@@ -1128,7 +1130,7 @@ func (s *KeeperTestSuite) TestEndblockerWithdrawAllMaturedLockups() {
 		s.Require().NoError(err)
 		s.Require().Len(locks, len(times))
 		s.Require().Equal(unlockedCoins, totalCoins)
-		for i := 0; i < len(times); i++ {
+		for i := range times {
 			s.Require().Equal(sortedTimesIndex[i], locks[i].ID)
 		}
 
@@ -1136,7 +1138,7 @@ func (s *KeeperTestSuite) TestEndblockerWithdrawAllMaturedLockups() {
 		locks, err = s.App.LockupKeeper.GetPeriodLocks(s.Ctx)
 		s.Require().NoError(err)
 		s.Require().Len(locks, 3)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			s.Require().NotEqual(locks[i].EndTime, time.Time{})
 			s.Require().Equal(locks[i].EndTime, unbondBlockTimes[i])
 			s.Require().Equal(locks[i].IsUnlocking(), true)
@@ -1151,7 +1153,7 @@ func (s *KeeperTestSuite) TestEndblockerWithdrawAllMaturedLockups() {
 	s.Require().Len(locks, 3)
 
 	// withdraw at 1 sec, 3 sec, and 5 sec intervals, check automatically withdrawn
-	for i := 0; i < len(times); i++ {
+	for i := range times {
 		s.App.LockupKeeper.WithdrawMaturedLocks(s.Ctx.WithBlockTime(unbondBlockTimes[i]), 0)
 		locks, err = s.App.LockupKeeper.GetPeriodLocks(s.Ctx)
 		s.Require().NoError(err)

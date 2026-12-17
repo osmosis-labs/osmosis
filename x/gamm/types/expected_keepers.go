@@ -2,15 +2,12 @@ package types
 
 import (
 	context "context"
-	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	"github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
 	epochtypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
@@ -45,11 +42,6 @@ type BankKeeper interface {
 	// TODO: Look into golang syntax to make this "Everything in stakingtypes.bankkeeper + extra funcs"
 	// I think it has to do with listing another interface as the first line here?
 	GetAllBalances(ctx context.Context, addr sdk.AccAddress) sdk.Coins
-}
-
-// CommunityPoolKeeper defines the contract needed to be fulfilled for distribution keeper.
-type CommunityPoolKeeper interface {
-	FundCommunityPool(ctx context.Context, amount sdk.Coins, sender sdk.AccAddress) error
 }
 
 // ConcentratedLiquidityKeeper defines the contract needed to be fulfilled for the concentrated liquidity keeper.
@@ -98,13 +90,6 @@ type PoolManager interface {
 	CreateConcentratedPoolAsPoolManager(ctx sdk.Context, msg poolmanagertypes.CreatePoolMsg) (poolmanagertypes.PoolI, error)
 
 	GetTradingPairTakerFee(ctx sdk.Context, denom0, denom1 string) (osmomath.Dec, error)
-}
-
-type PoolIncentivesKeeper interface {
-	GetGaugesForCFMMPool(ctx sdk.Context, poolId uint64) ([]incentivestypes.Gauge, error)
-	GetPoolGaugeId(ctx sdk.Context, poolId uint64, lockableDuration time.Duration) (uint64, error)
-	GetDistrInfo(ctx sdk.Context) types.DistrInfo
-	SetDistrInfo(ctx sdk.Context, distrInfo types.DistrInfo)
 }
 
 type IncentivesKeeper interface {

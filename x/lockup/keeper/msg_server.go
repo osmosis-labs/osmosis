@@ -126,7 +126,6 @@ func (server msgServer) BeginUnlockingAll(goCtx context.Context, msg *types.MsgB
 		),
 	}
 	for _, lock := range unlocks {
-		lock := lock
 		events = events.AppendEvent(createBeginUnlockEvent(&lock))
 	}
 	ctx.EventManager().EmitEvents(events)
@@ -241,6 +240,11 @@ func (server msgServer) SetRewardReceiverAddress(goCtx context.Context, msg *typ
 	newRewardRecepient, err := sdk.AccAddressFromBech32(msg.RewardReceiver)
 	if err != nil {
 		return nil, err
+	}
+
+	// Blocked addresses, such as module accounts, can't be reward receivers.
+	if server.keeper.bk.BlockedAddr(newRewardRecepient) {
+		return &types.MsgSetRewardReceiverAddressResponse{Success: false}, errorsmod.Wrapf(types.ErrRewardReceiverBlocked, "%s", msg.RewardReceiver)
 	}
 
 	err = server.keeper.SetLockRewardReceiverAddress(ctx, msg.LockID, owner, newRewardRecepient.String())

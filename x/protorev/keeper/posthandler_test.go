@@ -403,7 +403,7 @@ func (s *KeeperTestSuite) TestPostHandle() {
 
 			if strings.Contains(tc.name, "Doomsday") {
 				singleTrade := tc.params.trades[0]
-				for i := 0; i < 100; i++ {
+				for range 100 {
 					tc.params.trades = append(tc.params.trades, singleTrade)
 				}
 
@@ -659,7 +659,6 @@ func (s *KeeperTestSuite) TestExtractSwappedPools() {
 
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
-
 			for _, swap := range tc.params.expectedSwappedPools {
 				s.App.ProtoRevKeeper.AddSwapsToSwapsToBackrun(s.Ctx, []types.Trade{{Pool: swap.PoolId, TokenIn: swap.TokenInDenom, TokenOut: swap.TokenOutDenom}})
 			}
@@ -749,4 +748,69 @@ func setUpBenchmarkSuite(msgs []sdk.Msg) (*KeeperTestSuite, authsigning.Tx, sdk.
 	posthandlerProtoRev := sdk.ChainPostDecorators(protoRevDecorator)
 
 	return s, tx, posthandlerProtoRev
+}
+
+func (s *KeeperTestSuite) TestPostHandle_NonSwapShortCircuitAndArgOrder() {
+	for _, tc := range []struct {
+		name            string
+		simulate        bool
+		success         bool
+		addSwap         bool
+		protorevEnabled bool
+	}{
+		{
+			name:            "non-swap short-circuit preserves (simulate=true, success=false)",
+			simulate:        true,
+			success:         false,
+			addSwap:         false,
+			protorevEnabled: true,
+		},
+		{
+			name:            "non-swap short-circuit preserves (simulate=false, success=true)",
+			simulate:        false,
+			success:         true,
+			addSwap:         false,
+			protorevEnabled: true,
+		},
+		{
+			name:            "disabled protorev with swap preserves (simulate=true, success=false)",
+			simulate:        true,
+			success:         false,
+			addSwap:         true,
+			protorevEnabled: false,
+		},
+		{
+			name:            "disabled protorev with swap preserves (simulate=false, success=true)",
+			simulate:        false,
+			success:         true,
+			addSwap:         true,
+			protorevEnabled: false,
+		},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			decorator := keeper.NewProtoRevDecorator(*s.App.ProtoRevKeeper)
+			s.App.ProtoRevKeeper.SetProtoRevEnabled(s.Ctx, tc.protorevEnabled)
+			if tc.addSwap {
+				err := s.App.ProtoRevKeeper.AddSwapsToSwapsToBackrun(s.Ctx, []types.Trade{{Pool: 1, TokenIn: "uosmo", TokenOut: "uatom"}})
+				s.Require().NoError(err)
+			}
+
+			gasMeter := storetypes.NewGasMeter(100_000)
+			ctx := s.Ctx.WithIsCheckTx(false).WithGasMeter(gasMeter)
+
+			var gotSimulate, gotSuccess bool
+			next := func(c sdk.Context, tx sdk.Tx, sim, succ bool) (sdk.Context, error) {
+				gotSimulate = sim
+				gotSuccess = succ
+				return c, nil
+			}
+
+			_, err := decorator.PostHandle(ctx, nil, tc.simulate, tc.success, next)
+			s.Require().NoError(err)
+			s.Require().Equal(tc.simulate, gotSimulate, "simulate argument was swapped or modified")
+			s.Require().Equal(tc.success, gotSuccess, "success argument was swapped or modified")
+			s.Require().Zero(gasMeter.GasConsumed(), "PostHandle must not consume transaction gas")
+		})
+	}
 }

@@ -17262,10 +17262,10 @@ paths:
                       developer_rewards:
                         type: string
                         description: >-
-                          developer_rewards defines the proportion of the minted
-                          mint_denom that is
+                          developer_rewards is deprecated and must be zero.
+                          Developer vesting is no
 
-                          to be allocated to developer rewards address.
+                          longer part of mint distribution.
                       community_pool:
                         type: string
                         description: >-
@@ -17291,16 +17291,10 @@ paths:
 
                         tokens to be minted to the address.
                     description: >-
-                      weighted_developer_rewards_receivers is the address to
-                      receive developer
+                      weighted_developer_rewards_receivers is deprecated and
+                      unused. Developer
 
-                      rewards with weights assignedt to each address. The final
-                      amount that each
-
-                      address receives is: epoch_provisions *
-
-                      distribution_proportions.developer_rewards * Address's
-                      Weight.
+                      vesting is no longer part of mint distribution.
                   minting_rewards_distribution_start_epoch:
                     type: string
                     format: int64
@@ -26800,10 +26794,49 @@ paths:
 
                             corresponds to the amount of ms required to execute
                             a swap on that contract.
-                        title: The weight of a cosmwasm pool (by contract address)
+                        description: >-
+                          The weight of a cosmwasm pool (by contract address).
+                          These entries take
+
+                          precedence over code_id_weights. A weight of 0
+                          excludes the pool.
+                      code_id_weights:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            code_id:
+                              type: string
+                              format: uint64
+                              title: The code id of the pool contracts
+                            weight:
+                              type: string
+                              format: uint64
+                              title: >-
+                                The weight of a cosmwasm pool running this code
+                                id
+                          description: >-
+                            CodeIdWeight maps a cosmwasm code id to a weight. It
+                            applies to every
+
+                            cosmwasm pool whose contract runs that code, unless
+                            the pool's contract
+
+                            address has its own entry in weight_maps.
+                        title: >-
+                          The weight of a cosmwasm pool (by the code id of its
+                          contract)
                     description: >-
                       CosmwasmPoolInfo contains meta data pertaining to a
                       cosmwasm pool type.
+
+                      A cosmwasm pool's weight is the weight_maps entry for its
+                      contract address
+
+                      if there is one, otherwise the code_id_weights entry for
+                      its code id. A pool
+
+                      with neither is not routable.
             description: |-
               QueryGetProtoRevInfoByPoolTypeResponse is response type for the
               Query/GetProtoRevInfoByPoolType RPC method.
@@ -89915,10 +89948,10 @@ definitions:
       developer_rewards:
         type: string
         description: >-
-          developer_rewards defines the proportion of the minted mint_denom that
-          is
+          developer_rewards is deprecated and must be zero. Developer vesting is
+          no
 
-          to be allocated to developer rewards address.
+          longer part of mint distribution.
       community_pool:
         type: string
         description: |-
@@ -89979,10 +90012,10 @@ definitions:
           developer_rewards:
             type: string
             description: >-
-              developer_rewards defines the proportion of the minted mint_denom
-              that is
+              developer_rewards is deprecated and must be zero. Developer
+              vesting is no
 
-              to be allocated to developer rewards address.
+              longer part of mint distribution.
           community_pool:
             type: string
             description: >-
@@ -90004,15 +90037,10 @@ definitions:
             The weight is used to determine the proportion of the total minted
             tokens to be minted to the address.
         description: >-
-          weighted_developer_rewards_receivers is the address to receive
-          developer
+          weighted_developer_rewards_receivers is deprecated and unused.
+          Developer
 
-          rewards with weights assignedt to each address. The final amount that
-          each
-
-          address receives is: epoch_provisions *
-
-          distribution_proportions.developer_rewards * Address's Weight.
+          vesting is no longer part of mint distribution.
       minting_rewards_distribution_start_epoch:
         type: string
         format: int64
@@ -90119,10 +90147,10 @@ definitions:
               developer_rewards:
                 type: string
                 description: >-
-                  developer_rewards defines the proportion of the minted
-                  mint_denom that is
+                  developer_rewards is deprecated and must be zero. Developer
+                  vesting is no
 
-                  to be allocated to developer rewards address.
+                  longer part of mint distribution.
               community_pool:
                 type: string
                 description: >-
@@ -90148,15 +90176,10 @@ definitions:
 
                 tokens to be minted to the address.
             description: >-
-              weighted_developer_rewards_receivers is the address to receive
-              developer
+              weighted_developer_rewards_receivers is deprecated and unused.
+              Developer
 
-              rewards with weights assignedt to each address. The final amount
-              that each
-
-              address receives is: epoch_provisions *
-
-              distribution_proportions.developer_rewards * Address's Weight.
+              vesting is no longer part of mint distribution.
           minting_rewards_distribution_start_epoch:
             type: string
             format: int64
@@ -92330,6 +92353,21 @@ definitions:
       the
 
       binary search that is used to find the optimal swap amount
+  osmosis.protorev.v1beta1.CodeIdWeight:
+    type: object
+    properties:
+      code_id:
+        type: string
+        format: uint64
+        title: The code id of the pool contracts
+      weight:
+        type: string
+        format: uint64
+        title: The weight of a cosmwasm pool running this code id
+    description: |-
+      CodeIdWeight maps a cosmwasm code id to a weight. It applies to every
+      cosmwasm pool whose contract runs that code, unless the pool's contract
+      address has its own entry in weight_maps.
   osmosis.protorev.v1beta1.ConcentratedPoolInfo:
     type: object
     properties:
@@ -92365,8 +92403,42 @@ definitions:
 
             corresponds to the amount of ms required to execute a swap on that
             contract.
-        title: The weight of a cosmwasm pool (by contract address)
-    description: CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool type.
+        description: >-
+          The weight of a cosmwasm pool (by contract address). These entries
+          take
+
+          precedence over code_id_weights. A weight of 0 excludes the pool.
+      code_id_weights:
+        type: array
+        items:
+          type: object
+          properties:
+            code_id:
+              type: string
+              format: uint64
+              title: The code id of the pool contracts
+            weight:
+              type: string
+              format: uint64
+              title: The weight of a cosmwasm pool running this code id
+          description: >-
+            CodeIdWeight maps a cosmwasm code id to a weight. It applies to
+            every
+
+            cosmwasm pool whose contract runs that code, unless the pool's
+            contract
+
+            address has its own entry in weight_maps.
+        title: The weight of a cosmwasm pool (by the code id of its contract)
+    description: >-
+      CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool type.
+
+      A cosmwasm pool's weight is the weight_maps entry for its contract address
+
+      if there is one, otherwise the code_id_weights entry for its code id. A
+      pool
+
+      with neither is not routable.
   osmosis.protorev.v1beta1.CyclicArbTracker:
     type: object
     properties:
@@ -92451,10 +92523,44 @@ definitions:
 
                 corresponds to the amount of ms required to execute a swap on
                 that contract.
-            title: The weight of a cosmwasm pool (by contract address)
+            description: >-
+              The weight of a cosmwasm pool (by contract address). These entries
+              take
+
+              precedence over code_id_weights. A weight of 0 excludes the pool.
+          code_id_weights:
+            type: array
+            items:
+              type: object
+              properties:
+                code_id:
+                  type: string
+                  format: uint64
+                  title: The code id of the pool contracts
+                weight:
+                  type: string
+                  format: uint64
+                  title: The weight of a cosmwasm pool running this code id
+              description: >-
+                CodeIdWeight maps a cosmwasm code id to a weight. It applies to
+                every
+
+                cosmwasm pool whose contract runs that code, unless the pool's
+                contract
+
+                address has its own entry in weight_maps.
+            title: The weight of a cosmwasm pool (by the code id of its contract)
         description: >-
           CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool
           type.
+
+          A cosmwasm pool's weight is the weight_maps entry for its contract
+          address
+
+          if there is one, otherwise the code_id_weights entry for its code id.
+          A pool
+
+          with neither is not routable.
     description: >-
       InfoByPoolType contains information pertaining to how expensive (in terms
       of
@@ -92788,10 +92894,45 @@ definitions:
 
                     corresponds to the amount of ms required to execute a swap
                     on that contract.
-                title: The weight of a cosmwasm pool (by contract address)
+                description: >-
+                  The weight of a cosmwasm pool (by contract address). These
+                  entries take
+
+                  precedence over code_id_weights. A weight of 0 excludes the
+                  pool.
+              code_id_weights:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code_id:
+                      type: string
+                      format: uint64
+                      title: The code id of the pool contracts
+                    weight:
+                      type: string
+                      format: uint64
+                      title: The weight of a cosmwasm pool running this code id
+                  description: >-
+                    CodeIdWeight maps a cosmwasm code id to a weight. It applies
+                    to every
+
+                    cosmwasm pool whose contract runs that code, unless the
+                    pool's contract
+
+                    address has its own entry in weight_maps.
+                title: The weight of a cosmwasm pool (by the code id of its contract)
             description: >-
               CosmwasmPoolInfo contains meta data pertaining to a cosmwasm pool
               type.
+
+              A cosmwasm pool's weight is the weight_maps entry for its contract
+              address
+
+              if there is one, otherwise the code_id_weights entry for its code
+              id. A pool
+
+              with neither is not routable.
     description: |-
       QueryGetProtoRevInfoByPoolTypeResponse is response type for the
       Query/GetProtoRevInfoByPoolType RPC method.
