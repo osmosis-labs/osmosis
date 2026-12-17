@@ -10,8 +10,8 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 )
 
 // orderbookPageLimit is the page size used to list the ticks and orders of an orderbook.

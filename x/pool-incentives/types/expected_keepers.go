@@ -6,9 +6,9 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
 

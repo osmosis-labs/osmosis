@@ -7,8 +7,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	alloyedpooltypes "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/cosmwasm/msg/v3"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	alloyedpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/cosmwasm/msg/v3"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 // IntMaxValue is 1 << 256 - 1, where 256 is the max bit length defined for osmomath.Int.

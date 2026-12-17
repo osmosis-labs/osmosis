@@ -24,8 +24,8 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmocli"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 func NewTxCmd() *cobra.Command {

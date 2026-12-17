@@ -9,10 +9,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	sdkrand "github.com/osmosis-labs/osmosis/v32/simulation/simtypes/random"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	"github.com/osmosis-labs/osmosis/v32/x/twap"
-	"github.com/osmosis-labs/osmosis/v32/x/twap/types"
+	sdkrand "github.com/osmosis-labs/osmosis/v33/simulation/simtypes/random"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	"github.com/osmosis-labs/osmosis/v33/x/twap"
+	"github.com/osmosis-labs/osmosis/v33/x/twap/types"
 )
 
 var (

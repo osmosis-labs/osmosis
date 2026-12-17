@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	"github.com/osmosis-labs/osmosis/v33/x/mint/types"
 )
 
 // TestValidateDistributionProportions checks that the proportions must sum to one and that the

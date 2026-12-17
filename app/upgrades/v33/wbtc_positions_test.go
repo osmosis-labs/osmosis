@@ -9,12 +9,12 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v33 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v33"
-	"github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/model"
-	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/types"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v33 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v33"
+	"github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/model"
+	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 // TestMigrateWBTCToAllBTCWithdrawsPositions checks that gamm liquidity and CL positions holding WBTC

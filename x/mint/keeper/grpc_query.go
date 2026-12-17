@@ -5,7 +5,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	"github.com/osmosis-labs/osmosis/v33/x/mint/types"
 )
 
 var _ types.QueryServer = Querier{}

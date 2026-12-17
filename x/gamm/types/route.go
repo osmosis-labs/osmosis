@@ -3,7 +3,7 @@ package types
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 type SwapAmountInRoutes []poolmanagertypes.SwapAmountInRoute

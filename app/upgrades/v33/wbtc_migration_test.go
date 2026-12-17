@@ -15,10 +15,10 @@ import (
 	channeltypes "github.com/cosmos/ibc-go/v8/modules/core/04-channel/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v33 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v33"
-	ibcdenomalias "github.com/osmosis-labs/osmosis/v32/x/ibc-denom-alias"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v33 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v33"
+	ibcdenomalias "github.com/osmosis-labs/osmosis/v33/x/ibc-denom-alias"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
 )
 
 // otherBTCDenom is the second asset of the test alloy transmuter.

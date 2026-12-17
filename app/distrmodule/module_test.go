@@ -15,8 +15,8 @@ import (
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/app/distrmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/distrmodule"
 )
 
 type DistrModuleTestSuite struct {

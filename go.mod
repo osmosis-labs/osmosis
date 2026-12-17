@@ -1,4 +1,4 @@
-module github.com/osmosis-labs/osmosis/v32
+module github.com/osmosis-labs/osmosis/v33
 
 go 1.26.0
 

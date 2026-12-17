@@ -2,7 +2,7 @@ package keeper
 
 import (
 	"github.com/osmosis-labs/osmosis/osmoutils"
-	"github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	"github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )

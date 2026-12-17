@@ -6,8 +6,8 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 // resetBlockedRewardReceivers resets the reward receiver of every lock whose reward receiver is a blocked

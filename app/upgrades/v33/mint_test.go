@@ -6,7 +6,7 @@ import (
 	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
 )
 
 var (

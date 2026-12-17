@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmoutils/osmocli"
-	"github.com/osmosis-labs/osmosis/v32/x/tokenfactory/client/cli"
-	"github.com/osmosis-labs/osmosis/v32/x/tokenfactory/types"
+	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory/client/cli"
+	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
 
 func TestGetQueryCmdRegistersDenomBeforeSendHook(t *testing.T) {

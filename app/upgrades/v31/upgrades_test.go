@@ -13,9 +13,9 @@ import (
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v31 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v31"
-	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v31 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v31"
+	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 )
 
 const (

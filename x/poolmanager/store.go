@@ -14,8 +14,8 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
 	cosmwasmutils "github.com/osmosis-labs/osmosis/osmoutils/cosmwasm"
-	v3 "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/cosmwasm/msg/v3"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	v3 "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/cosmwasm/msg/v3"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 //

@@ -11,14 +11,14 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	"github.com/osmosis-labs/osmosis/v32/x/superfluid"
-	"github.com/osmosis-labs/osmosis/v32/x/superfluid/keeper"
-	"github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	"github.com/osmosis-labs/osmosis/v33/x/superfluid"
+	"github.com/osmosis-labs/osmosis/v33/x/superfluid/keeper"
+	"github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	epochtypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
 

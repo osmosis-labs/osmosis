@@ -16,9 +16,9 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osmosis-labs/osmosis/v32/app"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/ante"
+	"github.com/osmosis-labs/osmosis/v33/app"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/ante"
 )
 
 // AuthenticatorCircuitBreakerAnteSuite is a test suite for the authenticator and CircuitBreaker AnteDecorator.

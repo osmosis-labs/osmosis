@@ -13,10 +13,10 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/osmoassert"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/mint/keeper"
-	"github.com/osmosis-labs/osmosis/v32/x/mint/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/mint/keeper"
+	"github.com/osmosis-labs/osmosis/v33/x/mint/types"
 )
 
 type KeeperTestSuite struct {

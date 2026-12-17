@@ -7,11 +7,11 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v3 "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/cosmwasm/msg/v3"
-	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/types"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v3 "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/cosmwasm/msg/v3"
+	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/types"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 var (

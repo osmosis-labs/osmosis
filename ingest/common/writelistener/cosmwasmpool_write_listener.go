@@ -9,11 +9,11 @@ import (
 
 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 
-	commondomain "github.com/osmosis-labs/osmosis/v32/ingest/common/domain"
-	"github.com/osmosis-labs/osmosis/v32/ingest/sqs/domain"
-	cosmwasmpoolmodel "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/model"
-	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/types"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
+	"github.com/osmosis-labs/osmosis/v33/ingest/sqs/domain"
+	cosmwasmpoolmodel "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/model"
+	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/types"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 var _ commondomain.WriteListener = (*cosmwasmPoolWriteListener)(nil)

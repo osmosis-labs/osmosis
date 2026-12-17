@@ -16,7 +16,7 @@ import (
 	ibctm "github.com/cosmos/ibc-go/v8/modules/light-clients/07-tendermint"
 	"github.com/stretchr/testify/require"
 
-	"github.com/osmosis-labs/osmosis/v32/app"
+	"github.com/osmosis-labs/osmosis/v33/app"
 )
 
 func TestIBCMLDSA65HeaderTransaction(t *testing.T) {

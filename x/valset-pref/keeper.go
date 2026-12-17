@@ -12,7 +12,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/x/valset-pref/types"
+	"github.com/osmosis-labs/osmosis/v33/x/valset-pref/types"
 
 	storetypes "cosmossdk.io/store/types"
 )

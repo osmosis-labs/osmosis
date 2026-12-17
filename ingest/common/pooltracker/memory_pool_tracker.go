@@ -1,9 +1,9 @@
 package pooltracker
 
 import (
-	commondomain "github.com/osmosis-labs/osmosis/v32/ingest/common/domain"
-	"github.com/osmosis-labs/osmosis/v32/ingest/sqs/domain"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
+	"github.com/osmosis-labs/osmosis/v33/ingest/sqs/domain"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 // poolBlockUpdateTracker is a struct that tracks the pools that were updated in a block.

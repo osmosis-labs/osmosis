@@ -11,11 +11,11 @@ import (
 	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/authenticator"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/authenticator"
 
 	"github.com/stretchr/testify/suite"
 )

@@ -3,12 +3,12 @@ package poolstransformer
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	ingesttypes "github.com/osmosis-labs/osmosis/v32/ingest/types"
-	sqscosmwasmpool "github.com/osmosis-labs/osmosis/v32/ingest/types/cosmwasmpool"
+	ingesttypes "github.com/osmosis-labs/osmosis/v33/ingest/types"
+	sqscosmwasmpool "github.com/osmosis-labs/osmosis/v33/ingest/types/cosmwasmpool"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	commondomain "github.com/osmosis-labs/osmosis/v32/ingest/common/domain"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 const (

@@ -1,8 +1,8 @@
 package app
 
 import (
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
 
 	"github.com/cosmos/cosmos-sdk/std"
 )

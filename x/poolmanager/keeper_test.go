@@ -16,12 +16,12 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/cosmwasm"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/balancer"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	poolmanager "github.com/osmosis-labs/osmosis/v32/x/poolmanager"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	poolmanager "github.com/osmosis-labs/osmosis/v33/x/poolmanager"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 type KeeperTestSuite struct {

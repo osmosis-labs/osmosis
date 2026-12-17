@@ -8,10 +8,10 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	"github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	"github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 )
 
 var (

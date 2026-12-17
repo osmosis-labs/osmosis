@@ -11,7 +11,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 )
 
 var _ Authenticator = &MessageFilter{}

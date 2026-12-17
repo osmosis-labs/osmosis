@@ -6,7 +6,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 type MigrationType int

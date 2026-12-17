@@ -25,11 +25,11 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	appParams "github.com/osmosis-labs/osmosis/v32/app/params"
+	appParams "github.com/osmosis-labs/osmosis/v33/app/params"
 
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	poolincentivestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
 

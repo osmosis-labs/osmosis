@@ -1,6 +1,6 @@
 package v3
 
-import "github.com/osmosis-labs/osmosis/v32/app/upgrades"
+import "github.com/osmosis-labs/osmosis/v33/app/upgrades"
 
 const (
 	// UpgradeName defines the on-chain upgrade name for the Osmosis v3 upgrade.

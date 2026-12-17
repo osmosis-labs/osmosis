@@ -10,18 +10,18 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/module"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/keepers"
-	"github.com/osmosis-labs/osmosis/v32/app/upgrades"
+	"github.com/osmosis-labs/osmosis/v33/app/keepers"
+	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
 
 	cosmwasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	cltypes "github.com/osmosis-labs/osmosis/v32/x/concentrated-liquidity/types"
-	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v32/x/cosmwasmpool/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
-	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v32/x/tokenfactory/keeper"
-	tokenfactorytypes "github.com/osmosis-labs/osmosis/v32/x/tokenfactory/types"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
+	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/types"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
+	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/keeper"
+	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
 
 const (

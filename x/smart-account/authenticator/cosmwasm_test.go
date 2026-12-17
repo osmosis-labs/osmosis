@@ -23,11 +23,11 @@ import (
 
 	storetypes "cosmossdk.io/store/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/authenticator"
+	"github.com/osmosis-labs/osmosis/v33/app"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/authenticator"
 )
 
 type CosmwasmAuthenticatorTest struct {

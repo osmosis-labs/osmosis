@@ -4,7 +4,7 @@ import (
 	"sort"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	poolincentivestypes "github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 )
 
 // validates that Group and group Gauge exist

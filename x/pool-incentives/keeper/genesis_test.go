@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	simapp "github.com/osmosis-labs/osmosis/v32/app"
-	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	pool_incentives "github.com/osmosis-labs/osmosis/v32/x/pool-incentives"
-	"github.com/osmosis-labs/osmosis/v32/x/pool-incentives/types"
+	simapp "github.com/osmosis-labs/osmosis/v33/app"
+	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	pool_incentives "github.com/osmosis-labs/osmosis/v33/x/pool-incentives"
+	"github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 )
 
 var (

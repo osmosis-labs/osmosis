@@ -8,13 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm"
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/pool-models/stableswap"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/stableswap"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	appParams "github.com/osmosis-labs/osmosis/v32/app/params"
-	poolmanagertypes "github.com/osmosis-labs/osmosis/v32/x/poolmanager/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	appParams "github.com/osmosis-labs/osmosis/v33/app/params"
+	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 )
 
 func TestMsgSwapExactAmountIn(t *testing.T) {

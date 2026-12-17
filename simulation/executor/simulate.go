@@ -19,9 +19,9 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/simulation"
 
-	"github.com/osmosis-labs/osmosis/v32/simulation/executor/internal/executortypes"
-	"github.com/osmosis-labs/osmosis/v32/simulation/executor/internal/stats"
-	"github.com/osmosis-labs/osmosis/v32/simulation/simtypes"
+	"github.com/osmosis-labs/osmosis/v33/simulation/executor/internal/executortypes"
+	"github.com/osmosis-labs/osmosis/v33/simulation/executor/internal/stats"
+	"github.com/osmosis-labs/osmosis/v33/simulation/simtypes"
 )
 
 const AverageBlockTime = 6 * time.Second

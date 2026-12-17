@@ -19,10 +19,10 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/osmosis-labs/osmosis/v32/app"
-	"github.com/osmosis-labs/osmosis/v32/app/params"
-	"github.com/osmosis-labs/osmosis/v32/x/smart-account/ante"
-	smartaccounttypes "github.com/osmosis-labs/osmosis/v32/x/smart-account/types"
+	"github.com/osmosis-labs/osmosis/v33/app"
+	"github.com/osmosis-labs/osmosis/v33/app/params"
+	"github.com/osmosis-labs/osmosis/v33/x/smart-account/ante"
+	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 )
 
 // AuthenticatorSetPubKeyAnteSuite is a test suite for the authenticator and SetPubKey AnteDecorator.

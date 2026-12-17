@@ -9,7 +9,7 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/osmosis-labs/osmosis/v32/cmd/querygen/templates"
+	"github.com/osmosis-labs/osmosis/v33/cmd/querygen/templates"
 )
 
 const V2 = "v2"

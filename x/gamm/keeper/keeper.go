@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/osmosis-labs/osmosis/v32/x/gamm/types"
+	"github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cosmos/cosmos-sdk/codec"

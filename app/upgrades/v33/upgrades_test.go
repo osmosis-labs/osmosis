@@ -21,13 +21,13 @@ import (
 	"github.com/cosmos/gogoproto/proto"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/app/apptesting"
-	v33 "github.com/osmosis-labs/osmosis/v32/app/upgrades/v33"
-	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
-	incentivestypes "github.com/osmosis-labs/osmosis/v32/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
-	minttypes "github.com/osmosis-labs/osmosis/v32/x/mint/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v32/x/superfluid/types"
+	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	v33 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v33"
+	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
+	incentivestypes "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
+	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
+	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 const v33UpgradeHeight = int64(10)

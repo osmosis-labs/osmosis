@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
-	"github.com/osmosis-labs/osmosis/v32/x/poolmanager"
+	"github.com/osmosis-labs/osmosis/v33/x/poolmanager"
 )
 
 // TestCalculatePriceDeviationLargeAmount ensures that the price deviation used by the
