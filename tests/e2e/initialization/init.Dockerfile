@@ -6,7 +6,7 @@ FROM golang:${GO_VERSION}-alpine3.23 AS builder
 
 ARG E2E_SCRIPT_NAME
 
-RUN set -eux; apk add --no-cache ca-certificates build-base;
+RUN set -eux; apk add --no-cache ca-certificates build-base bash;
 
 RUN apk add git
 
