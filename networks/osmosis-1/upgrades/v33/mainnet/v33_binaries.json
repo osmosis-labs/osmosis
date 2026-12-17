@@ -1,0 +1,6 @@
+{
+  "binaries": {
+    "linux/amd64": "https://github.com/osmosis-labs/osmosis/releases/download/v33.0.0/osmosisd-33.0.0-linux-amd64?checksum=4ee1e1a333e65ba2b76ec96730f973aeb4e7b5592f4630ef16890ffbb8f93995",
+    "linux/arm64": "https://github.com/osmosis-labs/osmosis/releases/download/v33.0.0/osmosisd-33.0.0-linux-arm64?checksum=b8cc32962af10cdd9b6e4bea12cdaa2e84ca15ae84b0ac6bdadfbabf581c51ae"
+  }
+}
