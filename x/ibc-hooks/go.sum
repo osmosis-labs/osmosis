@@ -675,10 +675,10 @@ github.com/osmosis-labs/cosmos-sdk v0.50.14-v30-osmo h1:2SMqYSaLg07GcQf4ZLsG2kHD
 github.com/osmosis-labs/cosmos-sdk v0.50.14-v30-osmo/go.mod h1:tshIx9dVEennip7xfHAGsRS0d8JlF7w1nqOLmOfJAKM=
 github.com/osmosis-labs/cosmos-sdk/store v1.1.1-v0.50.11-v28-osmo-2 h1:1DjjPo2kkmyOUp6CKLyqSZsdwa906UrQHYH9m9kjw00=
 github.com/osmosis-labs/cosmos-sdk/store v1.1.1-v0.50.11-v28-osmo-2/go.mod h1:zIkKq2jfwaJFRKOWfaHNjwBOHKZluSxJnGCfno1BmMw=
-github.com/osmosis-labs/osmosis/osmomath v0.0.19 h1:k0QlGAyTgy3wrNhy9vvKdwxUsLwgT9uDiB1y/zwg9rE=
-github.com/osmosis-labs/osmosis/osmomath v0.0.19/go.mod h1:KCEAU7L8zFsm8BCrMkerV6KgxL0vJIWlKVcl1rSKFSA=
-github.com/osmosis-labs/osmosis/osmoutils v0.0.19 h1:KlOfSEHXzIwDlsCZH/ZS0Wj9EUkw6k9dberw9Rhgbgo=
-github.com/osmosis-labs/osmosis/osmoutils v0.0.19/go.mod h1:i2ezlhQu+Pf7KY99301uXg0zG8XhNLkzb+ON2yt1VRw=
+github.com/osmosis-labs/osmosis/osmomath v0.0.20 h1:1WYYygc5c44dsC9v+F60YFCxwblig+Tebo/QcggI2Uc=
+github.com/osmosis-labs/osmosis/osmomath v0.0.20/go.mod h1:FwyvYyq1N7EGdmtCahAKGMxge5cN1+KeERGxeuKmu9c=
+github.com/osmosis-labs/osmosis/osmoutils v0.0.20 h1:BaHQ55JEc1vzs2OSJGmN8LC/S0BD2kfe/IfQ1VR80Kg=
+github.com/osmosis-labs/osmosis/osmoutils v0.0.20/go.mod h1:G6BiydrGujaaaPQgXAdPrKY4kvwFsaPwqh7EjYPVFyk=
 github.com/pact-foundation/pact-go v1.0.4/go.mod h1:uExwJY4kCzNPcHRj+hCR/HBbOOIwwtUjcrb0b5/5kLM=
 github.com/pascaldekloe/goe v0.0.0-20180627143212-57f6aae5913c/go.mod h1:lzWF7FIEvWOWxwDKqyGYQf6ZUaNfKdP144TG7ZOy1lc=
 github.com/pborman/uuid v1.2.0/go.mod h1:X/NO0urCmaxf9VXbdlT7C2Yzkj2IKimNn4k+gtPdI/k=
