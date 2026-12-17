@@ -18,11 +18,15 @@ import (
 	appparams "github.com/osmosis-labs/osmosis/v32/app/params"
 	gammtypes "github.com/osmosis-labs/osmosis/v32/x/gamm/types"
 	lockuptypes "github.com/osmosis-labs/osmosis/v32/x/lockup/types"
+	txfeestypes "github.com/osmosis-labs/osmosis/v32/x/txfees/types"
 
 	"github.com/cosmos/cosmos-sdk/client"
+	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/server"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
 
@@ -138,6 +142,42 @@ func getGenStateFromPath(genesisFilePath string) (map[string]json.RawMessage, er
 		panic(err)
 	}
 	return genState, nil
+}
+
+// isCommunityPoolModuleAccount returns true if the module account holds community pool funds.
+// These are the only module accounts whose balances are kept in the derived snapshot.
+func isCommunityPoolModuleAccount(moduleAccountName string) bool {
+	return moduleAccountName == distrtypes.ModuleName ||
+		moduleAccountName == txfeestypes.TakerFeeCommunityPoolName
+}
+
+// removeModuleAccounts removes every module account from the derived snapshot, except for the
+// module accounts holding community pool funds. Module accounts hold tokens that do not belong
+// to users (bonded tokens, unvested developer tokens, fees, etc.), so they must not be part of
+// the airdrop balances.
+func removeModuleAccounts(genState map[string]json.RawMessage, cdc codec.Codec, snapshotAccs map[string]DerivedAccount) error {
+	authGenesis := authtypes.GenesisState{}
+	if len(genState[authtypes.ModuleName]) > 0 {
+		cdc.MustUnmarshalJSON(genState[authtypes.ModuleName], &authGenesis)
+	}
+
+	accounts, err := authtypes.UnpackAccounts(authGenesis.Accounts)
+	if err != nil {
+		return fmt.Errorf("failed to unpack auth genesis accounts: %w", err)
+	}
+
+	for _, account := range accounts {
+		moduleAccount, ok := account.(*authtypes.ModuleAccount)
+		if !ok {
+			continue
+		}
+		if isCommunityPoolModuleAccount(moduleAccount.Name) {
+			continue
+		}
+		delete(snapshotAccs, moduleAccount.GetAddress().String())
+	}
+
+	return nil
 }
 
 // ExportAirdropSnapshotCmd generates a snapshot.json from a provided exported genesis.json.
@@ -284,6 +324,12 @@ Example:
 					Add(sdk.NewCoin(appparams.BaseCoinUnit, account.UnbondingStake)).
 					Add(account.Bonded...)
 				snapshotAccs[addr] = account
+			}
+
+			// Module accounts hold tokens that do not belong to users, so they are excluded
+			// from the derived balances (except for the community pool accounts).
+			if err := removeModuleAccounts(genState, clientCtx.Codec, snapshotAccs); err != nil {
+				return err
 			}
 
 			snapshot := DeriveSnapshot{
