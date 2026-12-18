@@ -671,7 +671,9 @@ func (s *LockSuite) TestExpiryEdge() {
 // comments and interface declarations. Any change fails the test and must be checked by
 // hand: the only call with a user address as source must stay x/staking
 // (guarded by StakingBank). Files are identified by import path, not checkout
-// path.
+// path. SendManyCoins and SendCoinsFromModuleToManyAccounts exist only in the
+// osmosis-labs cosmos-sdk fork; no Osmosis package names them (x/incentives
+// distributes with InputOutputCoins, which applies the send restriction).
 func TestBypassCallSites(t *testing.T) {
 	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	out, err := exec.Command(goBin, "list", "-tags", "recoverylock_test", "-deps", "-f", "{{.ImportPath}}|{{.Dir}}|{{join .GoFiles \",\"}}", "github.com/osmosis-labs/osmosis/v33/cmd/osmosisd").Output()
@@ -705,11 +707,9 @@ func TestBypassCallSites(t *testing.T) {
 		"github.com/cosmos/cosmos-sdk/x/staking/types/expected_keepers.go DelegateCoinsFromAccountToModule": 1,
 		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoins":            1,
 		// attacker freeze staking guard: same wrapper pattern as sdk50.StakingBank
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                               2,
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":            3,
-		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule":    3,
-		"github.com/osmosis-labs/osmosis/v33/x/incentives/keeper/distribute.go SendCoinsFromModuleToManyAccounts":      1,
-		"github.com/osmosis-labs/osmosis/v33/x/incentives/types/expected_keepers.go SendCoinsFromModuleToManyAccounts": 1,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                            2,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":         3,
+		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule": 3,
 	}
 	for k, n := range got {
 		if want[k] != n {
