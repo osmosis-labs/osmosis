@@ -25,7 +25,6 @@ import (
 	gammmigration "github.com/osmosis-labs/osmosis/v33/x/gamm/types/migration"
 	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 	protorevtypes "github.com/osmosis-labs/osmosis/v33/x/protorev/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 type UpgradeTestSuite struct {
@@ -155,16 +154,6 @@ func (s *UpgradeTestSuite) setupPoolsToMainnetState() {
 		// Now create the pool with the correct pool ID.
 		poolCoins := sdk.NewCoins(sdk.NewCoin(assetPair.BaseAsset, osmomath.NewInt(100000000000)), sdk.NewCoin(assetPair.QuoteAsset, osmomath.NewInt(100000000000)))
 		s.PrepareBalancerPoolWithCoins(poolCoins...)
-
-		// Enable the GAMM pool for superfluid if the record says so.
-		if assetPair.Superfluid {
-			poolShareDenom := fmt.Sprintf("gamm/pool/%d", assetPair.LinkedClassicPool)
-			superfluidAsset := superfluidtypes.SuperfluidAsset{
-				Denom:     poolShareDenom,
-				AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
-			}
-			s.App.SuperfluidKeeper.SetSuperfluidAsset(s.Ctx, superfluidAsset)
-		}
 
 		// Update the lastPoolID to the current pool ID.
 		lastPoolID = poolID

@@ -6,12 +6,24 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 )
 
+// RemovedModuleAccounts are the module accounts of modules removed from the
+// app. They are no longer in maccPerms, but the accounts stay in x/auth state
+// and nothing can move funds sent to them, so they stay blocked from receiving
+// tokens.
+var RemovedModuleAccounts = []string{
+	// x/superfluid, removed in v34.
+	"superfluid",
+}
+
 // BlockedAddrs returns all the app's module account addresses that are not
 // allowed to receive external tokens.
 func (app *OsmosisApp) BlockedAddrs() map[string]bool {
 	blockedAddrs := make(map[string]bool)
 	for acc := range maccPerms {
 		blockedAddrs[authtypes.NewModuleAddress(acc).String()] = !allowedReceivingModAcc[acc]
+	}
+	for _, acc := range RemovedModuleAccounts {
+		blockedAddrs[authtypes.NewModuleAddress(acc).String()] = true
 	}
 
 	// We block all OFAC-blocked ETH addresses from receiving tokens as well

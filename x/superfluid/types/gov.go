@@ -3,27 +3,22 @@ package types
 import (
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
-
-	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 
 	govtypesv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
-
-	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 )
 
+// Proposal types the superfluid proposals reported while x/superfluid existed.
+// They are deliberately not passed to govtypesv1.RegisterProposalType, so the
+// v1beta1 MsgSubmitProposal path rejects them.
 const (
 	ProposalTypeSetSuperfluidAssets    = "SetSuperfluidAssets"
 	ProposalTypeRemoveSuperfluidAssets = "RemoveSuperfluidAssets"
 	ProposalTypeUpdateUnpoolWhitelist  = "UpdateUnpoolWhitelist"
 )
 
-func init() {
-	govtypesv1.RegisterProposalType(ProposalTypeSetSuperfluidAssets)
-	govtypesv1.RegisterProposalType(ProposalTypeRemoveSuperfluidAssets)
-	govtypesv1.RegisterProposalType(ProposalTypeUpdateUnpoolWhitelist)
-}
+// ErrSuperfluidProposalRemoved is returned by ValidateBasic of every superfluid
+// proposal.
+var ErrSuperfluidProposalRemoved = errors.New("x/superfluid was removed in v34; superfluid proposals are no longer supported")
 
 var (
 	_ govtypesv1.Content = &SetSuperfluidAssetsProposal{}
@@ -31,56 +26,24 @@ var (
 	_ govtypesv1.Content = &UpdateUnpoolWhiteListProposal{}
 )
 
-func NewSetSuperfluidAssetsProposal(title, description string, assets []SuperfluidAsset) govtypesv1.Content {
-	return &SetSuperfluidAssetsProposal{
-		Title:       title,
-		Description: description,
-		Assets:      assets,
-	}
-}
-
+// GetTitle gets the title of the proposal.
 func (p *SetSuperfluidAssetsProposal) GetTitle() string { return p.Title }
 
+// GetDescription gets the description of the proposal.
 func (p *SetSuperfluidAssetsProposal) GetDescription() string { return p.Description }
 
+// ProposalRoute returns the router key the proposal used while it was supported.
 func (p *SetSuperfluidAssetsProposal) ProposalRoute() string { return RouterKey }
 
+// ProposalType returns the type the proposal reported while it was supported.
 func (p *SetSuperfluidAssetsProposal) ProposalType() string {
 	return ProposalTypeSetSuperfluidAssets
 }
 
-func (p *SetSuperfluidAssetsProposal) ValidateBasic() error {
-	err := govtypesv1.ValidateAbstract(p)
-	if err != nil {
-		return err
-	}
+// ValidateBasic always fails: x/superfluid was removed.
+func (p *SetSuperfluidAssetsProposal) ValidateBasic() error { return ErrSuperfluidProposalRemoved }
 
-	for _, asset := range p.Assets {
-		switch asset.AssetType {
-		case SuperfluidAssetTypeLPShare:
-			if _, err := gammtypes.GetPoolIdFromShareDenom(asset.Denom); err != nil {
-				return err
-			}
-			// Denom must be from GAMM
-			if !strings.HasPrefix(asset.Denom, gammtypes.GAMMTokenPrefix) {
-				return fmt.Errorf("denom %s must be from GAMM", asset.Denom)
-			}
-		case SuperfluidAssetTypeConcentratedShare:
-			if _, err := cltypes.GetPoolIdFromShareDenom(asset.Denom); err != nil {
-				return err
-			}
-			// Denom must be from CL
-			if !strings.HasPrefix(asset.Denom, cltypes.ConcentratedLiquidityTokenPrefix) {
-				return fmt.Errorf("denom %s must be from CL", asset.Denom)
-			}
-		default:
-			return errors.New("unsupported superfluid asset type")
-		}
-	}
-
-	return nil
-}
-
+// String returns a string containing the proposal.
 func (p SetSuperfluidAssetsProposal) String() string {
 	return fmt.Sprintf(`Set Superfluid Assets Proposal:
 	Title:       %s
@@ -89,75 +52,50 @@ func (p SetSuperfluidAssetsProposal) String() string {
   `, p.Title, p.Description, p.Assets)
 }
 
-func NewRemoveSuperfluidAssetsProposal(title, description string, denoms []string) govtypesv1.Content {
-	return &RemoveSuperfluidAssetsProposal{
-		Title:                 title,
-		Description:           description,
-		SuperfluidAssetDenoms: denoms,
-	}
-}
-
+// GetTitle gets the title of the proposal.
 func (p *RemoveSuperfluidAssetsProposal) GetTitle() string { return p.Title }
 
+// GetDescription gets the description of the proposal.
 func (p *RemoveSuperfluidAssetsProposal) GetDescription() string { return p.Description }
 
+// ProposalRoute returns the router key the proposal used while it was supported.
 func (p *RemoveSuperfluidAssetsProposal) ProposalRoute() string { return RouterKey }
 
+// ProposalType returns the type the proposal reported while it was supported.
 func (p *RemoveSuperfluidAssetsProposal) ProposalType() string {
 	return ProposalTypeRemoveSuperfluidAssets
 }
 
-func (p *RemoveSuperfluidAssetsProposal) ValidateBasic() error {
-	err := govtypesv1.ValidateAbstract(p)
-	if err != nil {
-		return err
-	}
+// ValidateBasic always fails: x/superfluid was removed.
+func (p *RemoveSuperfluidAssetsProposal) ValidateBasic() error { return ErrSuperfluidProposalRemoved }
 
-	return nil
-}
-
+// String returns a string containing the proposal.
 func (p RemoveSuperfluidAssetsProposal) String() string {
-	var b strings.Builder
-	b.WriteString(fmt.Sprintf(`Remove Superfluid Assets Proposal:
+	return fmt.Sprintf(`Remove Superfluid Assets Proposal:
   Title:       %s
   Description: %s
   SuperfluidAssetDenoms:     %+v
-`, p.Title, p.Description, p.SuperfluidAssetDenoms))
-	return b.String()
+`, p.Title, p.Description, p.SuperfluidAssetDenoms)
 }
 
-func NewUpdateUnpoolWhitelistProposal(title, description string, poolIds []uint64, isOverwrite bool) govtypesv1.Content {
-	return &UpdateUnpoolWhiteListProposal{
-		Title:       title,
-		Description: description,
-		Ids:         poolIds,
-		IsOverwrite: isOverwrite,
-	}
-}
-
+// GetTitle gets the title of the proposal.
 func (p *UpdateUnpoolWhiteListProposal) GetTitle() string { return p.Title }
 
+// GetDescription gets the description of the proposal.
 func (p *UpdateUnpoolWhiteListProposal) GetDescription() string { return p.Description }
 
+// ProposalRoute returns the router key the proposal used while it was supported.
 func (p *UpdateUnpoolWhiteListProposal) ProposalRoute() string { return RouterKey }
 
+// ProposalType returns the type the proposal reported while it was supported.
 func (p *UpdateUnpoolWhiteListProposal) ProposalType() string {
 	return ProposalTypeUpdateUnpoolWhitelist
 }
 
-func (p *UpdateUnpoolWhiteListProposal) ValidateBasic() error {
-	err := govtypesv1.ValidateAbstract(p)
-	if err != nil {
-		return err
-	}
+// ValidateBasic always fails: x/superfluid was removed.
+func (p *UpdateUnpoolWhiteListProposal) ValidateBasic() error { return ErrSuperfluidProposalRemoved }
 
-	if slices.Contains(p.Ids, 0) {
-		return errors.New("pool id cannot be 0")
-	}
-
-	return nil
-}
-
+// String returns a string containing the proposal.
 func (p UpdateUnpoolWhiteListProposal) String() string {
 	return fmt.Sprintf(`Update Unpool Whitelist Assets Proposal:
 	Title:       %s

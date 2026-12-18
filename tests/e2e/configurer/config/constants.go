@@ -48,7 +48,5 @@ var (
 
 	LockupWallet = []string{"lockup-wallet", "lockup-wallet"}
 
-	LockupWalletSuperfluid = []string{"lockup-wallet-superfluid", "lockup-wallet-superfluid"}
-
 	StableswapWallet = []string{"stableswap-wallet", "stableswap-wallet"}
 )

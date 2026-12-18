@@ -95,8 +95,6 @@ import (
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 	"github.com/osmosis-labs/osmosis/v33/x/protorev"
 	protorevtypes "github.com/osmosis-labs/osmosis/v33/x/protorev/types"
-	superfluid "github.com/osmosis-labs/osmosis/v33/x/superfluid"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory"
 	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 	"github.com/osmosis-labs/osmosis/v33/x/twap/twapmodule"
@@ -128,7 +126,6 @@ var moduleAccountPermissions = map[string][]string{
 	protorevtypes.ModuleName:                 {authtypes.Minter, authtypes.Burner},
 	lockuptypes.ModuleName:                   {authtypes.Minter, authtypes.Burner},
 	poolincentivestypes.ModuleName:           nil,
-	superfluidtypes.ModuleName:               {authtypes.Minter, authtypes.Burner},
 	txfeestypes.ModuleName:                   nil,
 	txfeestypes.NonNativeTxFeeCollectorName:  nil,
 	txfeestypes.TakerFeeStakersName:          nil,
@@ -192,15 +189,6 @@ func appModules(
 		lockup.NewAppModule(*app.LockupKeeper),
 		poolincentives.NewAppModule(*app.PoolIncentivesKeeper),
 		epochs.NewAppModule(*app.EpochsKeeper),
-		superfluid.NewAppModule(
-			*app.SuperfluidKeeper,
-			app.AccountKeeper,
-			app.BankKeeper,
-			app.StakingKeeper,
-			app.LockupKeeper,
-			app.GAMMKeeper,
-			app.EpochsKeeper,
-		),
 		tokenfactory.NewAppModule(*app.TokenFactoryKeeper),
 		valsetprefmodule.NewAppModule(appCodec, *app.ValidatorSetPreferenceKeeper),
 		ibcratelimitmodule.NewAppModule(*app.RateLimitingICS4Wrapper),
@@ -227,13 +215,9 @@ func orderBeginBlockers(allModuleNames []string) []string {
 	// Staking ordering
 	// TODO: Perhaps this can be relaxed, left to future work to analyze.
 	ord.Sequence(distrtypes.ModuleName, slashingtypes.ModuleName, evidencetypes.ModuleName, stakingtypes.ModuleName)
-	// superfluid must come after distribution & epochs.
-	// TODO: we actually set it to come after staking, since that's what happened before, and want to minimize chance of break.
-	ord.After(superfluidtypes.ModuleName, stakingtypes.ModuleName)
 	// TODO: This can almost certainly be un-constrained, but we keep the constraint to match prior functionality.
-	// IBChost came after staking, before superfluid.
-	// TODO: Come back and delete this line after testing the base change.
-	ord.Sequence(stakingtypes.ModuleName, ibchost.ModuleName, superfluidtypes.ModuleName)
+	// IBChost came after staking.
+	ord.After(ibchost.ModuleName, stakingtypes.ModuleName)
 	// We leave downtime-detector un-constrained.
 	// every remaining module's begin block is a no-op.
 	return ord.TotalOrdering()
@@ -285,7 +269,6 @@ func OrderInitGenesis(allModuleNames []string) []string {
 		ibctransfertypes.ModuleName,
 		consensusparamtypes.ModuleName,
 		poolincentivestypes.ModuleName,
-		superfluidtypes.ModuleName,
 		tokenfactorytypes.ModuleName,
 		valsetpreftypes.ModuleName,
 		incentivestypes.ModuleName,
