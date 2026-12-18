@@ -78,6 +78,12 @@ func (s *KeeperTestSuite) TestDoDistributionSends() {
 			amounts:     []sdk.Coins{sdk.NewCoins(sdk.NewInt64Coin("foo", 5_000)), sdk.NewCoins(sdk.NewInt64Coin("foo", 5_001))},
 			expectedErr: sdkerrors.ErrInsufficientFunds,
 		},
+		{
+			name:        "malformed non-empty coins fail before any coins move",
+			recipients:  []sendRecipient{recipientAcc0, recipientAcc1},
+			amounts:     []sdk.Coins{sdk.NewCoins(sdk.NewInt64Coin("foo", 100)), {sdk.NewInt64Coin("foo", 0)}},
+			expectedErr: sdkerrors.ErrInvalidCoins,
+		},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -114,11 +120,15 @@ func (s *KeeperTestSuite) TestDoDistributionSends() {
 			}
 			s.Require().Equal(moduleFunds.Sub(total...), s.App.BankKeeper.GetAllBalances(s.Ctx, moduleAddr))
 
-			// One distribution event per recipient, in order, after the bank events.
+			// One distribution event per recipient, in order, after all bank events.
 			var distrEvents []sdk.Event
+			seenDistr := false
 			for _, event := range s.Ctx.EventManager().Events() {
 				if event.Type == types.TypeEvtDistribution {
+					seenDistr = true
 					distrEvents = append(distrEvents, event)
+				} else {
+					s.Require().False(seenDistr, "unexpected non-distribution event %q after distribution event", event.Type)
 				}
 			}
 			s.Require().Len(distrEvents, len(recipients))
@@ -169,14 +179,30 @@ func (s *KeeperTestSuite) TestDoDistributionSends_SendRestriction() {
 		s.Require().Equal(before[2].Add(rewards...), s.App.BankKeeper.GetAllBalances(s.Ctx, redirectTo))
 	})
 
-	s.Run("a restriction can refuse the rewards", func() {
+	s.Run("a restriction refusing a later recipient rolls back via cache context", func() {
 		s.SetupTest()
-		s.FundModuleAcc(types.ModuleName, rewards)
-		s.App.BankKeeper.AppendSendRestriction(func(_ context.Context, _, _ sdk.AccAddress, _ sdk.Coins) (sdk.AccAddress, error) {
-			return nil, errRestricted
+		moduleFunds := rewards.Add(rewards...)
+		s.FundModuleAcc(types.ModuleName, moduleFunds)
+		moduleAddr := s.App.AccountKeeper.GetModuleAddress(types.ModuleName)
+		s.App.BankKeeper.AppendSendRestriction(func(_ context.Context, _, to sdk.AccAddress, _ sdk.Coins) (sdk.AccAddress, error) {
+			if to.Equals(s.TestAccs[1]) {
+				return nil, errRestricted
+			}
+			return to, nil
 		})
+		acc0Before := s.App.BankKeeper.GetAllBalances(s.Ctx, s.TestAccs[0])
+		acc1Before := s.App.BankKeeper.GetAllBalances(s.Ctx, s.TestAccs[1])
 
-		err := s.App.IncentivesKeeper.DoDistributionSends(s.Ctx, []sdk.AccAddress{s.TestAccs[0]}, []sdk.Coins{rewards})
+		cacheCtx, write := s.Ctx.CacheContext()
+		err := s.App.IncentivesKeeper.DoDistributionSends(cacheCtx, []sdk.AccAddress{s.TestAccs[0], s.TestAccs[1]}, []sdk.Coins{rewards, rewards})
 		s.Require().ErrorIs(err, errRestricted)
+		if err == nil {
+			write()
+		}
+
+		// Neither the module debit nor the first recipient's credit commits when rolled back.
+		s.Require().Equal(moduleFunds, s.App.BankKeeper.GetAllBalances(s.Ctx, moduleAddr))
+		s.Require().Equal(acc0Before, s.App.BankKeeper.GetAllBalances(s.Ctx, s.TestAccs[0]))
+		s.Require().Equal(acc1Before, s.App.BankKeeper.GetAllBalances(s.Ctx, s.TestAccs[1]))
 	})
 }

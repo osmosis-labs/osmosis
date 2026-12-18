@@ -487,8 +487,11 @@ func (k Keeper) distributionSendOutputs(distrs *distributionInfo) (sdk.Coins, []
 	totalCoins := sdk.NewCoins()
 	for id, addr := range distrs.idToDecodedRewardReceiverAddr {
 		coins := distrs.idToDistrCoins[id]
-		if !coins.IsAllPositive() {
+		if coins.Empty() {
 			continue
+		}
+		if !coins.IsValid() {
+			return nil, nil, errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "invalid distribution coins for %s: %s", distrs.idToBech32Addr[id], coins)
 		}
 		if k.bk.BlockedAddr(addr) {
 			return nil, nil, errorsmod.Wrapf(sdkerrors.ErrUnauthorized, "%s is not allowed to receive funds", distrs.idToBech32Addr[id])
