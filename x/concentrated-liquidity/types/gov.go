@@ -1,6 +1,7 @@
 package types
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,13 +10,53 @@ import (
 
 const (
 	ProposalTypeTickSpacingDecrease = "TickSpacingDecrease"
+
+	// ProposalTypeCreateConcentratedLiquidityPool is the proposal type that
+	// CreateConcentratedLiquidityPoolsProposal reported while it was supported.
+	// It is deliberately not passed to govtypesv1.RegisterProposalType, so the
+	// v1beta1 MsgSubmitProposal path rejects it.
+	ProposalTypeCreateConcentratedLiquidityPool = "CreateConcentratedLiquidityPool"
+)
+
+// ErrCreateConcentratedLiquidityPoolsProposalRemoved is returned by
+// CreateConcentratedLiquidityPoolsProposal.ValidateBasic.
+var ErrCreateConcentratedLiquidityPoolsProposalRemoved = errors.New(
+	"CreateConcentratedLiquidityPoolsProposal is no longer supported; create concentrated liquidity pools with MsgCreateConcentratedPool",
 )
 
 func init() {
 	govtypesv1.RegisterProposalType(ProposalTypeTickSpacingDecrease)
 }
 
-var _ govtypesv1.Content = &TickSpacingDecreaseProposal{}
+var (
+	_ govtypesv1.Content = &CreateConcentratedLiquidityPoolsProposal{}
+	_ govtypesv1.Content = &TickSpacingDecreaseProposal{}
+)
+
+// CreateConcentratedLiquidityPoolsProposal implements govtypesv1.Content only so
+// that historical proposals holding it can be unpacked by x/gov queries and
+// genesis export. Its handler was removed in #9026: ValidateBasic always fails,
+// its proposal type is not registered, and the concentrated liquidity gov
+// handler has no case for it, so it can no longer be submitted or executed.
+
+// GetTitle gets the title of the proposal.
+func (p *CreateConcentratedLiquidityPoolsProposal) GetTitle() string { return p.Title }
+
+// GetDescription gets the description of the proposal.
+func (p *CreateConcentratedLiquidityPoolsProposal) GetDescription() string { return p.Description }
+
+// ProposalRoute returns the router key the proposal used while it was supported.
+func (p *CreateConcentratedLiquidityPoolsProposal) ProposalRoute() string { return RouterKey }
+
+// ProposalType returns the type the proposal reported while it was supported.
+func (p *CreateConcentratedLiquidityPoolsProposal) ProposalType() string {
+	return ProposalTypeCreateConcentratedLiquidityPool
+}
+
+// ValidateBasic always fails: the proposal can no longer be submitted.
+func (p *CreateConcentratedLiquidityPoolsProposal) ValidateBasic() error {
+	return ErrCreateConcentratedLiquidityPoolsProposalRemoved
+}
 
 // String returns a string containing the pool incentives proposal.
 func (p CreateConcentratedLiquidityPoolsProposal) String() string {
