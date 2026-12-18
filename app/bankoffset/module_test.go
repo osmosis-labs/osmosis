@@ -1,6 +1,8 @@
 package bankoffset_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -122,6 +124,38 @@ func (s *BankOffsetTestSuite) TestQueriesMatchFork() {
 	balance, err := client.Balance(routerCtx, &banktypes.QueryBalanceRequest{Address: s.TestAccs[0].String(), Denom: "aaa"})
 	s.Require().NoError(err)
 	s.Require().Equal(sdk.NewInt64Coin("aaa", 1_000_000_000), *balance.Balance)
+}
+
+// TestQueryServerOverridesSupplyWithoutDelegating ensures TotalSupply and SupplyOf are handled
+// by bankoffset.QueryServer itself rather than delegated to the embedded bank query server.
+func (s *BankOffsetTestSuite) TestQueryServerOverridesSupplyWithoutDelegating() {
+	s.Setup()
+	s.fundSupply()
+	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, "aaa", math.NewInt(-400_000_000))
+	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, "zzz", math.NewInt(-1_000_000_000))
+
+	qs := bankoffset.NewQueryServer(failingSupplyQueryServer{QueryServer: s.App.BankKeeper}, s.App.SupplyOffsetKeeper)
+
+	supplyOfResp, err := qs.SupplyOf(s.Ctx, &banktypes.QuerySupplyOfRequest{Denom: "aaa"})
+	s.Require().NoError(err)
+	s.Require().Equal(sdk.NewInt64Coin("aaa", 600_000_000), supplyOfResp.Amount)
+
+	totalResp, err := qs.TotalSupply(s.Ctx, &banktypes.QueryTotalSupplyRequest{})
+	s.Require().NoError(err)
+	s.Require().Equal(math.NewInt(600_000_000), totalResp.Supply.AmountOf("aaa"))
+	s.Require().True(totalResp.Supply.AmountOf("zzz").IsZero())
+}
+
+type failingSupplyQueryServer struct {
+	banktypes.QueryServer
+}
+
+func (failingSupplyQueryServer) TotalSupply(context.Context, *banktypes.QueryTotalSupplyRequest) (*banktypes.QueryTotalSupplyResponse, error) {
+	return nil, errors.New("unexpected delegation to embedded TotalSupply")
+}
+
+func (failingSupplyQueryServer) SupplyOf(context.Context, *banktypes.QuerySupplyOfRequest) (*banktypes.QuerySupplyOfResponse, error) {
+	return nil, errors.New("unexpected delegation to embedded SupplyOf")
 }
 
 // TestMsgServerStillRegistered sends a MsgSend through the app's message router.

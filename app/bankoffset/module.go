@@ -9,29 +9,40 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"cosmossdk.io/core/appmodule"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	"github.com/cosmos/cosmos-sdk/x/bank"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 )
 
 // bankQueryService is the full name of the bank query service.
 const bankQueryService = "cosmos.bank.v1beta1.Query"
 
+// BankModule is the interface implemented by x/bank's AppModule and any wrapper around it.
+type BankModule interface {
+	appmodule.AppModule
+	module.AppModuleBasic
+	module.AppModuleSimulation
+	module.HasGenesis
+	module.HasConsensusVersion
+	module.HasInvariants
+	module.HasServices
+}
+
 // AppModule is the bank module with the TotalSupply and SupplyOf queries reporting supply with
 // offsets. Every other method, including the msg service, the other queries, migrations,
 // genesis and invariants, is the embedded module's.
 type AppModule struct {
-	bank.AppModule
+	BankModule
 	keeper *Keeper
 }
 
-// NewAppModule wraps a bank AppModule that was built with keeper's bank keeper.
-func NewAppModule(module bank.AppModule, keeper *Keeper) AppModule {
-	if keeper == nil {
-		panic("bankoffset: nil keeper")
+// NewAppModule wraps a bank AppModule (or wrapper around it) that was built with keeper's bank keeper.
+func NewAppModule(bankModule BankModule, keeper *Keeper) AppModule {
+	if bankModule == nil || keeper == nil {
+		panic("bankoffset: nil bank module or keeper")
 	}
-	return AppModule{AppModule: module, keeper: keeper}
+	return AppModule{BankModule: bankModule, keeper: keeper}
 }
 
 // RegisterServices registers the bank module's services, with its query server wrapped so that
@@ -39,7 +50,7 @@ func NewAppModule(module bank.AppModule, keeper *Keeper) AppModule {
 // itself, so its msg server and migrations stay exactly as upstream defines them.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
 	queryServer := &overridingQueryServer{Server: cfg.QueryServer(), keeper: am.keeper}
-	am.AppModule.RegisterServices(configurator{Configurator: cfg, queryServer: queryServer})
+	am.BankModule.RegisterServices(configurator{Configurator: cfg, queryServer: queryServer})
 	if !queryServer.overridden {
 		panic(fmt.Sprintf("bankoffset: the bank module did not register %s on the query server", bankQueryService))
 	}

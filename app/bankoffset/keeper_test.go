@@ -130,7 +130,7 @@ func (s *BankOffsetTestSuite) TestPaginationPanicsLikeFork() {
 // restrictions and hooks set on it apply to mint and superfluid, which use this keeper.
 func (s *BankOffsetTestSuite) TestKeeperSharesBankKeeper() {
 	s.Setup()
-	s.Require().Same(s.App.BankKeeper, s.App.SupplyOffsetKeeper.BaseKeeper)
+	s.Require().Same(s.App.BankKeeper, s.App.SupplyOffsetKeeper.Keeper)
 }
 
 // fundSupply mints the supplied denoms, giving each a supply of 1_000_000_000 next to the

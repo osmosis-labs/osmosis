@@ -30,21 +30,21 @@ import (
 // is state machine breaking.
 var SupplyOffsetKey = collections.NewPrefix(88)
 
-// Keeper is the bank keeper with supply offsets. It embeds the app's bank keeper by pointer, so
-// send restrictions and hooks set on the bank keeper apply to it too, and adds the offset
+// Keeper is the bank keeper with supply offsets. It embeds the app's bank keeper interface, so
+// send restrictions and hooks wired on the bank keeper apply to it too, and adds the offset
 // methods. On the fork these shadow the bank keeper's own offset methods, with identical
 // behaviour.
 type Keeper struct {
-	*bankkeeper.BaseKeeper
+	bankkeeper.Keeper
 	storeService corestore.KVStoreService
 }
 
 // NewKeeper returns a Keeper for bank, which must use storeService as its store.
-func NewKeeper(bank *bankkeeper.BaseKeeper, storeService corestore.KVStoreService) *Keeper {
+func NewKeeper(bank bankkeeper.Keeper, storeService corestore.KVStoreService) *Keeper {
 	if bank == nil || storeService == nil {
 		panic("bankoffset: nil bank keeper or store service")
 	}
-	return &Keeper{BaseKeeper: bank, storeService: storeService}
+	return &Keeper{Keeper: bank, storeService: storeService}
 }
 
 func (k Keeper) offsetStore(ctx context.Context) prefix.Store {
