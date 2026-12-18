@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+* [#9906](https://github.com/osmosis-labs/osmosis/pull/9906) refactor: the x/tokenfactory `BlockBeforeSend` and `TrackBeforeSend` hooks are called by `app/bankmodule`, which wraps the bank keeper and module, instead of through the cosmos-sdk fork's bank hooks (`SetHooks`, `NewMultiBankHooks`), which stay unset. The hooks run at the same points and in the same order as before: before the sender is debited, `TrackBeforeSend` only for module to module sends, and also for delegations. A test runs every bank method that moves coins, and `MsgSend` and `MsgMultiSend`, with the fork's hooks and with the wrapper on the same state, and requires identical errors, gas used (also at gas limits that run out of gas), events and store writes. API breaking for Go importers: `AppKeepers.BankKeeper` is a `*bankmodule.Keeper`, and `wasmbinding` and `x/ibc-rate-limit` take a `bankkeeper.Keeper`. No state machine change.
+
 ## v33.0.0
 
 * [#9898](https://github.com/osmosis-labs/osmosis/pull/9898) chore: update the Go module path and imports to `github.com/osmosis-labs/osmosis/v33` and regenerate the protobuf files. API breaking for Go importers. No state machine change.
