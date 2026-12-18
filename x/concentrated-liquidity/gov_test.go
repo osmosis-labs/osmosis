@@ -119,6 +119,23 @@ func (s *KeeperTestSuite) TestHistoricalCreateCLPoolsProposalQueries() {
 	s.Require().Len(reversed, 2)
 	s.Require().Equal(clID, reversed[1].Id)
 
+	// Reverse key pagination resumes directly on the CL proposal, and non-zero
+	// offset pagination also decodes it.
+	revFirst, revPageRes := paginate(&query.PageRequest{Reverse: true, Limit: 1})
+	s.Require().Len(revFirst, 1)
+	s.Require().Equal(textID, revFirst[0].Id)
+	s.Require().NotNil(revPageRes.NextKey)
+
+	revSecond, _ := paginate(&query.PageRequest{Key: revPageRes.NextKey, Reverse: true, Limit: 1})
+	s.Require().Len(revSecond, 1)
+	s.Require().Equal(clID, revSecond[0].Id)
+	s.requireLegacyContent(revSecond, 0, clContent)
+
+	offsetPage, _ := paginate(&query.PageRequest{Reverse: true, Offset: 1, Limit: 1})
+	s.Require().Len(offsetPage, 1)
+	s.Require().Equal(clID, offsetPage[0].Id)
+	s.requireLegacyContent(offsetPage, 0, clContent)
+
 	// A predicate that reads the messages, as gov's own filters do, also works.
 	onlyLegacyCL := func(_ uint64, p govv1.Proposal) (bool, error) {
 		execMsg, ok := p.Messages[0].GetCachedValue().(*govv1.MsgExecLegacyContent)

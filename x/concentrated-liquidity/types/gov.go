@@ -37,7 +37,8 @@ var (
 // that historical proposals holding it can be unpacked by x/gov queries and
 // genesis export. Its handler was removed in #9026: ValidateBasic always fails,
 // its proposal type is not registered, and the concentrated liquidity gov
-// handler has no case for it, so it can no longer be submitted or executed.
+// handler has no case for it, so direct submission is rejected and it can never
+// be executed.
 
 // GetTitle gets the title of the proposal.
 func (p *CreateConcentratedLiquidityPoolsProposal) GetTitle() string { return p.Title }
@@ -53,7 +54,7 @@ func (p *CreateConcentratedLiquidityPoolsProposal) ProposalType() string {
 	return ProposalTypeCreateConcentratedLiquidityPool
 }
 
-// ValidateBasic always fails: the proposal can no longer be submitted.
+// ValidateBasic always fails: direct submission of the proposal is rejected.
 func (p *CreateConcentratedLiquidityPoolsProposal) ValidateBasic() error {
 	return ErrCreateConcentratedLiquidityPoolsProposalRemoved
 }

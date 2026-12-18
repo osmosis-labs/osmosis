@@ -36,61 +36,64 @@ import (
 // DenomPairTakerFeeProposal) could never be submitted, so no stored proposal
 // holds them and they are not listed.
 func TestHistoricalGovContentTypesDecode(t *testing.T) {
-	historicalContent := []gogoproto.Message{
+	historicalContent := []struct {
+		typeURL string
+		content gogoproto.Message
+	}{
 		// cosmos-sdk
-		&govv1beta1.TextProposal{},
-		&paramproposal.ParameterChangeProposal{},
-		&upgradetypes.SoftwareUpgradeProposal{},
-		&upgradetypes.CancelSoftwareUpgradeProposal{},
-		&distrtypes.CommunityPoolSpendProposal{},
+		{"/cosmos.gov.v1beta1.TextProposal", &govv1beta1.TextProposal{}},
+		{"/cosmos.params.v1beta1.ParameterChangeProposal", &paramproposal.ParameterChangeProposal{}},
+		{"/cosmos.upgrade.v1beta1.SoftwareUpgradeProposal", &upgradetypes.SoftwareUpgradeProposal{}},
+		{"/cosmos.upgrade.v1beta1.CancelSoftwareUpgradeProposal", &upgradetypes.CancelSoftwareUpgradeProposal{}},
+		{"/cosmos.distribution.v1beta1.CommunityPoolSpendProposal", &distrtypes.CommunityPoolSpendProposal{}},
 		// ibc-go
-		&ibcclienttypes.ClientUpdateProposal{},
-		&ibcclienttypes.UpgradeProposal{},
+		{"/ibc.core.client.v1.ClientUpdateProposal", &ibcclienttypes.ClientUpdateProposal{}},
+		{"/ibc.core.client.v1.UpgradeProposal", &ibcclienttypes.UpgradeProposal{}},
 		// wasmd
-		&wasmtypes.StoreCodeProposal{},
-		&wasmtypes.InstantiateContractProposal{},
-		&wasmtypes.InstantiateContract2Proposal{},
-		&wasmtypes.MigrateContractProposal{},
-		&wasmtypes.SudoContractProposal{},
-		&wasmtypes.ExecuteContractProposal{},
-		&wasmtypes.UpdateAdminProposal{},
-		&wasmtypes.ClearAdminProposal{},
-		&wasmtypes.PinCodesProposal{},
-		&wasmtypes.UnpinCodesProposal{},
-		&wasmtypes.UpdateInstantiateConfigProposal{},
-		&wasmtypes.StoreAndInstantiateContractProposal{},
+		{"/cosmwasm.wasm.v1.StoreCodeProposal", &wasmtypes.StoreCodeProposal{}},
+		{"/cosmwasm.wasm.v1.InstantiateContractProposal", &wasmtypes.InstantiateContractProposal{}},
+		{"/cosmwasm.wasm.v1.InstantiateContract2Proposal", &wasmtypes.InstantiateContract2Proposal{}},
+		{"/cosmwasm.wasm.v1.MigrateContractProposal", &wasmtypes.MigrateContractProposal{}},
+		{"/cosmwasm.wasm.v1.SudoContractProposal", &wasmtypes.SudoContractProposal{}},
+		{"/cosmwasm.wasm.v1.ExecuteContractProposal", &wasmtypes.ExecuteContractProposal{}},
+		{"/cosmwasm.wasm.v1.UpdateAdminProposal", &wasmtypes.UpdateAdminProposal{}},
+		{"/cosmwasm.wasm.v1.ClearAdminProposal", &wasmtypes.ClearAdminProposal{}},
+		{"/cosmwasm.wasm.v1.PinCodesProposal", &wasmtypes.PinCodesProposal{}},
+		{"/cosmwasm.wasm.v1.UnpinCodesProposal", &wasmtypes.UnpinCodesProposal{}},
+		{"/cosmwasm.wasm.v1.UpdateInstantiateConfigProposal", &wasmtypes.UpdateInstantiateConfigProposal{}},
+		{"/cosmwasm.wasm.v1.StoreAndInstantiateContractProposal", &wasmtypes.StoreAndInstantiateContractProposal{}},
 		// osmosis
-		&concentratedliquiditytypes.CreateConcentratedLiquidityPoolsProposal{},
-		&concentratedliquiditytypes.TickSpacingDecreaseProposal{},
-		&cosmwasmpooltypes.UploadCosmWasmPoolCodeAndWhiteListProposal{},
-		&cosmwasmpooltypes.MigratePoolContractsProposal{},
-		&gammtypes.UpdateMigrationRecordsProposal{},
-		&gammtypes.ReplaceMigrationRecordsProposal{},
-		&gammtypes.CreateConcentratedLiquidityPoolsAndLinktoCFMMProposal{},
-		&gammtypes.SetScalingFactorControllerProposal{},
-		&incentivestypes.CreateGroupsProposal{},
-		&poolincentivestypes.UpdatePoolIncentivesProposal{},
-		&protorevtypes.SetProtoRevEnabledProposal{},
-		&protorevtypes.SetProtoRevAdminAccountProposal{},
-		&superfluidtypes.SetSuperfluidAssetsProposal{},
-		&superfluidtypes.RemoveSuperfluidAssetsProposal{},
-		&superfluidtypes.UpdateUnpoolWhiteListProposal{},
-		&txfeestypes.UpdateFeeTokenProposal{},
+		{"/osmosis.concentratedliquidity.v1beta1.CreateConcentratedLiquidityPoolsProposal", &concentratedliquiditytypes.CreateConcentratedLiquidityPoolsProposal{}},
+		{"/osmosis.concentratedliquidity.v1beta1.TickSpacingDecreaseProposal", &concentratedliquiditytypes.TickSpacingDecreaseProposal{}},
+		{"/osmosis.cosmwasmpool.v1beta1.UploadCosmWasmPoolCodeAndWhiteListProposal", &cosmwasmpooltypes.UploadCosmWasmPoolCodeAndWhiteListProposal{}},
+		{"/osmosis.cosmwasmpool.v1beta1.MigratePoolContractsProposal", &cosmwasmpooltypes.MigratePoolContractsProposal{}},
+		{"/osmosis.gamm.v1beta1.UpdateMigrationRecordsProposal", &gammtypes.UpdateMigrationRecordsProposal{}},
+		{"/osmosis.gamm.v1beta1.ReplaceMigrationRecordsProposal", &gammtypes.ReplaceMigrationRecordsProposal{}},
+		{"/osmosis.gamm.v1beta1.CreateConcentratedLiquidityPoolsAndLinktoCFMMProposal", &gammtypes.CreateConcentratedLiquidityPoolsAndLinktoCFMMProposal{}},
+		{"/osmosis.gamm.v1beta1.SetScalingFactorControllerProposal", &gammtypes.SetScalingFactorControllerProposal{}},
+		{"/osmosis.incentives.CreateGroupsProposal", &incentivestypes.CreateGroupsProposal{}},
+		{"/osmosis.poolincentives.v1beta1.UpdatePoolIncentivesProposal", &poolincentivestypes.UpdatePoolIncentivesProposal{}},
+		{"/osmosis.protorev.v1beta1.SetProtoRevEnabledProposal", &protorevtypes.SetProtoRevEnabledProposal{}},
+		{"/osmosis.protorev.v1beta1.SetProtoRevAdminAccountProposal", &protorevtypes.SetProtoRevAdminAccountProposal{}},
+		{"/osmosis.superfluid.v1beta1.SetSuperfluidAssetsProposal", &superfluidtypes.SetSuperfluidAssetsProposal{}},
+		{"/osmosis.superfluid.v1beta1.RemoveSuperfluidAssetsProposal", &superfluidtypes.RemoveSuperfluidAssetsProposal{}},
+		{"/osmosis.superfluid.v1beta1.UpdateUnpoolWhiteListProposal", &superfluidtypes.UpdateUnpoolWhiteListProposal{}},
+		{"/osmosis.txfees.v1beta1.UpdateFeeTokenProposal", &txfeestypes.UpdateFeeTokenProposal{}},
 	}
 
 	registry := GetEncodingConfig().InterfaceRegistry
-	for _, content := range historicalContent {
-		typeURL := sdk.MsgTypeURL(content)
-		t.Run(typeURL, func(t *testing.T) {
-			bz, err := gogoproto.Marshal(content)
+	for _, tc := range historicalContent {
+		t.Run(tc.typeURL, func(t *testing.T) {
+			require.Equal(t, tc.typeURL, sdk.MsgTypeURL(tc.content))
+			bz, err := gogoproto.Marshal(tc.content)
 			require.NoError(t, err)
 			// Built by hand so that no cached value short-circuits the lookup,
 			// as when the Any is read back from the store.
-			stored := &codectypes.Any{TypeUrl: typeURL, Value: bz}
+			stored := &codectypes.Any{TypeUrl: tc.typeURL, Value: bz}
 
 			var unpacked govv1beta1.Content
 			require.NoError(t, registry.UnpackAny(stored, &unpacked))
-			require.IsType(t, content, unpacked)
+			require.IsType(t, tc.content, unpacked)
 		})
 	}
 }
