@@ -22,12 +22,26 @@ import (
 )
 
 // TestModuleManagerUsesWrapper guards against the app wiring the plain bank module back in, which
-// would serve TotalSupply and SupplyOf without offsets once the fork is dropped.
+// would serve TotalSupply and SupplyOf without offsets once the fork is dropped, and checks that
+// the wrapper preserves the bank module's CLI tx commands and AutoCLI options.
 func (s *BankOffsetTestSuite) TestModuleManagerUsesWrapper() {
 	s.Setup()
 	mm := s.App.ModuleManager()
-	_, ok := mm.Modules[banktypes.ModuleName].(bankoffset.AppModule)
+	wrapped, ok := mm.Modules[banktypes.ModuleName].(bankoffset.AppModule)
 	s.Require().True(ok, "bank module is %T", mm.Modules[banktypes.ModuleName])
+
+	plain := bank.NewAppModule(s.App.AppCodec(), *s.App.BankKeeper, s.App.AccountKeeper, s.App.GetSubspace(banktypes.ModuleName))
+	s.Require().Equal(plain.AutoCLIOptions(), wrapped.AutoCLIOptions())
+	s.Require().Equal(plain.QuerierRoute(), wrapped.QuerierRoute())
+
+	txCmd := wrapped.GetTxCmd()
+	s.Require().NotNil(txCmd)
+	sendCmd, _, err := txCmd.Find([]string{"send"})
+	s.Require().NoError(err)
+	s.Require().Equal("send", sendCmd.Name())
+	multiSendCmd, _, err := txCmd.Find([]string{"multi-send"})
+	s.Require().NoError(err)
+	s.Require().Equal("multi-send", multiSendCmd.Name())
 }
 
 // TestRegisterServicesMatchesBank requires the wrapper to register the same msg and query services

@@ -5,10 +5,12 @@ import (
 	"fmt"
 
 	gogogrpc "github.com/cosmos/gogoproto/grpc"
+	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	autocliv1 "cosmossdk.io/api/cosmos/autocli/v1"
 	"cosmossdk.io/core/appmodule"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
@@ -19,6 +21,8 @@ import (
 const bankQueryService = "cosmos.bank.v1beta1.Query"
 
 // BankModule is the interface implemented by x/bank's AppModule and any wrapper around it.
+// It preserves all optional SDK module methods (AutoCLIOptions, GetTxCmd, QuerierRoute,
+// ProposalMsgs) so wrapping bank.AppModule never hides CLI commands or query/sim wiring.
 type BankModule interface {
 	appmodule.AppModule
 	module.AppModuleBasic
@@ -26,7 +30,11 @@ type BankModule interface {
 	module.HasGenesis
 	module.HasConsensusVersion
 	module.HasInvariants
+	module.HasProposalMsgs
 	module.HasServices
+	AutoCLIOptions() *autocliv1.ModuleOptions
+	GetTxCmd() *cobra.Command
+	QuerierRoute() string
 }
 
 // AppModule is the bank module with the TotalSupply and SupplyOf queries reporting supply with
