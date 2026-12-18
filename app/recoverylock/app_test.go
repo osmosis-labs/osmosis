@@ -705,9 +705,16 @@ func TestBypassCallSites(t *testing.T) {
 		"github.com/cosmos/cosmos-sdk/x/staking/types/expected_keepers.go DelegateCoinsFromAccountToModule": 1,
 		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoins":            1,
 		// attacker freeze staking guard: same wrapper pattern as sdk50.StakingBank
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                               2,
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":            3,
-		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule":    3,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                            2,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":         3,
+		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule": 3,
+		// bank keeper wrapper calling the x/tokenfactory BeforeSend hooks: each method runs
+		// the hooks and then the same cosmos-sdk bank method, so no new path skips the send
+		// restriction or the staking guards (which wrap this keeper).
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoins":                                   8,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoinsFromAccountToModule":                3,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go SendManyCoins":                                   7,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go SendCoinsFromModuleToManyAccounts":               5,
 		"github.com/osmosis-labs/osmosis/v33/x/incentives/keeper/distribute.go SendCoinsFromModuleToManyAccounts":      1,
 		"github.com/osmosis-labs/osmosis/v33/x/incentives/types/expected_keepers.go SendCoinsFromModuleToManyAccounts": 1,
 	}

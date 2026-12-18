@@ -2,6 +2,7 @@ package keepers
 
 import (
 	"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze"
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50"
 
@@ -179,7 +180,7 @@ type AppKeepers struct {
 
 	// "Normal" keepers
 	AccountKeeper                *authkeeper.AccountKeeper
-	BankKeeper                   *bankkeeper.BaseKeeper
+	BankKeeper                   *bankmodule.Keeper
 	RecoveryLock                 *sdk50.Lock
 	AttackerFreeze               *attackerfreeze.Freeze
 	AuthzKeeper                  *authzkeeper.Keeper
@@ -269,7 +270,9 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		bApp.Logger(),
 	)
-	appKeepers.BankKeeper = &bankKeeper
+	// The x/tokenfactory BeforeSend hooks are called by this wrapper (set in SetupHooks), not by
+	// the cosmos-sdk fork's bank hooks, which stay unset.
+	appKeepers.BankKeeper = bankmodule.NewKeeper(bankKeeper, appKeepers.AccountKeeper)
 
 	// Recovery lock: built right after the bank keeper because the staking
 	// keeper and the message routers below need it. The distribution keeper is
@@ -909,11 +912,7 @@ func (appKeepers *AppKeepers) SetupHooks() {
 	// e.g. *app.StakingKeeper doesn't appear
 
 	// Recall that SetHooks is a mutative call.
-	appKeepers.BankKeeper.SetHooks(
-		banktypes.NewMultiBankHooks(
-			appKeepers.TokenFactoryKeeper.Hooks(),
-		),
-	)
+	appKeepers.BankKeeper.SetBeforeSendHooks(appKeepers.TokenFactoryKeeper.Hooks())
 
 	appKeepers.StakingKeeper.SetHooks(
 		stakingtypes.NewMultiStakingHooks(
