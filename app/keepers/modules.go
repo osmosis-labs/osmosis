@@ -55,8 +55,6 @@ import (
 	poolmanagerclient "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client"
 	poolmanager "github.com/osmosis-labs/osmosis/v33/x/poolmanager/module"
 	"github.com/osmosis-labs/osmosis/v33/x/protorev"
-	superfluid "github.com/osmosis-labs/osmosis/v33/x/superfluid"
-	superfluidclient "github.com/osmosis-labs/osmosis/v33/x/superfluid/client"
 	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory"
 	"github.com/osmosis-labs/osmosis/v33/x/twap/twapmodule"
 	"github.com/osmosis-labs/osmosis/v33/x/txfees"
@@ -79,9 +77,6 @@ var AppModuleBasics = module.NewBasicManager(
 	gov.NewAppModuleBasic(
 		[]govclient.ProposalHandler{
 			paramsclient.ProposalHandler,
-			superfluidclient.SetSuperfluidAssetsProposalHandler,
-			superfluidclient.RemoveSuperfluidAssetsProposalHandler,
-			superfluidclient.UpdateUnpoolWhitelistProposalHandler,
 			gammclient.ReplaceMigrationRecordsProposalHandler,
 			gammclient.UpdateMigrationRecordsProposalHandler,
 			gammclient.CreateCLPoolAndLinkToCFMMProposalHandler,
@@ -113,7 +108,6 @@ var AppModuleBasics = module.NewBasicManager(
 	lockup.AppModuleBasic{},
 	poolincentives.AppModuleBasic{},
 	epochs.AppModuleBasic{},
-	superfluid.AppModuleBasic{},
 	tokenfactory.AppModuleBasic{},
 	valsetprefmodule.AppModuleBasic{},
 	wasm.AppModuleBasic{},

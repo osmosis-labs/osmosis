@@ -11,52 +11,51 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 	gammmigration "github.com/osmosis-labs/osmosis/v33/x/gamm/types/migration"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 
 	"cosmossdk.io/store/prefix"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
 // MigrateUnlockedPositionFromBalancerToConcentrated migrates unlocked lp tokens from a balancer pool to a concentrated liquidity pool.
-// Fails if the lp tokens are locked (must instead utilize UnlockAndMigrate function in the superfluid module)
+// Fails if the lp tokens are locked: locked lp tokens are held by x/lockup and must be unlocked first.
 func (k Keeper) MigrateUnlockedPositionFromBalancerToConcentrated(ctx sdk.Context,
 	sender sdk.AccAddress, sharesToMigrate sdk.Coin,
 	tokenOutMins sdk.Coins,
-) (cltypes.CreateFullRangePositionData, superfluidtypes.MigrationPoolIDs, error) {
+) (cltypes.CreateFullRangePositionData, types.MigrationPoolIDs, error) {
 	// Get the balancer poolId by parsing the gamm share denom.
 	poolIdLeaving, err := types.GetPoolIdFromShareDenom(sharesToMigrate.Denom)
 	if err != nil {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, err
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, err
 	}
 
 	// Find the governance sanctioned link between the balancer pool and a concentrated pool.
 	poolIdEntering, err := k.GetLinkedConcentratedPoolID(ctx, poolIdLeaving)
 	if err != nil {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, err
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, err
 	}
 
 	// Get the concentrated pool from the message and type cast it to ConcentratedPoolExtension.
 	concentratedPool, err := k.concentratedLiquidityKeeper.GetConcentratedPoolById(ctx, poolIdEntering)
 	if err != nil {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, err
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, err
 	}
 
 	// Exit the balancer pool position.
 	exitCoins, err := k.ExitPool(ctx, sender, poolIdLeaving, sharesToMigrate.Amount, tokenOutMins)
 	if err != nil {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, err
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, err
 	}
 	// Defense in depth, ensuring we are returning exactly two coins.
 	if len(exitCoins) != 2 {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, fmt.Errorf("Balancer pool must have exactly two tokens")
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, fmt.Errorf("Balancer pool must have exactly two tokens")
 	}
 
 	// Create a full range (min to max tick) concentrated liquidity position.
 	positionData, err := k.concentratedLiquidityKeeper.CreateFullRangePosition(ctx, concentratedPool.GetId(), sender, exitCoins)
 	if err != nil {
-		return cltypes.CreateFullRangePositionData{}, superfluidtypes.MigrationPoolIDs{}, err
+		return cltypes.CreateFullRangePositionData{}, types.MigrationPoolIDs{}, err
 	}
-	return positionData, superfluidtypes.MigrationPoolIDs{
+	return positionData, types.MigrationPoolIDs{
 		LeavingID:  poolIdLeaving,
 		EnteringID: poolIdEntering,
 	}, nil

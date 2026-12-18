@@ -17,7 +17,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govtypesv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
@@ -29,7 +28,6 @@ import (
 	poolmanagerqueryproto "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client/queryproto"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 	protorevtypes "github.com/osmosis-labs/osmosis/v33/x/protorev/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	twapqueryproto "github.com/osmosis-labs/osmosis/v33/x/twap/client/queryproto"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 )
@@ -495,26 +493,6 @@ func (n *NodeConfig) QueryPropStatus(proposalNumber int) (string, error) {
 	return proposalStatus.String(), nil
 }
 
-func (n *NodeConfig) QueryIntermediaryAccount(denom string, valAddr string) (int, error) {
-	intAccount := superfluidtypes.GetSuperfluidIntermediaryAccountAddr(denom, valAddr)
-	path := fmt.Sprintf(
-		"cosmos/staking/v1beta1/validators/%s/delegations/%s",
-		valAddr, intAccount,
-	)
-
-	bz, err := n.QueryGRPCGateway(path)
-	require.NoError(n.t, err)
-
-	var stakingResp stakingtypes.QueryDelegationResponse
-	err = util.Cdc.UnmarshalJSON(bz, &stakingResp)
-	require.NoError(n.t, err)
-
-	intAccBalance := stakingResp.DelegationResponse.Balance.Amount.String()
-	intAccountBalance, err := strconv.Atoi(intAccBalance)
-	require.NoError(n.t, err)
-	return intAccountBalance, err
-}
-
 func (n *NodeConfig) QueryCurrentEpoch(identifier string) int64 {
 	path := "osmosis/epochs/v1beta1/current_epoch"
 
@@ -660,20 +638,6 @@ func (n *NodeConfig) QueryListSnapshots() ([]*tmabcitypes.Snapshot, error) {
 	}
 
 	return listSnapshots.Snapshots, nil
-}
-
-// QueryAllSuperfluidAssets returns all authorized superfluid assets.
-func (n *NodeConfig) QueryAllSuperfluidAssets() []superfluidtypes.SuperfluidAsset {
-	path := "/osmosis/superfluid/v1beta1/all_assets"
-
-	bz, err := n.QueryGRPCGateway(path)
-	require.NoError(n.t, err)
-
-	//nolint:staticcheck
-	var response superfluidtypes.AllAssetsResponse
-	err = util.Cdc.UnmarshalJSON(bz, &response)
-	require.NoError(n.t, err)
-	return response.Assets
 }
 
 func (n *NodeConfig) QueryCommunityPoolModuleAccount() string {

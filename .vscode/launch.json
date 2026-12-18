@@ -235,20 +235,6 @@
             ],
         },
         {
-            "name": "x/superfluid",
-            "type": "go",
-            "request": "launch",
-            "mode": "test",
-            "program": "${workspaceFolder}/x/superfluid",
-            "args": [
-                "-test.timeout",
-                "30m",
-                "-test.run",
-                "TestKeeperTestSuite/TestYourName",
-                "-test.v"
-            ],
-        },
-        {
             "name": "x/tokenfactory",
             "type": "go",
             "request": "launch",

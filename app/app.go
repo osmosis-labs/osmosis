@@ -142,6 +142,7 @@ import (
 	v31 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v31"
 	v32 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v32"
 	v33 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v33"
+	v34 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v34"
 	v4 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v4"
 	v5 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v5"
 	v6 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v6"
@@ -163,7 +164,6 @@ import (
 	gammclient "github.com/osmosis-labs/osmosis/v33/x/gamm/client"
 	incentivesclient "github.com/osmosis-labs/osmosis/v33/x/incentives/client"
 	poolmanagerclient "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client"
-	superfluidclient "github.com/osmosis-labs/osmosis/v33/x/superfluid/client"
 	txfeesclient "github.com/osmosis-labs/osmosis/v33/x/txfees/client"
 )
 
@@ -184,7 +184,7 @@ var (
 
 	_ runtime.AppI = (*OsmosisApp)(nil)
 
-	Upgrades = []upgrades.Upgrade{v4.Upgrade, v5.Upgrade, v7.Upgrade, v9.Upgrade, v11.Upgrade, v12.Upgrade, v13.Upgrade, v14.Upgrade, v15.Upgrade, v16.Upgrade, v17.Upgrade, v18.Upgrade, v19.Upgrade, v20.Upgrade, v21.Upgrade, v22.Upgrade, v23.Upgrade, v24.Upgrade, v25.Upgrade, v26.Upgrade, v27.Upgrade, v28.Upgrade, v29.Upgrade, v30.Upgrade, v31.Upgrade, v32.Upgrade, v33.Upgrade}
+	Upgrades = []upgrades.Upgrade{v4.Upgrade, v5.Upgrade, v7.Upgrade, v9.Upgrade, v11.Upgrade, v12.Upgrade, v13.Upgrade, v14.Upgrade, v15.Upgrade, v16.Upgrade, v17.Upgrade, v18.Upgrade, v19.Upgrade, v20.Upgrade, v21.Upgrade, v22.Upgrade, v23.Upgrade, v24.Upgrade, v25.Upgrade, v26.Upgrade, v27.Upgrade, v28.Upgrade, v29.Upgrade, v30.Upgrade, v31.Upgrade, v32.Upgrade, v33.Upgrade, v34.Upgrade}
 	Forks    = []upgrades.Fork{v3.Fork, v6.Fork, v8.Fork, v10.Fork}
 
 	// rpcAddressConfigName is the name of the config key that holds the RPC address.
@@ -516,9 +516,6 @@ func NewOsmosisApp(
 			"gov": gov.NewAppModuleBasic(
 				[]govclient.ProposalHandler{
 					paramsclient.ProposalHandler,
-					superfluidclient.SetSuperfluidAssetsProposalHandler,
-					superfluidclient.RemoveSuperfluidAssetsProposalHandler,
-					superfluidclient.UpdateUnpoolWhitelistProposalHandler,
 					gammclient.ReplaceMigrationRecordsProposalHandler,
 					gammclient.UpdateMigrationRecordsProposalHandler,
 					gammclient.CreateCLPoolAndLinkToCFMMProposalHandler,

@@ -21,7 +21,7 @@ import (
 
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
+	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 const (
@@ -45,13 +45,13 @@ func TestUpgradeTestSuite(t *testing.T) {
 	suite.Run(t, new(UpgradeTestSuite))
 }
 
+// TestUpgrade checks that v18 clears the accumulation store of a superfluid synthetic lock and that
+// v19 rebuilds it. x/superfluid was removed in v34, so the synthetic lock that superfluid delegation
+// created is created directly in x/lockup.
 func (s *UpgradeTestSuite) TestUpgrade() {
-	initialTokenBonded := sdk.DefaultPowerReduction
 	s.SetupTest()
 
-	// prepare superfluid delegation
-	superfluidVal, lockDenom := s.setupSuperfluidDelegation()
-	delegationBeforeV18Upgrade, _ := s.App.StakingKeeper.GetValidator(s.Ctx, superfluidVal)
+	synthDenom := s.setupSyntheticLock()
 
 	// run an epoch
 	s.Ctx = s.Ctx.WithBlockTime(s.Ctx.BlockTime().Add(time.Hour * 24))
@@ -60,8 +60,8 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 		s.Require().NoError(err)
 	})
 
-	synthLockedPreV18, err := s.App.SuperfluidKeeper.GetTotalSyntheticAssetsLocked(s.Ctx, stakingSyntheticDenom(lockDenom, superfluidVal.String()))
-	s.Require().NoError(err)
+	synthLockedPreV18 := s.totalSyntheticAssetsLocked(synthDenom)
+	s.Require().True(synthLockedPreV18.Equal(stakeAmt))
 
 	// run v18 upgrade
 	// by doing this, we should be having incorrect state of superfluid staking accumulator
@@ -76,14 +76,7 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 
 	// broken states (current status):
 	// synth lock accumulator is set to 0
-	totalSynthLocked, err := s.App.SuperfluidKeeper.GetTotalSyntheticAssetsLocked(s.Ctx, stakingSyntheticDenom(lockDenom, superfluidVal.String()))
-	s.Require().NoError(err)
-	s.Require().True(totalSynthLocked.Equal(osmomath.ZeroInt()))
-
-	// superfluid delegated tokens have been undelegated from validator,
-	// only have the initial bonded amount present
-	delegationAfterV18Upgrade, _ := s.App.StakingKeeper.GetValidator(s.Ctx, superfluidVal)
-	s.Require().True(delegationAfterV18Upgrade.Tokens.Equal(initialTokenBonded))
+	s.Require().True(s.totalSyntheticAssetsLocked(synthDenom).Equal(osmomath.ZeroInt()))
 
 	// run v19 upgrade
 	// this fix should set superfluid accumulators to the correct values
@@ -98,35 +91,19 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 
 	// synth lock accumulator should have been fixed after v19 upgrade,
 	// and went back to normal state(pre-v18)
-	synthLockAfterV19, err := s.App.SuperfluidKeeper.GetTotalSyntheticAssetsLocked(s.Ctx, stakingSyntheticDenom(lockDenom, superfluidVal.String()))
-	s.Require().NoError(err)
-	s.Require().True(synthLockAfterV19.Equal(synthLockedPreV18))
-
-	// also check that we have the correct superfluid staked delegation back
-	delegationAfterV19Upgrade, _ := s.App.StakingKeeper.GetValidator(s.Ctx, superfluidVal)
-	s.Require().True(delegationBeforeV18Upgrade.Tokens.Equal(delegationAfterV19Upgrade.Tokens))
+	s.Require().True(s.totalSyntheticAssetsLocked(synthDenom).Equal(synthLockedPreV18))
 }
 
-func (s *UpgradeTestSuite) setupSuperfluidDelegation() (val sdk.ValAddress, lockDenom string) {
-	// set up validator that would be used for superfluid staking
-	superfluidVal := s.SetupValidator(stakingtypes.Bonded)
+// setupSyntheticLock locks LP shares of a new pool and adds the superfluid staking synthetic lock
+// that a superfluid delegation of the lock created. It returns the synthetic denom.
+func (s *UpgradeTestSuite) setupSyntheticLock() string {
+	val := s.SetupValidator(stakingtypes.Bonded)
 
 	// create single pool with bond denom
 	pools := s.SetupGammPoolsWithBondDenomMultiplier([]osmomath.Dec{osmomath.NewDec(20)})
+	denom := gammtypes.GetPoolShareDenom(pools[0].GetId())
 
-	// we only created one pool, we will use this pool for all the continued tests
-	pool := pools[0]
-
-	// register a LP token as a superfluid asset
-	denom := gammtypes.GetPoolShareDenom(pool.GetId())
-	err := s.App.SuperfluidKeeper.AddNewSuperfluidAsset(s.Ctx, superfluidtypes.SuperfluidAsset{
-		Denom:     denom,
-		AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
-	})
-	s.Require().NoError(err)
-
-	stakingParams, err := s.App.StakingKeeper.GetParams(s.Ctx)
-	unbondingDuration := stakingParams.UnbondingTime
+	unbondingDuration := s.unbondingTime()
 
 	// set lockable duration so that we don't have errors upon creating gauge
 	s.App.IncentivesKeeper.SetLockableDurations(s.Ctx, []time.Duration{
@@ -139,14 +116,26 @@ func (s *UpgradeTestSuite) setupSuperfluidDelegation() (val sdk.ValAddress, lock
 
 	// lock the tokens
 	lockId := s.LockTokens(s.TestAccs[0], sdk.NewCoins(sdk.NewCoin(denom, stakeAmt)), unbondingDuration)
-	lock, err := s.App.LockupKeeper.GetLockByID(s.Ctx, lockId)
-	s.Require().NoError(err)
 
-	// now we superfluid delegate
-	err = s.App.SuperfluidKeeper.SuperfluidDelegate(s.Ctx, lock.Owner, lock.ID, superfluidVal.String())
-	s.Require().NoError(err)
+	synthDenom := stakingSyntheticDenom(denom, val.String())
+	s.Require().NoError(s.App.LockupKeeper.CreateSyntheticLockup(s.Ctx, lockId, synthDenom, unbondingDuration, false))
+	return synthDenom
+}
 
-	return superfluidVal, denom
+func (s *UpgradeTestSuite) unbondingTime() time.Duration {
+	stakingParams, err := s.App.StakingKeeper.GetParams(s.Ctx)
+	s.Require().NoError(err)
+	return stakingParams.UnbondingTime
+}
+
+// totalSyntheticAssetsLocked returns the accumulated amount locked under the synthetic denom for
+// the unbonding duration, as superfluid staking read it.
+func (s *UpgradeTestSuite) totalSyntheticAssetsLocked(synthDenom string) osmomath.Int {
+	return s.App.LockupKeeper.GetPeriodLocksAccumulation(s.Ctx, lockuptypes.QueryCondition{
+		LockQueryType: lockuptypes.ByDuration,
+		Denom:         synthDenom,
+		Duration:      s.unbondingTime(),
+	})
 }
 
 func (s *UpgradeTestSuite) runv18Upgrade() {

@@ -79,11 +79,6 @@ func (s *IntegrationTestSuite) TestStartE2E() {
 		s.ConcentratedLiquidity()
 	})
 
-	s.T().Run("SuperfluidVoting", func(t *testing.T) {
-		t.Parallel()
-		s.SuperfluidVoting()
-	})
-
 	s.T().Run("AddToExistingLock", func(t *testing.T) {
 		t.Parallel()
 		s.AddToExistingLock()
@@ -387,75 +382,6 @@ func (s *IntegrationTestSuite) IBCTokenTransferAndCreatePool() {
 	chainANode.CreateBalancerPool("ibcDenomPool.json", initialization.ValidatorWalletName)
 }
 
-// TestSuperfluidVoting tests that superfluid voting is functioning as expected.
-// It does so by doing the following:
-// - creating a pool
-// - attempting to submit a proposal to enable superfluid voting in that pool
-// - voting yes on the proposal from the validator wallet
-// - voting no on the proposal from the delegator wallet
-// - ensuring that delegator's wallet overwrites the validator's vote
-func (s *IntegrationTestSuite) SuperfluidVoting() {
-	chainAB, chainABNode := s.getChainCfgs()
-
-	poolId := chainABNode.CreateBalancerPool("nativeDenomPool.json", initialization.ValidatorWalletName)
-
-	// enable superfluid assets
-	chainABNode.EnableSuperfluidAsset(chainAB, fmt.Sprintf("gamm/pool/%d", poolId), true)
-
-	// setup wallets and send gamm tokens to these wallets (both chains)
-	superfluidVotingWallet := chainABNode.CreateWallet("TestSuperfluidVoting", chainAB)
-	chainABNode.BankSend(fmt.Sprintf("10000000000000000000gamm/pool/%d", poolId), initialization.ValidatorWalletName, superfluidVotingWallet)
-	lockId := chainABNode.LockTokens(fmt.Sprintf("%v%s", osmomath.NewInt(1000000000000000000), fmt.Sprintf("gamm/pool/%d", poolId)), "240s", superfluidVotingWallet)
-
-	chainABNode.SuperfluidDelegate(lockId, chainABNode.OperatorAddress, superfluidVotingWallet)
-
-	// create a text prop and vote yes
-	propNumber := chainABNode.SubmitTextProposal("superfluid vote overwrite test", false, true)
-
-	chain.AllValsVoteOnProposal(chainAB, propNumber)
-
-	// set delegator vote to no
-	chainABNode.VoteNoProposal(superfluidVotingWallet, propNumber)
-
-	s.Eventually(
-		func() bool {
-			propTally, err := chainABNode.QueryPropTally(propNumber)
-			if err != nil {
-				return false
-			}
-			if propTally.Abstain.Int64()+propTally.No.Int64()+propTally.NoWithVeto.Int64()+propTally.Yes.Int64() <= 0 {
-				return false
-			}
-			return true
-		},
-		govPropTimeout,
-		10*time.Millisecond,
-		"Osmosis node failed to retrieve prop tally",
-	)
-	propTally, err := chainABNode.QueryPropTally(propNumber)
-	s.Require().NoError(err)
-	noTotalFinal, err := strconv.Atoi(propTally.No.String())
-	s.NoError(err)
-
-	s.Eventually(
-		func() bool {
-			intAccountBalance, err := chainABNode.QueryIntermediaryAccount(fmt.Sprintf("gamm/pool/%d", poolId), chainABNode.OperatorAddress)
-			s.Require().NoError(err)
-			if err != nil {
-				return false
-			}
-			if noTotalFinal != intAccountBalance {
-				fmt.Printf("noTotalFinal %v does not match intAccountBalance %v", noTotalFinal, intAccountBalance)
-				return false
-			}
-			return true
-		},
-		1*time.Minute,
-		10*time.Millisecond,
-		"superfluid delegation vote overwrite not working as expected",
-	)
-}
-
 func (s *IntegrationTestSuite) IBCTokenTransferRateLimiting() {
 	if s.skipIBC {
 		s.T().Skip("Skipping IBC tests")
@@ -658,33 +584,28 @@ func (s *IntegrationTestSuite) AddToExistingLockPostUpgrade() {
 	chainAB, chainABNode := s.getChainCfgs()
 	index := s.getChainIndex(chainAB)
 
-	// ensure we can add to existing locks and superfluid locks that existed pre upgrade on chainA
-	// we use the hardcoded gamm/pool/1 and these specific wallet names to match what was created pre upgrade
+	// ensure we can add to existing locks that existed pre upgrade on chainA
+	// we use the hardcoded gamm/pool/1 and this specific wallet name to match what was created pre upgrade
 	preUpgradePoolShareDenom := fmt.Sprintf("gamm/pool/%d", config.PreUpgradePoolId[index])
 
-	lockupWalletAddr, lockupWalletSuperfluidAddr := chainABNode.GetWallet("lockup-wallet"), chainABNode.GetWallet("lockup-wallet-superfluid")
+	lockupWalletAddr := chainABNode.GetWallet("lockup-wallet")
 	chainABNode.AddToExistingLock(osmomath.NewInt(1000000000000000000), preUpgradePoolShareDenom, "240s", lockupWalletAddr, 1)
-	chainABNode.AddToExistingLock(osmomath.NewInt(1000000000000000000), preUpgradePoolShareDenom, "240s", lockupWalletSuperfluidAddr, 2)
 }
 
-// TestAddToExistingLock tests lockups to both regular and superfluid locks.
+// TestAddToExistingLock tests adding to a new lock.
 func (s *IntegrationTestSuite) AddToExistingLock() {
 	chainAB, chainABNode := s.getChainCfgs()
 
 	funder := chainABNode.GetWallet(initialization.ValidatorWalletName)
-	// ensure we can add to new locks and superfluid locks
-	// create pool and enable superfluid assets
 	poolId := chainABNode.CreateBalancerPool("nativeDenomPool.json", funder)
-	chainABNode.EnableSuperfluidAsset(chainAB, fmt.Sprintf("gamm/pool/%d", poolId), true)
 
-	// setup wallets and send gamm tokens to these wallets on chainA
+	// setup a wallet and send gamm tokens to it on chainA
 	gammShares := fmt.Sprintf("10000000000000000000gamm/pool/%d", poolId)
 	fundTokens := []string{gammShares, initialization.WalletFeeTokens.String()}
 	lockupWalletAddr := chainABNode.CreateWalletAndFundFrom("TestAddToExistingLock", funder, fundTokens, chainAB)
-	lockupWalletSuperfluidAddr := chainABNode.CreateWalletAndFundFrom("TestAddToExistingLockSuperfluid", funder, fundTokens, chainAB)
 
-	// ensure we can add to new locks and superfluid locks on chainA
-	chainABNode.LockAndAddToExistingLock(chainAB, osmomath.NewInt(1000000000000000000), fmt.Sprintf("gamm/pool/%d", poolId), lockupWalletAddr, lockupWalletSuperfluidAddr)
+	// ensure we can add to a new lock on chainA
+	chainABNode.LockAndAddToExistingLock(osmomath.NewInt(1000000000000000000), fmt.Sprintf("gamm/pool/%d", poolId), lockupWalletAddr)
 }
 
 // TestArithmeticTWAP tests TWAP by creating a pool, performing a swap.

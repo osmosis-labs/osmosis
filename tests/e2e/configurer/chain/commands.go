@@ -428,13 +428,6 @@ func (n *NodeConfig) SubmitUpgradeProposal(upgradeVersion string, upgradeHeight 
 	return n.SubmitUpgradeProposalCmd(cmd, false, fmt.Sprintf("upgrade proposal %s for height %d", upgradeVersion, upgradeHeight), true)
 }
 
-func (n *NodeConfig) SubmitSuperfluidProposal(asset string, isLegacy bool) int {
-	cmd := []string{"set-superfluid-assets-proposal", fmt.Sprintf("--superfluid-assets=%s", asset), "--title=\"superfluid asset prop\"", fmt.Sprintf("--summary=\"%s superfluid asset\"", asset), "--from=val", "--gas=700000", "--fees=21000uosmo"}
-
-	// TODO: no expedited flag for some reason
-	return n.SubmitProposal(cmd, false, fmt.Sprintf("superfluid proposal for asset %s", asset), isLegacy)
-}
-
 func (n *NodeConfig) SubmitCreateConcentratedPoolProposal(isExpedited, isLegacy bool) int {
 	cmd := []string{"create-concentratedliquidity-pool-proposal", "--pool-records=stake,uosmo,100,0.001", "--title=\"create concentrated pool\"", "--summary=\"create concentrated pool\"", "--from=val", "--gas=400000", "--fees=12000uosmo"}
 	return n.SubmitProposal(cmd, isExpedited, "create concentrated liquidity pool", isLegacy)
@@ -516,15 +509,6 @@ func (n *NodeConfig) AddToExistingLock(tokens osmomath.Int, denom, duration, fro
 	lockupDelta := newLockupAmount.Sub(previousLockupAmount)
 	require.True(n.t, lockupDelta.Equal(tokens))
 	n.LogActionF("successfully added to existing lock")
-}
-
-func (n *NodeConfig) SuperfluidDelegate(lockNumber int, valAddress string, from string) {
-	lockStr := strconv.Itoa(lockNumber)
-	n.LogActionF("superfluid delegating lock %s to %s", lockStr, valAddress)
-	cmd := []string{"osmosisd", "tx", "superfluid", "delegate", lockStr, valAddress, fmt.Sprintf("--from=%s", from)}
-	_, _, err := n.containerManager.ExecTxCmd(n.t, n.chainId, n.Name, cmd)
-	require.NoError(n.t, err)
-	n.LogActionF("successfully superfluid delegated lock %s to %s", lockStr, valAddress)
 }
 
 func (n *NodeConfig) BankSend(amount string, sendAddress string, receiveAddress string) {
@@ -777,25 +761,12 @@ func (n *NodeConfig) SendIBCNoMutex(srcChain, dstChain *Config, recipient string
 	n.t.Log("successfully sent IBC tokens")
 }
 
-func (n *NodeConfig) EnableSuperfluidAsset(srcChain *Config, denom string, isLegacy bool) {
-	propNumber := n.SubmitSuperfluidProposal(denom, isLegacy)
-
-	AllValsVoteOnProposal(srcChain, propNumber)
-}
-
-func (n *NodeConfig) LockAndAddToExistingLock(srcChain *Config, amount osmomath.Int, denom, lockupWalletAddr, lockupWalletSuperfluidAddr string) {
+func (n *NodeConfig) LockAndAddToExistingLock(amount osmomath.Int, denom, lockupWalletAddr string) {
 	// lock tokens
 	lockID := n.LockTokens(fmt.Sprintf("%v%s", amount, denom), "240s", lockupWalletAddr)
 
 	// add to existing lock
 	n.AddToExistingLock(amount, denom, "240s", lockupWalletAddr, lockID)
-
-	// superfluid lock tokens
-	lockID = n.LockTokens(fmt.Sprintf("%v%s", amount, denom), "240s", lockupWalletSuperfluidAddr)
-
-	n.SuperfluidDelegate(lockID, srcChain.NodeConfigs[1].OperatorAddress, lockupWalletSuperfluidAddr)
-	// add to existing lock
-	n.AddToExistingLock(amount, denom, "240s", lockupWalletSuperfluidAddr, lockID)
 }
 
 // TODO remove chain from this as input

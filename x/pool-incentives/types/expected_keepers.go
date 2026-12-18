@@ -36,7 +36,3 @@ type IncentivesKeeper interface {
 	GetGroupByGaugeID(ctx sdk.Context, gaugeID uint64) (incentivestypes.Group, error)
 	GetPoolIdsAndDurationsFromGaugeRecords(ctx sdk.Context, gaugeRecords []incentivestypes.InternalGaugeRecord) ([]uint64, []time.Duration, error)
 }
-
-type SuperfluidKeeper interface {
-	GetAllMigrationInfo(ctx sdk.Context) (MigrationRecords, error)
-}

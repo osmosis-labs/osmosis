@@ -4,14 +4,11 @@ import (
 	"errors"
 	"fmt"
 
-	errorsmod "cosmossdk.io/errors"
-
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
 	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 	poolManagerTypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
-	"github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 
 	store "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -42,7 +39,6 @@ type AssetPair struct {
 	QuoteAsset        string
 	SpreadFactor      osmomath.Dec
 	LinkedClassicPool uint64
-	Superfluid        bool
 }
 
 var AssetPairs = []AssetPair{
@@ -83,7 +79,6 @@ var AssetPairs = []AssetPair{
 // AssetPairs contract: all AssetPairs being initialized in this upgrade handler all have the same quote asset (OSMO).
 func InitializeAssetPairs(ctx sdk.Context, keepers *keepers.AppKeepers) ([]AssetPair, error) {
 	gammKeeper := keepers.GAMMKeeper
-	superfluidKeeper := keepers.SuperfluidKeeper
 	for i, assetPair := range AssetPairs {
 		pool, err := gammKeeper.GetCFMMPool(ctx, assetPair.LinkedClassicPool)
 		if err != nil {
@@ -117,14 +112,8 @@ func InitializeAssetPairs(ctx sdk.Context, keepers *keepers.AppKeepers) ([]Asset
 			AssetPairs[i].SpreadFactor = pool.GetSpreadFactor(ctx)
 		}
 
-		// Check if the pool is superfluid.
-		// If the pool is superfluid, set the superfluid flag to true.
-		poolShareDenom := fmt.Sprintf("gamm/pool/%d", assetPair.LinkedClassicPool)
-		_, err = superfluidKeeper.GetSuperfluidAsset(ctx, poolShareDenom)
-		if err != nil {
-			continue
-		}
-		AssetPairs[i].Superfluid = true
+		// N.B.: The superfluid flag that was set here for superfluid enabled pools was removed with
+		// x/superfluid in v34. It only made the upgrade authorize the new CL pool as a superfluid asset.
 	}
 	return AssetPairs, nil
 }
@@ -169,188 +158,161 @@ var AssetPairsForTestsOnly = []AssetPair{
 		BaseAsset:         ISTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 837,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         CMSTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.0005"), // Normally 0.0002, but is not authorized
 		LinkedClassicPool: 857,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        WBTCIBCDenom,
 		BaseAsset:         OSMO,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 712,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         DOTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 773,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         CROIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 9,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         AKTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 3,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         AXLIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 812,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         SCRTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 584,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         STARSIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.003"),
 		LinkedClassicPool: 604,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         JUNOIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.003"),
 		LinkedClassicPool: 497,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         STRDIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 806,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         MARSIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 907,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         ION,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.005"),
 		LinkedClassicPool: 1013,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         XPRTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 15,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         MEDIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 586,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         SOMMIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 627,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         BLDIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 795,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         KAVAIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 730,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         IRISIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 7,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         stIBCXDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.003"),
 		LinkedClassicPool: 1039,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         DVPNIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 5,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         BTSGIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 573,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         UMEEIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 641,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         HUAHUAIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 605,
-		Superfluid:        true,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         NCTIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 971,
-		Superfluid:        false,
 	},
 	{
 		QuoteAsset:        OSMO,
 		BaseAsset:         GRAVIBCDenom,
 		SpreadFactor:      osmomath.MustNewDecFromStr("0.002"),
 		LinkedClassicPool: 625,
-		Superfluid:        false,
 	},
 }
 
 // InitializeAssetPairsTestnet initializes the asset pairs for the testnet, which is every osmo paired gamm pool with exactly 2 tokens.
 func InitializeAssetPairsTestnet(ctx sdk.Context, keepers *keepers.AppKeepers) ([]AssetPair, error) {
-	superfluidKeeper := keepers.SuperfluidKeeper
 	testnetAssetPairs := []AssetPair{}
 
 	// Retrieve all GAMM pools on the testnet.
@@ -418,21 +380,11 @@ func InitializeAssetPairsTestnet(ctx sdk.Context, keepers *keepers.AppKeepers) (
 			spreadFactor = authorizedSpreadFactors[1]
 		}
 
-		isSuperfluid := false
-		poolShareDenom := fmt.Sprintf("gamm/pool/%d", gammPoolId)
-		_, err = superfluidKeeper.GetSuperfluidAsset(ctx, poolShareDenom)
-		if err != nil && !errors.Is(err, errorsmod.Wrapf(types.ErrNonSuperfluidAsset, "denom: %s", poolShareDenom)) {
-			return nil, err
-		} else if err == nil {
-			isSuperfluid = true
-		}
-
 		internalAssetPair := AssetPair{
 			QuoteAsset:        quoteAsset,
 			BaseAsset:         baseAsset,
 			SpreadFactor:      spreadFactor,
 			LinkedClassicPool: gammPoolId,
-			Superfluid:        isSuperfluid,
 		}
 		testnetAssetPairs = append(testnetAssetPairs, internalAssetPair)
 	}
