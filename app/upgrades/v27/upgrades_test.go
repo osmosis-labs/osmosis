@@ -77,14 +77,17 @@ func (s *UpgradeTestSuite) ExecuteGovModuleConstitutionTest() {
 
 func (s *UpgradeTestSuite) PrepareSupplyOffsetTest() {
 	// Set some supply offsets
-	s.App.BankKeeper.AddSupplyOffset(s.Ctx, v27.OsmoToken, osmomath.NewInt(1000))
-	s.App.BankKeeper.AddSupplyOffsetOld(s.Ctx, v27.OsmoToken, osmomath.NewInt(-500))
+	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, v27.OsmoToken, osmomath.NewInt(1000))
+	oldOffset, err := osmomath.NewInt(-500).Marshal()
+	s.Require().NoError(err)
+	v27.OldSupplyOffsetStore(s.Ctx, &s.App.AppKeepers).Set([]byte(v27.OsmoToken), oldOffset)
 }
 
 func (s *UpgradeTestSuite) ExecuteSupplyOffsetTest() {
-	coin := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, v27.OsmoToken)
-	offset := s.App.BankKeeper.GetSupplyOffset(s.Ctx, v27.OsmoToken)
-	oldOffset := s.App.BankKeeper.GetSupplyOffsetOld(s.Ctx, v27.OsmoToken)
+	coin := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, v27.OsmoToken)
+	offset := s.App.SupplyOffsetKeeper.GetSupplyOffset(s.Ctx, v27.OsmoToken)
+	oldOffset := v27.GetSupplyOffsetOld(s.Ctx, &s.App.AppKeepers, v27.OsmoToken)
+	s.Require().False(v27.OldSupplyOffsetStore(s.Ctx, &s.App.AppKeepers).Has([]byte(v27.OsmoToken)))
 
 	s.Require().Equal("500uosmo", coin.String())
 	s.Require().Equal("500", offset.String())

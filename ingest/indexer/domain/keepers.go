@@ -1,8 +1,9 @@
 package domain
 
 import (
+	"context"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
@@ -15,7 +16,13 @@ type PoolManagerKeeperI interface {
 	RouteCalculateSpotPrice(ctx sdk.Context, poolId uint64, quoteAssetDenom string, baseAssetDenom string) (price osmomath.BigDec, err error)
 }
 
+// BankKeeper is the bank keeper with supply offsets (app/bankoffset.Keeper).
+type BankKeeper interface {
+	IterateTotalSupply(ctx context.Context, cb func(sdk.Coin) bool)
+	GetSupplyOffset(ctx context.Context, denom string) osmomath.Int
+}
+
 type Keepers struct {
-	BankKeeper        bankkeeper.Keeper
+	BankKeeper        BankKeeper
 	PoolManagerKeeper PoolManagerKeeperI
 }

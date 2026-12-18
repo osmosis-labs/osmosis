@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+* [#XXXX](https://github.com/osmosis-labs/osmosis/pull/XXXX) refactor: bank supply offsets move from the cosmos-sdk fork's `x/bank` into `app/bankoffset`, which reads and writes the same bank store keys (`0x58 || denom`) with the same encoding, so no state migration is needed. `app/bankoffset.AppModule` wraps the bank module and wraps only its query server, so `TotalSupply` and `SupplyOf` keep applying offsets; the msg service, the other queries and the migrations are the bank module's. x/mint, x/superfluid, the v27 and v33 upgrade handlers and the indexer use the new `AppKeepers.SupplyOffsetKeeper`. Tests run both implementations on the same state and require identical results, gas, query responses and store writes. API breaking for Go importers (`ingest/indexer/domain.Keepers.BankKeeper` is now a narrower interface). No state machine change.
+
 ## v33.0.0
 
 * [#9898](https://github.com/osmosis-labs/osmosis/pull/9898) chore: update the Go module path and imports to `github.com/osmosis-labs/osmosis/v33` and regenerate the protobuf files. API breaking for Go importers. No state machine change.

@@ -551,7 +551,7 @@ func (s *UpgradeTestSuite) TestSuperfluidCleanup() {
 	s.App.SuperfluidKeeper.SetUnpoolAllowedPools(s.Ctx, []uint64{poolID})
 
 	supplyBefore := s.App.BankKeeper.GetSupply(s.Ctx, bondDenom).Amount
-	supplyWithOffsetBefore := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount
+	supplyWithOffsetBefore := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount
 	sharesBefore := s.App.BankKeeper.GetBalance(s.Ctx, owner, shareDenom).Amount
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, unbondingOwner, shareDenom).IsZero())
 
@@ -570,7 +570,7 @@ func (s *UpgradeTestSuite) TestSuperfluidCleanup() {
 	_, err = s.App.StakingKeeper.GetDelegation(s.Ctx, accs[0].GetAccAddress(), valAddr)
 	s.Require().ErrorIs(err, stakingtypes.ErrNoDelegation)
 	s.Require().Equal(supplyBefore.Sub(delegated), s.App.BankKeeper.GetSupply(s.Ctx, bondDenom).Amount)
-	s.Require().Equal(supplyWithOffsetBefore, s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount)
+	s.Require().Equal(supplyWithOffsetBefore, s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, bondDenom).Amount)
 
 	// Only the unpool whitelist is left in the superfluid store.
 	iterator := s.Ctx.KVStore(s.App.GetKey(superfluidtypes.StoreKey)).Iterator(nil, nil)

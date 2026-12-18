@@ -10,8 +10,6 @@ import (
 
 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
 
-	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
-
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
@@ -24,6 +22,7 @@ import (
 	txfeetypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/tests/osmosisibctesting"
 	"github.com/osmosis-labs/osmosis/v33/x/ibc-rate-limit/types"
 )
@@ -155,7 +154,7 @@ func (suite *MiddlewareTestSuite) MessageFromAToC(denom string, amount osmomath.
 	)
 }
 
-func CalculateChannelValue(ctx sdk.Context, denom string, bankKeeper bankkeeper.Keeper) osmomath.Int {
+func CalculateChannelValue(ctx sdk.Context, denom string, bankKeeper *bankoffset.Keeper) osmomath.Int {
 	return bankKeeper.GetSupplyWithOffset(ctx, denom).Amount
 
 	// ToDo: The commented-out code below is what we want to happen, but we're temporarily
@@ -374,7 +373,7 @@ func (suite *MiddlewareTestSuite) TestReceiveTransferNoContract() {
 
 func (suite *MiddlewareTestSuite) initializeEscrow() (totalEscrow, expectedSed osmomath.Int) {
 	osmosisApp := suite.chainA.GetOsmosisApp()
-	supply := osmosisApp.BankKeeper.GetSupplyWithOffset(suite.chainA.GetContext(), sdk.DefaultBondDenom)
+	supply := osmosisApp.SupplyOffsetKeeper.GetSupplyWithOffset(suite.chainA.GetContext(), sdk.DefaultBondDenom)
 
 	// Move some funds from chainA to chainB so that there is something in escrow
 	// Each user has 10% of the supply, so we send most of the funds from one user to chainA
@@ -412,7 +411,7 @@ func (suite *MiddlewareTestSuite) fullSendTest(native bool) map[string]string {
 	osmosisApp := suite.chainA.GetOsmosisApp()
 
 	// This is the first one. Inside the tests. It works as expected.
-	channelValue := CalculateChannelValue(suite.chainA.GetContext(), denom, osmosisApp.BankKeeper)
+	channelValue := CalculateChannelValue(suite.chainA.GetContext(), denom, osmosisApp.SupplyOffsetKeeper)
 
 	// The amount to be sent is send 2.5% (quota is 5%)
 	quota := channelValue.QuoRaw(int64(100 / quotaPercentage))
@@ -556,7 +555,7 @@ func (suite *MiddlewareTestSuite) fullRecvTest(native bool) sdk.AccAddress {
 
 	osmosisApp := suite.chainA.GetOsmosisApp()
 
-	channelValue := CalculateChannelValue(suite.chainA.GetContext(), localDenom, osmosisApp.BankKeeper)
+	channelValue := CalculateChannelValue(suite.chainA.GetContext(), localDenom, osmosisApp.SupplyOffsetKeeper)
 
 	// The amount to be sent is 2% (quota is 4%)
 	quota := channelValue.QuoRaw(int64(100 / quotaPercentage))
@@ -665,7 +664,7 @@ func (suite *MiddlewareTestSuite) TestFailedSendTransfer() {
 	// ToDo: This is what we eventually want here, but using the full supply temporarily for performance reasons. See CalculateChannelValue
 	// escrowAddress := transfertypes.GetEscrowAddress("transfer", "channel-0")
 	// escrowed := osmosisApp.BankKeeper.GetBalance(suite.chainA.GetContext(), escrowAddress, sdk.DefaultBondDenom)
-	escrowed := osmosisApp.BankKeeper.GetSupplyWithOffset(suite.chainA.GetContext(), sdk.DefaultBondDenom)
+	escrowed := osmosisApp.SupplyOffsetKeeper.GetSupplyWithOffset(suite.chainA.GetContext(), sdk.DefaultBondDenom)
 	quota := escrowed.Amount.QuoRaw(100) // 1% of the escrowed amount
 
 	// Use the whole quota
@@ -833,7 +832,7 @@ func (suite *MiddlewareTestSuite) TestV1Migrate() {
 	channel := "channel-0"
 	osmosisApp := suite.chainA.GetOsmosisApp()
 	// This is the first one. Inside the tests. It works as expected.
-	channelValue := CalculateChannelValue(suite.chainA.GetContext(), denom, osmosisApp.BankKeeper)
+	channelValue := CalculateChannelValue(suite.chainA.GetContext(), denom, osmosisApp.SupplyOffsetKeeper)
 	// The amount to be sent is 1% (quota is 2%)
 	quota := channelValue.QuoRaw(int64(100 / quotaPercentage))
 	// Amount is being sent over 2 transactions

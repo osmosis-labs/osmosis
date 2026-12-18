@@ -2,6 +2,7 @@ package keepers
 
 import (
 	"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50"
 
@@ -180,6 +181,7 @@ type AppKeepers struct {
 	// "Normal" keepers
 	AccountKeeper                *authkeeper.AccountKeeper
 	BankKeeper                   *bankkeeper.BaseKeeper
+	SupplyOffsetKeeper           *bankoffset.Keeper
 	RecoveryLock                 *sdk50.Lock
 	AttackerFreeze               *attackerfreeze.Freeze
 	AuthzKeeper                  *authzkeeper.Keeper
@@ -270,6 +272,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		bApp.Logger(),
 	)
 	appKeepers.BankKeeper = &bankKeeper
+	appKeepers.SupplyOffsetKeeper = bankoffset.NewKeeper(appKeepers.BankKeeper, runtime.NewKVStoreService(appKeepers.keys[banktypes.StoreKey]))
 
 	// Recovery lock: built right after the bank keeper because the staking
 	// keeper and the message routers below need it. The distribution keeper is
@@ -590,7 +593,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.keys[minttypes.StoreKey],
 		appKeepers.GetSubspace(minttypes.ModuleName),
 		appKeepers.AccountKeeper,
-		appKeepers.BankKeeper,
+		appKeepers.SupplyOffsetKeeper,
 		appKeepers.DistrKeeper,
 		authtypes.FeeCollectorName,
 	)
@@ -639,7 +642,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 
 	appKeepers.SuperfluidKeeper = superfluidkeeper.NewKeeper(
 		appKeepers.keys[superfluidtypes.StoreKey], appKeepers.GetSubspace(superfluidtypes.ModuleName),
-		*appKeepers.AccountKeeper, appKeepers.BankKeeper, appKeepers.StakingKeeper, appKeepers.DistrKeeper, appKeepers.EpochsKeeper, appKeepers.LockupKeeper, appKeepers.GAMMKeeper, appKeepers.IncentivesKeeper,
+		*appKeepers.AccountKeeper, appKeepers.SupplyOffsetKeeper, appKeepers.StakingKeeper, appKeepers.DistrKeeper, appKeepers.EpochsKeeper, appKeepers.LockupKeeper, appKeepers.GAMMKeeper, appKeepers.IncentivesKeeper,
 		lockupkeeper.NewMsgServerImpl(appKeepers.LockupKeeper), appKeepers.ConcentratedLiquidityKeeper, appKeepers.PoolManagerKeeper, appKeepers.ValidatorSetPreferenceKeeper)
 
 	// The last arguments can contain custom message handlers, and custom query handlers,

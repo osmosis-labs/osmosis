@@ -69,14 +69,14 @@ func (s *UpgradeTestSuite) TestSimplifyMintDistributionRescale() {
 	stakingBefore := s.App.BankKeeper.GetBalance(s.Ctx, feeCollector, mintDenom).Amount
 	communityPoolBefore := s.App.BankKeeper.GetBalance(s.Ctx, communityPool, mintDenom).Amount
 	devVestingBefore := s.App.BankKeeper.GetBalance(s.Ctx, devVesting, mintDenom)
-	supplyBefore := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, mintDenom).Amount
-	supplyOffsetBefore := s.App.BankKeeper.GetSupplyOffset(s.Ctx, mintDenom)
+	supplyBefore := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, mintDenom).Amount
+	supplyOffsetBefore := s.App.SupplyOffsetKeeper.GetSupplyOffset(s.Ctx, mintDenom)
 
 	s.runMintEpoch()
 
 	staking := s.App.BankKeeper.GetBalance(s.Ctx, feeCollector, mintDenom).Amount.Sub(stakingBefore)
 	community := s.App.BankKeeper.GetBalance(s.Ctx, communityPool, mintDenom).Amount.Sub(communityPoolBefore)
-	newSupply := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, mintDenom).Amount.Sub(supplyBefore)
+	newSupply := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, mintDenom).Amount.Sub(supplyBefore)
 
 	// Rescaling the proportions rounds at 18 decimals, so allow a 1 uosmo difference per recipient.
 	oneUnit := osmomath.OneInt()
@@ -86,7 +86,7 @@ func (s *UpgradeTestSuite) TestSimplifyMintDistributionRescale() {
 
 	// The developer vesting module account, the supply offset and the old receivers are untouched.
 	s.Require().Equal(devVestingBefore, s.App.BankKeeper.GetBalance(s.Ctx, devVesting, mintDenom))
-	s.Require().Equal(supplyOffsetBefore, s.App.BankKeeper.GetSupplyOffset(s.Ctx, mintDenom))
+	s.Require().Equal(supplyOffsetBefore, s.App.SupplyOffsetKeeper.GetSupplyOffset(s.Ctx, mintDenom))
 	s.Require().True(s.App.BankKeeper.GetBalance(s.Ctx, devRewardsReceiver, mintDenom).IsZero())
 }
 
