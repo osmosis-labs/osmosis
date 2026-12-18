@@ -22,8 +22,8 @@
 // the balances from before the send. A hook error aborts the send before anything is written.
 //
 // Delete the fork equivalence test in this package together with the fork dependency, along with
-// SendManyCoins, SendCoinsFromModuleToManyAccounts and the clawback check in delegationReachesHooks,
-// which only exist in the fork.
+// SendCoinsWithoutBlockHook, SendManyCoins, SendCoinsFromModuleToManyAccounts and the clawback
+// check in delegationReachesHooks, which only exist in the fork.
 package bankmodule
 
 import (
@@ -87,6 +87,13 @@ func (k *Keeper) SetBeforeSendHooks(hooks BeforeSendHooks) *Keeper {
 // BeforeSendHooks returns the hooks, nil if none are set.
 func (k *Keeper) BeforeSendHooks() BeforeSendHooks { return k.hooks }
 
+// WithMintCoinsRestriction panics because the SDK bankkeeper.Keeper signature returns a concrete
+// BaseKeeper value, which would silently drop BeforeSendHooks. Wrap a restricted BaseKeeper with
+// NewKeeper instead if minting restrictions are ever needed.
+func (k *Keeper) WithMintCoinsRestriction(banktypes.MintingRestrictionFn) bankkeeper.BaseKeeper {
+	panic("bankmodule: WithMintCoinsRestriction would return an unhooked BaseKeeper; wrap the restricted BaseKeeper with NewKeeper instead")
+}
+
 // blockThenTrack runs BlockBeforeSend and, if it passes, TrackBeforeSend.
 func (k *Keeper) blockThenTrack(ctx context.Context, from, to sdk.AccAddress, amt sdk.Coins) error {
 	if err := k.hooks.BlockBeforeSend(ctx, from, to, amt); err != nil {
@@ -106,6 +113,14 @@ func (k *Keeper) SendCoins(ctx context.Context, fromAddr, toAddr sdk.AccAddress,
 	return k.BaseKeeper.SendCoins(ctx, fromAddr, toAddr, amt)
 }
 
+// SendCoinsWithoutBlockHook runs TrackBeforeSend only, then sends. Fork only.
+func (k *Keeper) SendCoinsWithoutBlockHook(ctx context.Context, fromAddr, toAddr sdk.AccAddress, amt sdk.Coins) error {
+	if k.hooks != nil {
+		k.hooks.TrackBeforeSend(ctx, fromAddr, toAddr, amt)
+	}
+	return k.BaseKeeper.SendCoinsWithoutBlockHook(ctx, fromAddr, toAddr, amt)
+}
+
 // InputOutputCoins runs BlockBeforeSend and TrackBeforeSend for each output, then sends. The
 // checks before the hooks are the base keeper's and use no gas; it repeats them.
 func (k *Keeper) InputOutputCoins(ctx context.Context, input banktypes.Input, outputs []banktypes.Output) error {
@@ -113,6 +128,14 @@ func (k *Keeper) InputOutputCoins(ctx context.Context, input banktypes.Input, ou
 		if err := banktypes.ValidateInputOutputs(input, outputs); err != nil {
 			return err
 		}
+	}
+	return k.inputOutputCoinsPrevalidated(ctx, input, outputs)
+}
+
+// inputOutputCoinsPrevalidated runs the hooks and delegates to BaseKeeper.InputOutputCoins without
+// repeating ValidateInputOutputs when the caller (such as msgServer.MultiSend) has already run it.
+func (k *Keeper) inputOutputCoinsPrevalidated(ctx context.Context, input banktypes.Input, outputs []banktypes.Output) error {
+	if k.hooks != nil {
 		inAddress, err := k.ak.AddressCodec().StringToBytes(input.Address)
 		if err != nil {
 			return err
@@ -202,11 +225,13 @@ func (k *Keeper) SendCoinsFromModuleToManyAccounts(ctx context.Context, senderMo
 // only.
 func (k *Keeper) SendManyCoins(ctx context.Context, fromAddr sdk.AccAddress, toAddrs []sdk.AccAddress, amts []sdk.Coins) error {
 	if k.hooks != nil && len(toAddrs) == len(amts) {
-		for i := range toAddrs {
-			k.hooks.TrackBeforeSend(ctx, fromAddr, toAddrs[i], amts[i])
-			if err := k.hooks.BlockBeforeSend(ctx, fromAddr, toAddrs[i], amts[i]); err != nil {
+		totalAmt := sdk.Coins{}
+		for i, amt := range amts {
+			k.hooks.TrackBeforeSend(ctx, fromAddr, toAddrs[i], amt)
+			if err := k.hooks.BlockBeforeSend(ctx, fromAddr, toAddrs[i], amt); err != nil {
 				return err
 			}
+			totalAmt = sdk.Coins.Add(totalAmt, amt...)
 		}
 	}
 	return k.BaseKeeper.SendManyCoins(ctx, fromAddr, toAddrs, amts)

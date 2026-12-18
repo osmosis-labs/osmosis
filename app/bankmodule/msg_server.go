@@ -97,7 +97,7 @@ func (m msgServer) MultiSend(goCtx context.Context, msg *banktypes.MsgMultiSend)
 
 	ctx := sdk.UnwrapSDKContext(goCtx)
 
-	// NOTE: totalIn == totalOut should already have been checked
+	// Input and output totals have already been checked.
 	for _, in := range msg.Inputs {
 		if err := m.k.IsSendEnabledCoins(ctx, in.Coins...); err != nil {
 			return nil, err
@@ -115,7 +115,7 @@ func (m msgServer) MultiSend(goCtx context.Context, msg *banktypes.MsgMultiSend)
 		}
 	}
 
-	if err := m.k.InputOutputCoins(ctx, msg.Inputs[0], msg.Outputs); err != nil {
+	if err := m.k.inputOutputCoinsPrevalidated(ctx, msg.Inputs[0], msg.Outputs); err != nil {
 		return nil, err
 	}
 

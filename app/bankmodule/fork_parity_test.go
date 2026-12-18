@@ -5,6 +5,7 @@ package bankmodule_test
 // vesting accounts, which only exist in the fork.
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -117,7 +118,7 @@ func (s *ForkParitySuite) coins(no100, infinite, base int64) sdk.Coins {
 	return sdk.NewCoins(sdk.NewInt64Coin(s.no100, no100), sdk.NewInt64Coin(s.infinite, infinite), sdk.NewInt64Coin(appparams.BaseCoinUnit, base))
 }
 
-type paritySenario struct {
+type parityScenario struct {
 	name string
 	// height, if set, is the block height to run at.
 	height int64
@@ -138,7 +139,7 @@ func (s *ForkParitySuite) TestMatchesFork() {
 	missing := sdk.AccAddress("bankmodule-no-module")
 	invalid := sdk.Coins{sdk.Coin{Denom: s.no100, Amount: math.ZeroInt()}}
 
-	for _, tc := range []paritySenario{
+	for _, tc := range []parityScenario{
 		{name: "send", sweep: true, run: func(k bankkeeper.Keeper, ctx sdk.Context) error {
 			return k.SendCoins(ctx, s.creator, s.b, s.coins(1, 0, 5))
 		}},
@@ -183,6 +184,12 @@ func (s *ForkParitySuite) TestMatchesFork() {
 		}},
 		{name: "module to module, TrackBeforeSend only", sweep: true, run: func(k bankkeeper.Keeper, ctx sdk.Context) error {
 			return k.SendCoinsFromModuleToModule(ctx, distrtypes.ModuleName, authtypes.FeeCollectorName, s.coins(100, 1, 1))
+		}},
+		{name: "SendCoinsWithoutBlockHook, TrackBeforeSend only", sweep: true, run: func(k bankkeeper.Keeper, ctx sdk.Context) error {
+			type trackOnlySender interface {
+				SendCoinsWithoutBlockHook(context.Context, sdk.AccAddress, sdk.AccAddress, sdk.Coins) error
+			}
+			return k.(trackOnlySender).SendCoinsWithoutBlockHook(ctx, s.creator, s.b, s.coins(100, 1, 1))
 		}},
 		{name: "module to many accounts", sweep: true, run: func(k bankkeeper.Keeper, ctx sdk.Context) error {
 			return k.SendCoinsFromModuleToManyAccounts(ctx, distrtypes.ModuleName,
@@ -301,7 +308,7 @@ type outcome struct {
 
 // requireSameOutcome runs tc with the fork and with the wrapper, with an infinite gas meter if
 // limit is nil, and returns the consumed gas after each gas charge of the fork run.
-func (s *ForkParitySuite) requireSameOutcome(ctx sdk.Context, tc paritySenario, limit *uint64) ([]uint64, outcome) {
+func (s *ForkParitySuite) requireSameOutcome(ctx sdk.Context, tc parityScenario, limit *uint64) ([]uint64, outcome) {
 	meter := func() storetypes.GasMeter {
 		if limit == nil {
 			return storetypes.NewInfiniteGasMeter()
