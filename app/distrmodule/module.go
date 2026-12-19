@@ -1,9 +1,8 @@
 // Package distrmodule wraps the cosmos-sdk distribution module to allocate fee rewards every
 // BlocksPerRewardAllocation blocks instead of every block.
 //
-// The osmosis-labs cosmos-sdk fork hardcodes this in x/distribution/abci.go. Owning it here leaves
-// the fork's BeginBlocker unused, so the fork patch can be dropped without a change in behaviour.
-// Delete the equivalence test in this package together with the fork dependency.
+// The osmosis-labs cosmos-sdk fork hardcoded this in x/distribution/abci.go; upstream x/distribution
+// allocates every block.
 package distrmodule
 
 import (

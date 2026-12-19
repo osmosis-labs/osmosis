@@ -34,8 +34,26 @@ var (
 	Bech32PrefixConsPub = Bech32PrefixAccAddr + "valconspub"
 )
 
+// CoinDenomRegex is the denom validation regex, set as the cosmos-sdk's by init.
+//
+// The osmosis-labs cosmos-sdk fork validated denoms with MatchDenom, which accepts Unicode letters
+// and digits, where the upstream default regex `[a-zA-Z][a-zA-Z0-9/:._-]{2,127}` accepts only ASCII.
+// Mainnet has tokenfactory denoms with non-ASCII subdenoms (such as a Cyrillic "с" or "ó"), which
+// the upstream regex rejects, so the fork's rules are kept:
+//
+//   - the first character is an ASCII letter: MatchDenom checks the first byte, and a multi-byte
+//     first character always failed its check of the following runes;
+//   - the other characters are Unicode letters (\p{L}, unicode.IsLetter), decimal digits
+//     (\p{Nd}, unicode.IsDigit) or one of '/', ':', '.', '_', '-';
+//   - MatchDenom bounds the length to 3-128 bytes. A regex counts characters, so the denom has 3 to
+//     128 characters, or exactly 2 when the second is not ASCII (3 bytes or more). Every denom the
+//     fork accepted is accepted; a denom of more than 128 bytes but at most 128 characters is now
+//     accepted too.
+const CoinDenomRegex = `[a-zA-Z](?:[\p{L}\p{Nd}/:._-]{2,127}|[^\P{L}\x00-\x7F]|[^\P{Nd}\x00-\x7F])`
+
 func init() {
 	SetAddressPrefixes()
+	sdk.SetCoinDenomRegex(func() string { return CoinDenomRegex })
 	RegisterDenoms()
 }
 

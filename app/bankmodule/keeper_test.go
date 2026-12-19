@@ -152,13 +152,6 @@ func (s *KeeperTestSuite) TestHooksPerEntryPoint() {
 			want: []call{{track, distr, mint, amt}},
 		},
 		{
-			name: "SendCoinsFromModuleToManyAccounts runs TrackBeforeSend first",
-			run: func(ctx sdk.Context) error {
-				return s.bank.SendCoinsFromModuleToManyAccounts(ctx, distrtypes.ModuleName, []sdk.AccAddress{a, b}, []sdk.Coins{amt, amt2})
-			},
-			want: []call{{track, distr, a, amt}, {block, distr, a, amt}, {track, distr, b, amt2}, {block, distr, b, amt2}},
-		},
-		{
 			name: "DelegateCoinsFromAccountToModule",
 			run: func(ctx sdk.Context) error {
 				return s.bank.DelegateCoinsFromAccountToModule(ctx, a, stakingtypes.BondedPoolName, amt)

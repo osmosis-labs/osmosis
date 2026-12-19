@@ -22,7 +22,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	osmosimtypes "github.com/osmosis-labs/osmosis/v33/simulation/simtypes"
 	"github.com/osmosis-labs/osmosis/v33/x/superfluid/client/cli"
@@ -105,7 +104,7 @@ type AppModule struct {
 	AppModuleBasic
 
 	keeper        keeper.Keeper
-	accountKeeper stakingtypes.AccountKeeper
+	accountKeeper osmosimtypes.AccountKeeper
 	bankKeeper    osmosimtypes.BankKeeper
 	stakingKeeper types.StakingKeeper
 	lockupKeeper  types.LockupKeeper
@@ -114,7 +113,7 @@ type AppModule struct {
 }
 
 func NewAppModule(keeper keeper.Keeper,
-	accountKeeper stakingtypes.AccountKeeper, bankKeeper osmosimtypes.BankKeeper,
+	accountKeeper osmosimtypes.AccountKeeper, bankKeeper osmosimtypes.BankKeeper,
 	stakingKeeper types.StakingKeeper,
 	lockupKeeper types.LockupKeeper,
 	gammKeeper types.GammKeeper,

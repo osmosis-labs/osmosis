@@ -28,7 +28,7 @@ func TestDistrModuleTestSuite(t *testing.T) {
 }
 
 // TestModuleManagerUsesWrapper guards against the app wiring the plain distribution module back in,
-// which would silently fall back to the fork's BeginBlocker.
+// which would allocate rewards every block.
 func (s *DistrModuleTestSuite) TestModuleManagerUsesWrapper() {
 	s.Setup()
 	mm := s.App.ModuleManager()
@@ -36,44 +36,55 @@ func (s *DistrModuleTestSuite) TestModuleManagerUsesWrapper() {
 	s.Require().True(ok, "distribution module is %T", mm.Modules[distrtypes.ModuleName])
 }
 
-// TestBeginBlockerMatchesFork checks that the BeginBlocker here behaves exactly like the one in the
-// osmosis-labs cosmos-sdk fork (x/distribution/abci.go): same error, events and store writes, at
-// heights that do and do not allocate. Delete this test together with the fork dependency.
-func (s *DistrModuleTestSuite) TestBeginBlockerMatchesFork() {
+// TestBeginBlockerAllocatesEveryFiftyBlocks checks that fee rewards are allocated at heights above
+// 1 that are multiples of 50, exactly as upstream x/distribution allocates them, and that no other
+// height allocates. The previous proposer is recorded at every height.
+func (s *DistrModuleTestSuite) TestBeginBlockerAllocatesEveryFiftyBlocks() {
 	s.Setup()
-	s.Require().Equal(int64(50), distr.BlockMultipleToDistributeRewards, "the fork's interval changed")
+	s.Require().Equal(int64(50), distrmodule.BlocksPerRewardAllocation)
 
-	signer := s.consAddr(s.SetupValidator(stakingtypes.Bonded))
+	signerVal := s.SetupValidator(stakingtypes.Bonded)
+	signer := s.consAddr(signerVal)
 	absent := s.consAddr(s.SetupValidator(stakingtypes.Bonded))
 	voteInfos := []abci.VoteInfo{
 		{Validator: abci.Validator{Address: signer, Power: 70}, BlockIdFlag: cmtproto.BlockIDFlagCommit},
 		{Validator: abci.Validator{Address: absent, Power: 30}, BlockIdFlag: cmtproto.BlockIDFlagAbsent},
 	}
-	s.FundModuleAcc(authtypes.FeeCollectorName, sdk.NewCoins(
-		sdk.NewInt64Coin("uosmo", 1_234_567), sdk.NewInt64Coin("uion", 89_101),
-	))
+	fees := sdk.NewCoins(sdk.NewInt64Coin("uosmo", 1_234_567), sdk.NewInt64Coin("uion", 89_101))
+	s.FundModuleAcc(authtypes.FeeCollectorName, fees)
+	feeCollector := s.App.AccountKeeper.GetModuleAddress(authtypes.FeeCollectorName)
 
-	for _, height := range []int64{1, 2, 10, 25, 49, 50, 51, 75, 99, 100, 125, 150} {
+	for _, height := range []int64{1, 2, 10, 25, 49, 50, 51, 75, 99, 100, 125, 150, 1_000, 1_001} {
+		allocates := height%50 == 0
 		ctx := s.Ctx.WithBlockHeight(height).
 			WithVoteInfos(voteInfos).
-			WithBlockHeader(cmtproto.Header{Height: height, ProposerAddress: signer})
-
-		forkCtx, forkStore := branch(ctx)
-		forkErr := distr.BeginBlocker(forkCtx, *s.App.DistrKeeper)
+			WithBlockHeader(cmtproto.Header{Height: height, ProposerAddress: absent})
 
 		localCtx, localStore := branch(ctx)
-		localErr := distrmodule.BeginBlocker(localCtx, *s.App.DistrKeeper)
+		s.Require().NoError(distrmodule.BeginBlocker(localCtx, *s.App.DistrKeeper), "height %d", height)
 
-		s.Require().Equal(forkErr, localErr, "height %d", height)
-		s.Require().Equal(forkCtx.EventManager().Events(), localCtx.EventManager().Events(), "height %d", height)
-		s.requireSameStores(forkStore, localStore, height)
+		proposer, err := s.App.DistrKeeper.GetPreviousProposerConsAddr(localCtx)
+		s.Require().NoError(err)
+		s.Require().Equal(sdk.ConsAddress(absent), proposer, "height %d", height)
+
+		rewards, err := s.App.DistrKeeper.GetValidatorOutstandingRewards(localCtx, signerVal)
+		s.Require().NoError(err)
+		feesLeft := s.App.BankKeeper.GetAllBalances(localCtx, feeCollector)
+		if allocates {
+			s.Require().True(feesLeft.IsZero(), "height %d: %s left", height, feesLeft)
+			s.Require().False(rewards.Rewards.IsZero(), "height %d", height)
+
+			// At allocating heights the wrapper is upstream's BeginBlocker, which allocates at every
+			// height above 1.
+			upstreamCtx, upstreamStore := branch(ctx)
+			s.Require().NoError(distr.BeginBlocker(upstreamCtx, *s.App.DistrKeeper))
+			s.Require().Equal(upstreamCtx.EventManager().Events(), localCtx.EventManager().Events(), "height %d", height)
+			s.requireSameStores(upstreamStore, localStore, height)
+		} else {
+			s.Require().Equal(fees, feesLeft, "height %d", height)
+			s.Require().True(rewards.Rewards.IsZero(), "height %d", height)
+		}
 	}
-
-	// Sanity check that the allocating heights do move the fees, so the comparison is not vacuous.
-	ctx, _ := branch(s.Ctx.WithBlockHeight(50).WithVoteInfos(voteInfos).WithBlockHeader(cmtproto.Header{Height: 50, ProposerAddress: signer}))
-	feeCollector := s.App.AccountKeeper.GetModuleAddress(authtypes.FeeCollectorName)
-	s.Require().NoError(distrmodule.BeginBlocker(ctx, *s.App.DistrKeeper))
-	s.Require().True(s.App.BankKeeper.GetAllBalances(ctx, feeCollector).IsZero())
 }
 
 func (s *DistrModuleTestSuite) consAddr(valAddr sdk.ValAddress) []byte {
@@ -94,7 +105,7 @@ func (s *DistrModuleTestSuite) requireSameStores(a, b storetypes.CacheMultiStore
 		itA := a.GetKVStore(key).Iterator(nil, nil)
 		itB := b.GetKVStore(key).Iterator(nil, nil)
 		for ; itA.Valid(); itA.Next() {
-			s.Require().True(itB.Valid(), "height %d store %s: extra key %X in fork branch", height, name, itA.Key())
+			s.Require().True(itB.Valid(), "height %d store %s: extra key %X in upstream branch", height, name, itA.Key())
 			s.Require().Equal(itA.Key(), itB.Key(), "height %d store %s: key mismatch", height, name)
 			s.Require().Equal(itA.Value(), itB.Value(), "height %d store %s: value mismatch at %X", height, name, itA.Key())
 			itB.Next()

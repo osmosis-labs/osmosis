@@ -10,10 +10,10 @@ import (
 // InstantUndelegate unbonds sharesAmount of the delegation from delAddr to valAddr and returns the
 // tokens to delAddr immediately, skipping the unbonding queue: no UnbondingDelegationEntry is created.
 //
-// It is a copy of the InstantUndelegate method that the osmosis-labs cosmos-sdk fork adds to the
-// staking keeper (osmo-v30/0.50.14, x/staking/keeper/delegation.go), moved here so that superfluid no
-// longer depends on the fork. Its behaviour, including error values and the order of state writes,
-// must stay identical to the fork's, since it runs in consensus.
+// It is a copy of the InstantUndelegate method that the osmosis-labs cosmos-sdk fork added to the
+// staking keeper (osmo-v30/0.50.14, x/staking/keeper/delegation.go), which upstream cosmos-sdk does
+// not have. It runs in consensus: changing its error values or the order of its state writes is
+// state machine breaking.
 func (k Keeper) InstantUndelegate(
 	ctx sdk.Context, delAddr sdk.AccAddress, valAddr sdk.ValAddress, sharesAmount osmomath.Dec,
 ) (sdk.Coins, error) {
