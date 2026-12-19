@@ -20,7 +20,8 @@ func RegisterCodec(cdc *codec.LegacyAmino) {
 	cdc.RegisterConcrete(&MsgFungifyChargedPositions{}, "osmosis/cl-fungify-charged-positions", nil)
 
 	// gov proposals
-	// TODO: Keeping CreateConcentratedLiquidityPoolsProposal here for now, until clarity on removing messages from codec. We already removed the functionality in a previous PR.
+	// CreateConcentratedLiquidityPoolsProposal can no longer be submitted or
+	// executed (#9026). It stays registered so historical proposals still decode.
 	cdc.RegisterConcrete(&CreateConcentratedLiquidityPoolsProposal{}, "osmosis/create-cl-pools-proposal", nil)
 	cdc.RegisterConcrete(&TickSpacingDecreaseProposal{}, "osmosis/cl-tick-spacing-dec-prop", nil)
 }
@@ -41,8 +42,13 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
 		&MsgFungifyChargedPositions{},
 	)
 
+	// CreateConcentratedLiquidityPoolsProposal can no longer be submitted or
+	// executed (#9026), but historical proposals in x/gov state hold it in their
+	// MsgExecLegacyContent. Without this registration x/gov cannot unpack those
+	// proposals, and its Proposals query fails on them.
 	registry.RegisterImplementations(
 		(*govtypesv1.Content)(nil),
+		&CreateConcentratedLiquidityPoolsProposal{},
 		&TickSpacingDecreaseProposal{},
 	)
 

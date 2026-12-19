@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+* [#9904](https://github.com/osmosis-labs/osmosis/pull/9904) fix(concentrated-liquidity): register the removed `CreateConcentratedLiquidityPoolsProposal` as a gov v1beta1 `Content` again, so historical proposals that hold it decode with upstream x/gov: `Query/Proposal` serves them and `Query/Proposals` no longer relies on the cosmos-sdk fork skipping them. The proposal still has no handler: its `ValidateBasic` fails, its proposal type is not registered and the concentrated liquidity gov handler rejects it, so direct submission is rejected and it can never be executed. A transaction that submits one now fails during execution, after fees are charged, instead of at decoding. State machine breaking.
+
 ## v33.0.0
 
 * [#9898](https://github.com/osmosis-labs/osmosis/pull/9898) chore: update the Go module path and imports to `github.com/osmosis-labs/osmosis/v33` and regenerate the protobuf files. API breaking for Go importers. No state machine change.
