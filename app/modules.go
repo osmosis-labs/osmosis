@@ -47,7 +47,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
-	"github.com/cosmos/cosmos-sdk/x/bank"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	distr "github.com/cosmos/cosmos-sdk/x/distribution"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
@@ -71,6 +70,7 @@ import (
 	smartaccount "github.com/osmosis-labs/osmosis/v33/x/smart-account"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
 	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/distrmodule"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
@@ -163,7 +163,7 @@ func appModules(
 		auth.NewAppModule(appCodec, *app.AccountKeeper, authsims.RandomGenesisAccounts, app.GetSubspace(authtypes.ModuleName)),
 		vesting.NewAppModule(*app.AccountKeeper, app.BankKeeper),
 		bankoffset.NewAppModule(
-			bank.NewAppModule(appCodec, *app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+			bankmodule.NewAppModule(appCodec, app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
 			app.SupplyOffsetKeeper,
 		),
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),

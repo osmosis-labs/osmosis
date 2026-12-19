@@ -10,10 +10,10 @@ import (
 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 
-	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
 	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory/keeper"
 	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
@@ -62,7 +62,7 @@ func (s *KeeperTestSuite) SetupTest() {
 	s.contractKeeper = wasmkeeper.NewGovPermissionKeeper(s.App.WasmKeeper)
 	s.queryClient = types.NewQueryClient(s.QueryHelper)
 	s.msgServer = keeper.NewMsgServerImpl(*s.App.TokenFactoryKeeper)
-	s.bankMsgServer = bankkeeper.NewMsgServerImpl(*s.App.BankKeeper)
+	s.bankMsgServer = bankmodule.NewMsgServerImpl(s.App.BankKeeper)
 }
 
 func (s *KeeperTestSuite) CreateDefaultDenom() {

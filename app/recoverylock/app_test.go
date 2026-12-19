@@ -710,6 +710,13 @@ func TestBypassCallSites(t *testing.T) {
 		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                            2,
 		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":         3,
 		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule": 3,
+		// bank keeper wrapper calling the x/tokenfactory BeforeSend hooks: each method runs
+		// the hooks and then the same cosmos-sdk bank method, so no new path skips the send
+		// restriction or the staking guards (which wrap this keeper).
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoins":                     8,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoinsFromAccountToModule":  3,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go SendManyCoins":                     7,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go SendCoinsFromModuleToManyAccounts": 5,
 	}
 	for k, n := range got {
 		if want[k] != n {

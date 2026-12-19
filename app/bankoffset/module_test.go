@@ -30,7 +30,7 @@ func (s *BankOffsetTestSuite) TestModuleManagerUsesWrapper() {
 	wrapped, ok := mm.Modules[banktypes.ModuleName].(bankoffset.AppModule)
 	s.Require().True(ok, "bank module is %T", mm.Modules[banktypes.ModuleName])
 
-	plain := bank.NewAppModule(s.App.AppCodec(), *s.App.BankKeeper, s.App.AccountKeeper, s.App.GetSubspace(banktypes.ModuleName))
+	plain := bank.NewAppModule(s.App.AppCodec(), s.App.BankKeeper.BaseKeeper, s.App.AccountKeeper, s.App.GetSubspace(banktypes.ModuleName))
 	s.Require().Equal(plain.AutoCLIOptions(), wrapped.AutoCLIOptions())
 	s.Require().Equal(plain.QuerierRoute(), wrapped.QuerierRoute())
 
@@ -48,7 +48,7 @@ func (s *BankOffsetTestSuite) TestModuleManagerUsesWrapper() {
 // and migrations as the bank module, with only the query server implementation wrapped.
 func (s *BankOffsetTestSuite) TestRegisterServicesMatchesBank() {
 	s.Setup()
-	bankModule := bank.NewAppModule(s.App.AppCodec(), *s.App.BankKeeper, s.App.AccountKeeper, s.App.GetSubspace(banktypes.ModuleName))
+	bankModule := bank.NewAppModule(s.App.AppCodec(), s.App.BankKeeper.BaseKeeper, s.App.AccountKeeper, s.App.GetSubspace(banktypes.ModuleName))
 
 	plain := newRecordingConfigurator()
 	bankModule.RegisterServices(plain)
