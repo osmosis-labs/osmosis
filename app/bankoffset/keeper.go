@@ -5,8 +5,7 @@
 // out). They used to live in the osmosis-labs cosmos-sdk fork's x/bank. This package reads and
 // writes the same keys of the bank store (SupplyOffsetKey || denom) with the same encoding, so no
 // state migration is needed, and its AppModule serves the bank TotalSupply and SupplyOf queries
-// with offsets applied, as the fork does. Delete the equivalence tests in this package together
-// with the fork dependency.
+// with offsets applied, as the fork did.
 package bankoffset
 
 import (
@@ -32,8 +31,7 @@ var SupplyOffsetKey = collections.NewPrefix(88)
 
 // Keeper is the bank keeper with supply offsets. It embeds the app's bank keeper interface, so
 // send restrictions and hooks wired on the bank keeper apply to it too, and adds the offset
-// methods. On the fork these shadow the bank keeper's own offset methods, with identical
-// behaviour.
+// methods, which behave as the fork's x/bank offset methods did.
 type Keeper struct {
 	bankkeeper.Keeper
 	storeService corestore.KVStoreService
@@ -101,7 +99,7 @@ func (k Keeper) GetSupplyWithOffset(ctx context.Context, denom string) sdk.Coin 
 
 // GetPaginatedTotalSupplyWithOffsets returns a page of the total supply with offsets applied.
 // Denoms whose supply with offset is zero are left out of the coins but count towards the page; a
-// negative one panics, as in the fork.
+// negative one panics, as it did in the fork.
 func (k Keeper) GetPaginatedTotalSupplyWithOffsets(ctx context.Context, pagination *query.PageRequest) (sdk.Coins, *query.PageResponse, error) {
 	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
 	supplyStore := prefix.NewStore(store, banktypes.SupplyKey)

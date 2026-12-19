@@ -241,16 +241,11 @@ require (
 )
 
 replace (
-	// Match the SDK fork's core API, as in the root module (v0.12.0 lacks comet.BlockInfo).
+	// Match cosmos-sdk v0.50's core API, as in the root module (v0.12.0 lacks comet.BlockInfo).
 	cosmossdk.io/core => cosmossdk.io/core v0.11.0
 
-	// Match the root's store fork for the SDK's IAVL fast-node whitelist API.
+	// Match the root's store fork, which provides the IAVL fast-node module whitelist.
 	cosmossdk.io/store => github.com/osmosis-labs/cosmos-sdk/store v1.1.1-v0.50.11-v28-osmo-2
-
-	// Direct cosmos-sdk branch link: https://github.com/osmosis-labs/cosmos-sdk/tree/osmo-v30/0.50.14, current branch: osmo-v30/0.50.14
-	// Direct commit link: https://github.com/osmosis-labs/cosmos-sdk/commit/1f78f02de9b2f60779c5062686201b45361fcb3f
-	// Direct tag link: https://github.com/osmosis-labs/cosmos-sdk/releases/tag/v0.50.14-v30-osmo
-	github.com/cosmos/cosmos-sdk => github.com/osmosis-labs/cosmos-sdk v0.50.14-v30-osmo
 
 // Local replaces commented for development
 // github.com/osmosis-labs/osmosis/osmoutils => ../../osmoutils

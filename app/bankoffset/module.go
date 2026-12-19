@@ -93,7 +93,7 @@ func (s *overridingQueryServer) RegisterService(sd *grpc.ServiceDesc, impl inter
 }
 
 // QueryServer is a bank query server whose TotalSupply and SupplyOf apply supply offsets, as the
-// fork's x/bank does. Every other query is the embedded server's.
+// fork's x/bank did. Every other query is the embedded server's.
 type QueryServer struct {
 	banktypes.QueryServer
 	keeper *Keeper

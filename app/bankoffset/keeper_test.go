@@ -1,6 +1,7 @@
 package bankoffset_test
 
 import (
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
@@ -30,17 +31,15 @@ var (
 	allDenoms      = append(append([]string{}, suppliedDenoms...), "nosupply")
 )
 
-// TestKeyMatchesFork pins the store prefix to the fork's, which is what makes the move free of
-// any state migration.
-func (s *BankOffsetTestSuite) TestKeyMatchesFork() {
+// TestSupplyOffsetKey pins the store prefix to the one the osmosis-labs cosmos-sdk fork's x/bank
+// used, which is what made the move free of any state migration.
+func (s *BankOffsetTestSuite) TestSupplyOffsetKey() {
 	s.Require().Equal([]byte{0x58}, []byte(bankoffset.SupplyOffsetKey))
-	s.Require().Equal([]byte(banktypes.SupplyOffsetKey), []byte(bankoffset.SupplyOffsetKey))
 }
 
-// TestKeeperMatchesFork applies the same offset changes with the fork's bank keeper and with the
-// in-tree keeper on two branches of the same state, and requires identical results, gas and store
-// writes after every step. Delete this test together with the fork dependency.
-func (s *BankOffsetTestSuite) TestKeeperMatchesFork() {
+// TestKeeperOffsets applies offset changes and checks every read method and the stored bytes
+// against a model of the offsets after every step.
+func (s *BankOffsetTestSuite) TestKeeperOffsets() {
 	s.Setup()
 	s.fundSupply()
 
@@ -63,67 +62,82 @@ func (s *BankOffsetTestSuite) TestKeeperMatchesFork() {
 		{"ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2", 3},
 	}
 
-	forkCtx, forkStore := branch(s.Ctx)
-	localCtx, localStore := branch(s.Ctx)
-	fork, local := s.App.BankKeeper, s.App.SupplyOffsetKeeper
-	for i, step := range steps {
-		amount := math.NewInt(step.amount)
-		s.requireSameGas(i, "AddSupplyOffset", forkCtx, localCtx,
-			func() { fork.AddSupplyOffset(forkCtx, step.denom, amount) },
-			func() { local.AddSupplyOffset(localCtx, step.denom, amount) },
-		)
-		s.requireSameStores(forkStore, localStore, i)
-
-		for _, denom := range allDenoms {
-			var forkOffset, localOffset math.Int
-			s.requireSameGas(i, "GetSupplyOffset", forkCtx, localCtx,
-				func() { forkOffset = fork.GetSupplyOffset(forkCtx, denom) },
-				func() { localOffset = local.GetSupplyOffset(localCtx, denom) },
-			)
-			s.Require().Equal(forkOffset, localOffset, "step %d denom %s", i, denom)
-
-			var forkSupply, localSupply sdk.Coin
-			s.requireSameGas(i, "GetSupplyWithOffset", forkCtx, localCtx,
-				func() { forkSupply = fork.GetSupplyWithOffset(forkCtx, denom) },
-				func() { localSupply = local.GetSupplyWithOffset(localCtx, denom) },
-			)
-			s.Require().Equal(forkSupply, localSupply, "step %d denom %s", i, denom)
-			s.Require().False(localSupply.IsNegative(), "step %d denom %s", i, denom)
+	ctx, ms := branch(s.Ctx)
+	k := s.App.SupplyOffsetKeeper
+	supplies := s.supplies(ctx)
+	// The test app starts with offsets of its own, such as x/mint's for the developer vesting.
+	offsets := map[string]math.Int{}
+	for denom := range supplies {
+		if offset := k.GetSupplyOffset(ctx, denom); !offset.IsZero() {
+			offsets[denom] = offset
 		}
+	}
+	s.Require().NotEmpty(offsets)
+	for i, step := range steps {
+		k.AddSupplyOffset(ctx, step.denom, math.NewInt(step.amount))
+		offset, ok := offsets[step.denom]
+		if !ok {
+			offset = math.ZeroInt()
+		}
+		offsets[step.denom] = offset.AddRaw(step.amount)
 
-		s.requireSameIteration(i, forkCtx, localCtx)
-		if !s.anyNegativeSupplyWithOffset(localCtx) {
-			s.requireSamePages(i, forkCtx, localCtx)
+		s.requireOffsets(i, ctx, ms, supplies, offsets)
+		s.requireIteration(i, ctx, supplies, offsets)
+		if !s.anyNegativeSupplyWithOffset(ctx) {
+			s.requirePages(i, ctx, supplies, offsets)
 		}
 	}
 
-	// Sanity checks, so the comparison is not vacuous.
-	s.Require().Equal(math.NewInt(5), local.GetSupplyOffset(localCtx, "aaa"))
-	s.Require().Equal(math.NewInt(7), local.GetSupplyWithOffset(localCtx, "nosupply").Amount)
-	s.Require().True(local.GetSupplyOffset(localCtx, "uosmo").IsZero())
-	bankStore := localStore.GetKVStore(s.App.GetKey(banktypes.StoreKey))
-	s.Require().False(bankStore.Has(append([]byte{0x58}, "uosmo"...)), "zero offset must be deleted")
-	bz := bankStore.Get(append([]byte{0x58}, "aaa"...))
-	s.Require().NotNil(bz)
-	var stored math.Int
-	s.Require().NoError(stored.Unmarshal(bz))
-	s.Require().Equal(math.NewInt(5), stored)
+	// Sanity checks, so the model is not vacuous.
+	s.Require().Equal(math.NewInt(5), k.GetSupplyOffset(ctx, "aaa"))
+	s.Require().Equal(math.NewInt(7), k.GetSupplyWithOffset(ctx, "nosupply").Amount)
+	s.Require().True(k.GetSupplyOffset(ctx, "uosmo").IsZero())
+	s.Require().Equal(math.NewInt(1_000_000_000-100), k.GetSupplyWithOffset(ctx, "zzz").Amount)
 }
 
-// TestPaginationPanicsLikeFork checks that a negative supply with offset panics in the paginated
-// total supply, as in the fork, rather than being returned or skipped.
-func (s *BankOffsetTestSuite) TestPaginationPanicsLikeFork() {
+// TestPaginationPanicsOnNegativeSupply checks that a negative supply with offset panics in the
+// paginated total supply, as in the fork, rather than being returned or skipped, while
+// GetSupplyWithOffset clamps it to zero and IterateTotalSupplyWithOffsets returns it.
+func (s *BankOffsetTestSuite) TestPaginationPanicsOnNegativeSupply() {
 	s.Setup()
 	s.fundSupply()
 	ctx, _ := branch(s.Ctx)
 	s.App.SupplyOffsetKeeper.AddSupplyOffset(ctx, "zzz", math.NewInt(-2_000_000_000))
 
 	s.Require().Panics(func() {
-		_, _, _ = s.App.BankKeeper.GetPaginatedTotalSupplyWithOffsets(ctx, nil)
-	})
-	s.Require().Panics(func() {
 		_, _, _ = s.App.SupplyOffsetKeeper.GetPaginatedTotalSupplyWithOffsets(ctx, nil)
 	})
+	s.Require().Equal(sdk.NewInt64Coin("zzz", 0), s.App.SupplyOffsetKeeper.GetSupplyWithOffset(ctx, "zzz"))
+	s.Require().True(s.anyNegativeSupplyWithOffset(ctx))
+}
+
+// TestGas pins the gas of the offset methods. Supply offsets are read from wasm stargate queries
+// and written by x/mint and x/superfluid, so their gas is consensus critical. The values are those
+// of the osmosis-labs cosmos-sdk fork, which the in-tree keeper was checked against before the
+// fork was dropped.
+func (s *BankOffsetTestSuite) TestGas() {
+	s.Setup()
+	s.fundSupply()
+	ctx, _ := branch(s.Ctx)
+	k := s.App.SupplyOffsetKeeper
+	gasOf := func(f func()) uint64 {
+		meter := storetypes.NewInfiniteGasMeter()
+		ctx = ctx.WithGasMeter(meter)
+		f()
+		return meter.GasConsumed()
+	}
+
+	got := []uint64{
+		gasOf(func() { k.AddSupplyOffset(ctx, "aaa", math.NewInt(-5)) }),
+		gasOf(func() { k.AddSupplyOffset(ctx, "aaa", math.NewInt(-5)) }),
+		gasOf(func() { k.GetSupplyOffset(ctx, "aaa") }),
+		gasOf(func() { k.GetSupplyOffset(ctx, "zzz") }),
+		gasOf(func() { k.GetSupplyWithOffset(ctx, "aaa") }),
+		gasOf(func() { k.AddSupplyOffset(ctx, "aaa", math.NewInt(10)) }),
+	}
+	// AddSupplyOffset of a new offset, of an existing one, and back to zero (deleting it);
+	// GetSupplyOffset of an existing offset and of a missing one; GetSupplyWithOffset.
+	s.Require().Equal([]uint64{gasNewOffset, gasUpdateOffset, gasGetOffset, gasGetNoOffset, gasSupplyWithOffset, gasDeleteOffset}, got)
 }
 
 // TestKeeperSharesBankKeeper checks that the keeper embeds the app's bank keeper itself, so send
@@ -152,60 +166,124 @@ func (s *BankOffsetTestSuite) anyNegativeSupplyWithOffset(ctx sdk.Context) bool 
 	return negative
 }
 
-func (s *BankOffsetTestSuite) requireSameIteration(step int, forkCtx, localCtx sdk.Context) {
-	for _, stopAfter := range []int{1, 2, 1_000} {
-		var forkCoins, localCoins []sdk.Coin
-		collect := func(coins *[]sdk.Coin) func(sdk.Coin) bool {
-			return func(coin sdk.Coin) bool {
-				*coins = append(*coins, coin)
-				return len(*coins) == stopAfter
-			}
+// supplies returns the bank supply of every denom.
+func (s *BankOffsetTestSuite) supplies(ctx sdk.Context) map[string]math.Int {
+	supplies := map[string]math.Int{}
+	s.App.BankKeeper.IterateTotalSupply(ctx, func(coin sdk.Coin) bool {
+		supplies[coin.Denom] = coin.Amount
+		return false
+	})
+	return supplies
+}
+
+// supplyWithOffset is the model's unclamped supply with offset of denom.
+func supplyWithOffset(supplies, offsets map[string]math.Int, denom string) math.Int {
+	amount, ok := supplies[denom]
+	if !ok {
+		amount = math.ZeroInt()
+	}
+	if offset, ok := offsets[denom]; ok {
+		amount = amount.Add(offset)
+	}
+	return amount
+}
+
+// suppliedDenomsSorted returns the denoms with a bank supply in store order.
+func suppliedDenomsSorted(supplies map[string]math.Int) []string {
+	denoms := make([]string, 0, len(supplies))
+	for denom := range supplies {
+		denoms = append(denoms, denom)
+	}
+	sort.Strings(denoms)
+	return denoms
+}
+
+func (s *BankOffsetTestSuite) requireOffsets(step int, ctx sdk.Context, ms storetypes.CacheMultiStore, supplies, offsets map[string]math.Int) {
+	k := s.App.SupplyOffsetKeeper
+	bankStore := ms.GetKVStore(s.App.GetKey(banktypes.StoreKey))
+	for _, denom := range append(append([]string{}, allDenoms...), "unknown") {
+		want, ok := offsets[denom]
+		if !ok {
+			want = math.ZeroInt()
 		}
-		s.requireSameGas(step, "IterateTotalSupplyWithOffsets", forkCtx, localCtx,
-			func() { s.App.BankKeeper.IterateTotalSupplyWithOffsets(forkCtx, collect(&forkCoins)) },
-			func() { s.App.SupplyOffsetKeeper.IterateTotalSupplyWithOffsets(localCtx, collect(&localCoins)) },
-		)
-		s.Require().Equal(forkCoins, localCoins, "step %d stop after %d", step, stopAfter)
-		s.Require().NotEmpty(localCoins)
+		s.Require().True(want.Equal(k.GetSupplyOffset(ctx, denom)), "step %d denom %s", step, denom)
+
+		// Stored as a marshalled math.Int under 0x58 || denom, and deleted when zero.
+		bz := bankStore.Get(append([]byte{0x58}, denom...))
+		if want.IsZero() {
+			s.Require().Nil(bz, "step %d denom %s: zero offset must be deleted", step, denom)
+		} else {
+			var stored math.Int
+			s.Require().NoError(stored.Unmarshal(bz))
+			s.Require().True(want.Equal(stored), "step %d denom %s", step, denom)
+		}
+
+		wantSupply := supplyWithOffset(supplies, offsets, denom)
+		if wantSupply.IsNegative() {
+			wantSupply = math.ZeroInt()
+		}
+		got := k.GetSupplyWithOffset(ctx, denom)
+		s.Require().Equal(denom, got.Denom)
+		s.Require().True(wantSupply.Equal(got.Amount), "step %d denom %s: %s", step, denom, got)
 	}
 }
 
-func (s *BankOffsetTestSuite) requireSamePages(step int, forkCtx, localCtx sdk.Context) {
-	pages := []*query.PageRequest{
-		nil,
-		{Limit: 1},
-		{Limit: 2, CountTotal: true},
-		{Offset: 2, Limit: 2},
-		{Key: []byte("uion"), Limit: 3},
-		{Limit: 3, Reverse: true},
-		{Offset: 1, CountTotal: true, Reverse: true},
-	}
-	for _, page := range pages {
-		var forkCoins, localCoins sdk.Coins
-		var forkRes, localRes *query.PageResponse
-		var forkErr, localErr error
-		s.requireSameGas(step, "GetPaginatedTotalSupplyWithOffsets", forkCtx, localCtx,
-			func() {
-				forkCoins, forkRes, forkErr = s.App.BankKeeper.GetPaginatedTotalSupplyWithOffsets(forkCtx, page)
-			},
-			func() {
-				localCoins, localRes, localErr = s.App.SupplyOffsetKeeper.GetPaginatedTotalSupplyWithOffsets(localCtx, page)
-			},
-		)
-		s.Require().Equal(forkErr, localErr, "step %d page %v", step, page)
-		s.Require().Equal(forkCoins, localCoins, "step %d page %v", step, page)
-		s.Require().Equal(forkRes, localRes, "step %d page %v", step, page)
+func (s *BankOffsetTestSuite) requireIteration(step int, ctx sdk.Context, supplies, offsets map[string]math.Int) {
+	denoms := suppliedDenomsSorted(supplies)
+	for _, stopAfter := range []int{1, 2, 1_000} {
+		var got []sdk.Coin
+		s.App.SupplyOffsetKeeper.IterateTotalSupplyWithOffsets(ctx, func(coin sdk.Coin) bool {
+			got = append(got, coin)
+			return len(got) == stopAfter
+		})
+		s.Require().Len(got, min(stopAfter, len(denoms)), "step %d stop after %d", step, stopAfter)
+		for i, coin := range got {
+			s.Require().Equal(denoms[i], coin.Denom, "step %d", step)
+			// Not clamped, unlike GetSupplyWithOffset.
+			s.Require().True(supplyWithOffset(supplies, offsets, coin.Denom).Equal(coin.Amount), "step %d %s", step, coin)
+		}
 	}
 }
 
-// requireSameGas runs fork and local with fresh gas meters and requires them to use the same gas.
-// Supply offsets are read from wasm stargate queries, where gas is consensus critical.
-func (s *BankOffsetTestSuite) requireSameGas(step int, name string, forkCtx, localCtx sdk.Context, fork, local func()) {
-	forkMeter, localMeter := forkCtx.GasMeter(), localCtx.GasMeter()
-	forkBefore, localBefore := forkMeter.GasConsumed(), localMeter.GasConsumed()
-	fork()
-	local()
-	s.Require().Equal(forkMeter.GasConsumed()-forkBefore, localMeter.GasConsumed()-localBefore, "step %d %s gas", step, name)
+func (s *BankOffsetTestSuite) requirePages(step int, ctx sdk.Context, supplies, offsets map[string]math.Int) {
+	denoms := suppliedDenomsSorted(supplies)
+	want := sdk.NewCoins()
+	for _, denom := range denoms {
+		want = want.Add(sdk.NewCoin(denom, supplyWithOffset(supplies, offsets, denom)))
+	}
+	k := s.App.SupplyOffsetKeeper
+
+	all, res, err := k.GetPaginatedTotalSupplyWithOffsets(ctx, nil)
+	s.Require().NoError(err)
+	s.Require().Equal(want, all, "step %d", step)
+	s.Require().Nil(res.NextKey)
+
+	// Paging through with a limit returns the same coins. Zero supplies with offset are left out of
+	// the coins but count towards the page.
+	paged := sdk.NewCoins()
+	var key []byte
+	pages := 0
+	for {
+		coins, res, err := k.GetPaginatedTotalSupplyWithOffsets(ctx, &query.PageRequest{Key: key, Limit: 2, CountTotal: pages == 0})
+		s.Require().NoError(err)
+		s.Require().LessOrEqual(len(coins), 2)
+		if pages == 0 {
+			s.Require().Equal(uint64(len(denoms)), res.Total)
+		}
+		paged = paged.Add(coins...)
+		pages++
+		if res.NextKey == nil {
+			break
+		}
+		key = res.NextKey
+	}
+	s.Require().Equal(want, paged, "step %d", step)
+	s.Require().Equal((len(denoms)+1)/2, pages, "step %d", step)
+
+	reversed, _, err := k.GetPaginatedTotalSupplyWithOffsets(ctx, &query.PageRequest{Limit: 1, Reverse: true})
+	s.Require().NoError(err)
+	last := denoms[len(denoms)-1]
+	s.Require().Equal(sdk.NewCoins(sdk.NewCoin(last, supplyWithOffset(supplies, offsets, last))), reversed, "step %d", step)
 }
 
 func branch(ctx sdk.Context) (sdk.Context, storetypes.CacheMultiStore) {
@@ -213,18 +291,12 @@ func branch(ctx sdk.Context) (sdk.Context, storetypes.CacheMultiStore) {
 	return ctx.WithMultiStore(ms).WithEventManager(sdk.NewEventManager()).WithGasMeter(storetypes.NewInfiniteGasMeter()), ms
 }
 
-func (s *BankOffsetTestSuite) requireSameStores(a, b storetypes.CacheMultiStore, step int) {
-	for name, key := range s.App.GetKVStoreKey() {
-		itA := a.GetKVStore(key).Iterator(nil, nil)
-		itB := b.GetKVStore(key).Iterator(nil, nil)
-		for ; itA.Valid(); itA.Next() {
-			s.Require().True(itB.Valid(), "step %d store %s: extra key %X in fork branch", step, name, itA.Key())
-			s.Require().Equal(itA.Key(), itB.Key(), "step %d store %s: key mismatch", step, name)
-			s.Require().Equal(itA.Value(), itB.Value(), "step %d store %s: value mismatch at %X", step, name, itA.Key())
-			itB.Next()
-		}
-		s.Require().False(itB.Valid(), "step %d store %s: extra key in bankoffset branch", step, name)
-		s.Require().NoError(itA.Close())
-		s.Require().NoError(itB.Close())
-	}
-}
+// Gas pinned by TestGas.
+const (
+	gasNewOffset        uint64 = 3_192
+	gasUpdateOffset     uint64 = 3_228
+	gasGetOffset        uint64 = 1_021
+	gasGetNoOffset      uint64 = 1_012
+	gasSupplyWithOffset uint64 = 2_063
+	gasDeleteOffset     uint64 = 2_021
+)

@@ -22,7 +22,7 @@ import (
 )
 
 // TestModuleManagerUsesWrapper guards against the app wiring the plain bank module back in, which
-// would serve TotalSupply and SupplyOf without offsets once the fork is dropped, and checks that
+// would serve TotalSupply and SupplyOf without offsets since upstream x/bank has no supply offsets, and checks that
 // the wrapper preserves the bank module's CLI tx commands and AutoCLI options.
 func (s *BankOffsetTestSuite) TestModuleManagerUsesWrapper() {
 	s.Setup()
@@ -71,10 +71,10 @@ func (s *BankOffsetTestSuite) TestRegisterServicesMatchesBank() {
 	s.Require().Equal(reflect.TypeOf(plain.query.impls[0]), reflect.TypeOf(queryServer.QueryServer))
 }
 
-// TestQueriesMatchFork sends bank queries through the app's gRPC query router, so through the
-// registered services, and requires TotalSupply and SupplyOf to equal the fork's, with the same
-// gas, and the other queries to be the bank module's. Delete together with the fork dependency.
-func (s *BankOffsetTestSuite) TestQueriesMatchFork() {
+// TestQueries sends bank queries through the app's gRPC query router, so through the registered
+// services, and requires TotalSupply and SupplyOf to apply the offsets and the other queries to be
+// the bank module's.
+func (s *BankOffsetTestSuite) TestQueries() {
 	s.Setup()
 	s.fundSupply()
 	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, "aaa", math.NewInt(-400_000_000))
@@ -82,42 +82,25 @@ func (s *BankOffsetTestSuite) TestQueriesMatchFork() {
 	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, "nosupply", math.NewInt(-9))
 	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, "uion", math.NewInt(-1_000))
 
-	forkCtx, _ := branch(s.Ctx)
 	routerCtx, _ := branch(s.Ctx)
 	client := banktypes.NewQueryClient(&baseapp.QueryServiceTestHelper{GRPCQueryRouter: s.App.GRPCQueryRouter(), Ctx: routerCtx})
-	fork := s.App.BankKeeper
 
 	for _, denom := range allDenoms {
-		var forkRes, routerRes *banktypes.QuerySupplyOfResponse
-		var forkErr, routerErr error
-		s.requireSameGas(0, "SupplyOf "+denom, forkCtx, routerCtx,
-			func() { forkRes, forkErr = fork.SupplyOf(forkCtx, &banktypes.QuerySupplyOfRequest{Denom: denom}) },
-			func() {
-				routerRes, routerErr = client.SupplyOf(routerCtx, &banktypes.QuerySupplyOfRequest{Denom: denom})
-			},
-		)
-		s.Require().NoError(forkErr)
-		s.Require().NoError(routerErr)
-		s.requireSameBytes(forkRes, routerRes, denom)
-		s.Require().Equal(s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, denom).String(), routerRes.Amount.String(), denom)
+		res, err := client.SupplyOf(routerCtx, &banktypes.QuerySupplyOfRequest{Denom: denom})
+		s.Require().NoError(err)
+		s.Require().Equal(s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, denom).String(), res.Amount.String(), denom)
 	}
 	_, err := client.SupplyOf(routerCtx, &banktypes.QuerySupplyOfRequest{Denom: "!"})
 	s.Require().ErrorContains(err, "invalid denom")
 
 	for _, page := range []*query.PageRequest{nil, {Limit: 2, CountTotal: true}, {Offset: 1, Limit: 3, Reverse: true}} {
-		var forkRes, routerRes *banktypes.QueryTotalSupplyResponse
-		var forkErr, routerErr error
-		s.requireSameGas(0, "TotalSupply", forkCtx, routerCtx,
-			func() {
-				forkRes, forkErr = fork.TotalSupply(forkCtx, &banktypes.QueryTotalSupplyRequest{Pagination: page})
-			},
-			func() {
-				routerRes, routerErr = client.TotalSupply(routerCtx, &banktypes.QueryTotalSupplyRequest{Pagination: page})
-			},
-		)
-		s.Require().NoError(forkErr)
-		s.Require().NoError(routerErr)
-		s.requireSameBytes(forkRes, routerRes, fmt.Sprintf("page %v", page))
+		res, err := client.TotalSupply(routerCtx, &banktypes.QueryTotalSupplyRequest{Pagination: page})
+		s.Require().NoError(err)
+		wantCoins, wantPage, err := s.App.SupplyOffsetKeeper.GetPaginatedTotalSupplyWithOffsets(s.Ctx, page)
+		s.Require().NoError(err)
+		s.Require().Equal(wantCoins.String(), res.Supply.String(), "page %v", page)
+		s.Require().Equal(wantPage.NextKey, res.Pagination.NextKey, "page %v", page)
+		s.Require().Equal(wantPage.Total, res.Pagination.Total, "page %v", page)
 	}
 
 	// Offsets are applied: zero supplies with offset are left out, negative ones clamp to zero.
@@ -126,18 +109,16 @@ func (s *BankOffsetTestSuite) TestQueriesMatchFork() {
 	s.Require().Equal(math.NewInt(600_000_000), all.Supply.AmountOf("aaa"))
 	s.Require().True(all.Supply.AmountOf("zzz").IsZero())
 	s.Require().Equal(s.App.BankKeeper.GetSupply(s.Ctx, "uion").Amount.SubRaw(1_000), all.Supply.AmountOf("uion"))
+	s.Require().Equal(s.App.BankKeeper.GetSupply(s.Ctx, "uosmo").Amount, all.Supply.AmountOf("uosmo"))
 	noSupply, err := client.SupplyOf(routerCtx, &banktypes.QuerySupplyOfRequest{Denom: "nosupply"})
 	s.Require().NoError(err)
 	s.Require().Equal(sdk.NewInt64Coin("nosupply", 0), noSupply.Amount)
 
-	// The fork's queries without offsets are still the bank module's.
-	without, err := client.SupplyOfWithoutOffset(routerCtx, &banktypes.QuerySupplyOfWithoutOffsetRequest{Denom: "aaa"})
-	s.Require().NoError(err)
-	s.Require().Equal(s.App.BankKeeper.GetSupply(s.Ctx, "aaa"), without.Amount)
-
 	balance, err := client.Balance(routerCtx, &banktypes.QueryBalanceRequest{Address: s.TestAccs[0].String(), Denom: "aaa"})
 	s.Require().NoError(err)
 	s.Require().Equal(sdk.NewInt64Coin("aaa", 1_000_000_000), *balance.Balance)
+	_, err = client.Balance(routerCtx, &banktypes.QueryBalanceRequest{Address: s.TestAccs[0].String(), Denom: "!"})
+	s.Require().ErrorContains(err, "invalid denom")
 }
 
 // TestQueryServerOverridesSupplyWithoutDelegating ensures TotalSupply and SupplyOf are handled
@@ -184,16 +165,6 @@ func (s *BankOffsetTestSuite) TestMsgServerStillRegistered() {
 	_, err := handler(s.Ctx, msg)
 	s.Require().NoError(err)
 	s.Require().Equal(math.NewInt(123), s.App.BankKeeper.GetBalance(s.Ctx, to, "aaa").Amount)
-}
-
-// requireSameBytes compares responses by their encoding, which is what clients receive; the
-// router's decoding changes math.Int internals without changing values.
-func (s *BankOffsetTestSuite) requireSameBytes(want, got interface{ Marshal() ([]byte, error) }, msg string) {
-	wantBz, err := want.Marshal()
-	s.Require().NoError(err)
-	gotBz, err := got.Marshal()
-	s.Require().NoError(err)
-	s.Require().Equal(wantBz, gotBz, msg)
 }
 
 type recordingServer struct {

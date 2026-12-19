@@ -30,7 +30,6 @@ import (
 //     (see pruneStaleGauges),
 //   - raises every validator's commission to MinCommissionRate (see raiseMinCommission),
 //   - exits every remaining superfluid position and deletes all superfluid state (see cleanupSuperfluid),
-//   - converts clawback vesting accounts with nothing left to vest to base accounts,
 //   - migrates native WBTC held by user accounts and IBC transfer escrows to allBTC on mainnet (see
 //     MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
@@ -102,18 +101,6 @@ func CreateUpgradeHandler(
 				"burned_uosmo", cleaned.burned.String(),
 				"locks_unlocked", cleaned.unlockedLocks,
 				"store_keys_deleted", cleaned.deletedKeys)
-		}
-
-		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, that
-		// have nothing left to vest, or whose vesting schedule is invalid, are converted to base
-		// accounts. A failure is logged and nothing is changed.
-		cacheCtx, write = sdkCtx.CacheContext()
-		convertedAccounts, err := convertClawbackVestingAccounts(cacheCtx, keepers.AccountKeeper)
-		if err != nil {
-			sdkCtx.Logger().Error("v33 upgrade: clawback vesting account conversion skipped", "error", err)
-		} else {
-			write()
-			sdkCtx.Logger().Info("v33 upgrade: clawback vesting accounts converted to base accounts", "count", len(convertedAccounts), "addresses", convertedAccounts)
 		}
 
 		cacheCtx, write = sdkCtx.CacheContext()
