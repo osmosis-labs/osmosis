@@ -13,6 +13,8 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/telemetry"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils"
@@ -21,6 +23,7 @@ import (
 	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 
+	errorsmod "cosmossdk.io/errors"
 	sdkmath "cosmossdk.io/math"
 )
 
@@ -429,32 +432,74 @@ func (k Keeper) rewardReceiverOf(lock *lockuptypes.PeriodLock, distrInfo *distri
 }
 
 // doDistributionSends utilizes provided distributionInfo to send coins from the module account to various recipients.
+//
+// All sends are made in one bank InputOutputCoins call: the module account is debited once for the total, the
+// BeforeSend hooks of every recipient run before any balance changes, and every output goes through the bank send
+// restrictions. InputOutputCoins does not check blocked addresses, so distributionSendOutputs checks every recipient
+// first: a blocked recipient fails the distribution before any coins move.
 func (k Keeper) doDistributionSends(ctx sdk.Context, distrs *distributionInfo) error {
 	numIDs := len(distrs.idToDecodedRewardReceiverAddr)
-	if numIDs > 0 {
-		ctx.Logger().Debug(fmt.Sprintf("Beginning distribution to %d users", numIDs))
-		// send rewards from the gauge to the reward receiver address
-		err := k.bk.SendCoinsFromModuleToManyAccounts(
-			ctx,
-			types.ModuleName,
-			distrs.idToDecodedRewardReceiverAddr,
-			distrs.idToDistrCoins)
-		if err != nil {
-			return err
-		}
-		ctx.Logger().Debug("Finished sending, now creating liquidity add events")
-		for id := range numIDs {
-			ctx.EventManager().EmitEvents(sdk.Events{
-				sdk.NewEvent(
-					types.TypeEvtDistribution,
-					sdk.NewAttribute(types.AttributeReceiver, distrs.idToBech32Addr[id]),
-					sdk.NewAttribute(types.AttributeAmount, distrs.idToDistrCoins[id].String()),
-				),
-			})
-		}
-		ctx.Logger().Debug(fmt.Sprintf("Finished Distributing to %d users", numIDs))
+	if numIDs == 0 {
+		return nil
 	}
+	ctx.Logger().Debug(fmt.Sprintf("Beginning distribution to %d users", numIDs))
+	totalCoins, outputs, err := k.distributionSendOutputs(distrs)
+	if err != nil {
+		return err
+	}
+	if len(outputs) == 0 {
+		return nil
+	}
+	moduleAddr := k.ak.GetModuleAddress(types.ModuleName)
+	if moduleAddr == nil {
+		return errorsmod.Wrapf(sdkerrors.ErrUnknownAddress, "module account %s does not exist", types.ModuleName)
+	}
+
+	// send rewards from the module account to the reward receiver addresses
+	if err := k.bk.InputOutputCoins(ctx, banktypes.NewInput(moduleAddr, totalCoins), outputs); err != nil {
+		return err
+	}
+
+	ctx.Logger().Debug("Finished sending, now creating liquidity add events")
+	events := make(sdk.Events, 0, len(outputs))
+	for _, output := range outputs {
+		events = append(events, sdk.NewEvent(
+			types.TypeEvtDistribution,
+			sdk.NewAttribute(types.AttributeReceiver, output.Address),
+			sdk.NewAttribute(types.AttributeAmount, output.Coins.String()),
+		))
+	}
+	ctx.EventManager().EmitEvents(events)
+	ctx.Logger().Debug(fmt.Sprintf("Finished Distributing to %d users", len(outputs)))
 	return nil
+}
+
+// distributionSendOutputs returns the bank outputs of the pending sends and their total. It fails if a recipient is
+// a blocked address. Recipients without rewards are left out, since the bank refuses empty outputs; addLockRewards
+// only ever adds positive rewards, so there are none in practice.
+func (k Keeper) distributionSendOutputs(distrs *distributionInfo) (sdk.Coins, []banktypes.Output, error) {
+	numIDs := len(distrs.idToDecodedRewardReceiverAddr)
+	if len(distrs.idToBech32Addr) != numIDs || len(distrs.idToDistrCoins) != numIDs {
+		return nil, nil, fmt.Errorf("inconsistent distribution info: %d decoded addresses, %d addresses, %d amounts",
+			numIDs, len(distrs.idToBech32Addr), len(distrs.idToDistrCoins))
+	}
+	outputs := make([]banktypes.Output, 0, numIDs)
+	totalCoins := sdk.NewCoins()
+	for id, addr := range distrs.idToDecodedRewardReceiverAddr {
+		coins := distrs.idToDistrCoins[id]
+		if coins.Empty() {
+			continue
+		}
+		if !coins.IsValid() {
+			return nil, nil, errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "invalid distribution coins for %s: %s", distrs.idToBech32Addr[id], coins)
+		}
+		if k.bk.BlockedAddr(addr) {
+			return nil, nil, errorsmod.Wrapf(sdkerrors.ErrUnauthorized, "%s is not allowed to receive funds", distrs.idToBech32Addr[id])
+		}
+		totalCoins = totalCoins.Add(coins...)
+		outputs = append(outputs, banktypes.Output{Address: distrs.idToBech32Addr[id], Coins: coins})
+	}
+	return totalCoins, outputs, nil
 }
 
 // distributeSyntheticInternal runs the distribution logic for a synthetic rewards distribution gauge, and adds the sends to

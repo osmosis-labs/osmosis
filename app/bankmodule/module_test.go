@@ -12,6 +12,7 @@ import (
 
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
 	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/keeper"
 	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
@@ -28,10 +29,14 @@ func TestModuleTestSuite(t *testing.T) {
 // message server would send without the BeforeSend hooks.
 func (s *ModuleTestSuite) TestModuleManagerUsesWrapper() {
 	s.Setup()
-	_, ok := s.App.ModuleManager().Modules[banktypes.ModuleName].(bankmodule.AppModule)
+	mod, ok := s.App.ModuleManager().Modules[banktypes.ModuleName].(bankoffset.AppModule)
 	s.Require().True(ok, "bank module is %T", s.App.ModuleManager().Modules[banktypes.ModuleName])
-	_, ok = s.App.SimulationManager().Modules[1].(bankmodule.AppModule)
+	_, ok = mod.BankModule.(bankmodule.AppModule)
+	s.Require().True(ok, "wrapped bank module is %T", mod.BankModule)
+	simMod, ok := s.App.SimulationManager().Modules[1].(bankoffset.AppModule)
 	s.Require().True(ok, "simulation bank module is %T", s.App.SimulationManager().Modules[1])
+	_, ok = simMod.BankModule.(bankmodule.AppModule)
+	s.Require().True(ok, "wrapped simulation bank module is %T", simMod.BankModule)
 }
 
 // TestMessagesRunContract sends MsgSend and MsgMultiSend through the app's message router and

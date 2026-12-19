@@ -167,7 +167,7 @@ func (s *FullIndexerBlockProcessStrategyTestSuite) TestProcessBlock() {
 			// Initialize keepers
 			keepers := indexerdomain.Keepers{
 				PoolManagerKeeper: s.App.PoolManagerKeeper,
-				BankKeeper:        s.App.BankKeeper,
+				BankKeeper:        s.App.SupplyOffsetKeeper,
 			}
 
 			// Mock out node status checker
@@ -259,7 +259,7 @@ func (s *FullIndexerBlockProcessStrategyTestSuite) TestPublishAllSupplies() {
 			// Initialize keepers
 			keepers := indexerdomain.Keepers{
 				PoolManagerKeeper: s.App.PoolManagerKeeper,
-				BankKeeper:        s.App.BankKeeper,
+				BankKeeper:        s.App.SupplyOffsetKeeper,
 			}
 
 			blockProcessor := blockprocessor.NewFullIndexerBlockProcessStrategy(publisherMock, keepers, poolsExtracter, pairPublisherMock, nil)
@@ -359,7 +359,7 @@ func (s *FullIndexerBlockProcessStrategyTestSuite) TestProcessPools() {
 			// Initialize keepers
 			keepers := indexerdomain.Keepers{
 				PoolManagerKeeper: s.App.PoolManagerKeeper,
-				BankKeeper:        s.App.BankKeeper,
+				BankKeeper:        s.App.SupplyOffsetKeeper,
 			}
 
 			blockProcessor := blockprocessor.NewFullIndexerBlockProcessStrategy(publisherMock, keepers, poolsExtracter, pairPublisherMock, nil)

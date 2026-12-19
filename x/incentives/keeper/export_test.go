@@ -116,3 +116,15 @@ func (k Keeper) CheckIfDenomsAreDistributable(ctx sdk.Context, coins sdk.Coins) 
 func GaugeDenomStoreKey(denom string) []byte {
 	return gaugeDenomStoreKey(denom)
 }
+
+// DoDistributionSends sends amts[i] from the incentives module account to recipients[i], as the end of a
+// distribution does.
+func (k Keeper) DoDistributionSends(ctx sdk.Context, recipients []sdk.AccAddress, amts []sdk.Coins) error {
+	distrInfo := newDistributionInfo()
+	for i, recipient := range recipients {
+		if err := distrInfo.addLockRewards(recipient.String(), amts[i]); err != nil {
+			return err
+		}
+	}
+	return k.doDistributionSends(ctx, &distrInfo)
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
 	"github.com/osmosis-labs/osmosis/v33/ingest/indexer/domain"
 	indexerdomain "github.com/osmosis-labs/osmosis/v33/ingest/indexer/domain"
@@ -76,7 +77,7 @@ func (s *WriteListenerTestSuite) TestWriteListener_Bank() {
 		},
 		{
 			name:  "published supply offset key",
-			key:   append(banktypes.SupplyOffsetKey, []byte(defaultDenom)...),
+			key:   append(bankoffset.SupplyOffsetKey, []byte(defaultDenom)...),
 			value: oneIntBytes,
 
 			hasColdStarted: true,
@@ -95,7 +96,7 @@ func (s *WriteListenerTestSuite) TestWriteListener_Bank() {
 		},
 		{
 			name:  "did not publish supply offset key before cold start",
-			key:   append(banktypes.SupplyOffsetKey, []byte(defaultDenom)...),
+			key:   append(bankoffset.SupplyOffsetKey, []byte(defaultDenom)...),
 			value: oneIntBytes,
 
 			expectedError: domain.ErrDidNotIngestAllData,
@@ -121,7 +122,7 @@ func (s *WriteListenerTestSuite) TestWriteListener_Bank() {
 		},
 		{
 			name:  "forced supply offset error by client mock",
-			key:   append(banktypes.SupplyOffsetKey, []byte(defaultDenom)...),
+			key:   append(bankoffset.SupplyOffsetKey, []byte(defaultDenom)...),
 			value: oneIntBytes,
 
 			hasColdStarted: true,

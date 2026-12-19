@@ -373,7 +373,7 @@ func (s *KeeperTestSuite) TestAfterEpochEnd() {
 			mintKeeper := app.MintKeeper
 			distrKeeper := app.DistrKeeper
 			accountKeeper := app.AccountKeeper
-			bankKeeper := app.BankKeeper
+			bankKeeper := app.SupplyOffsetKeeper
 
 			// Pre-set parameters and minter.
 			mintKeeper.SetParams(ctx, mintParams)
@@ -456,7 +456,7 @@ func (s *KeeperTestSuite) TestAfterEpochEnd_FirstYearThirdening_RealParameters()
 	expectedSupplyWithOffset := sdk.DefaultPowerReduction
 	expectedSupply := osmomath.NewInt(keeper.DeveloperVestingAmount).Add(sdk.DefaultPowerReduction)
 
-	s.Require().Equal(expectedSupplyWithOffset, app.BankKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount)
+	s.Require().Equal(expectedSupplyWithOffset, app.SupplyOffsetKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount)
 	s.Require().Equal(expectedSupply, app.BankKeeper.GetSupply(ctx, sdk.DefaultBondDenom).Amount)
 
 	developerVestingAddr := accountKeeper.GetModuleAddress(types.DeveloperVestingModuleAcctName)
@@ -475,7 +475,7 @@ func (s *KeeperTestSuite) TestAfterEpochEnd_FirstYearThirdening_RealParameters()
 		expectedSupply = expectedSupply.Add(truncatedEpochProvisions)
 		expectedSupplyWithOffset = expectedSupplyWithOffset.Add(truncatedEpochProvisions)
 		s.Require().Equal(expectedSupply, app.BankKeeper.GetSupply(ctx, sdk.DefaultBondDenom).Amount)
-		s.Require().Equal(expectedSupplyWithOffset, app.BankKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount)
+		s.Require().Equal(expectedSupplyWithOffset, app.SupplyOffsetKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount)
 		s.Require().Equal(developerAccountBalance, app.BankKeeper.GetBalance(ctx, developerVestingAddr, sdk.DefaultBondDenom))
 
 		// Validate that the epoch provisions have not been reduced.
@@ -488,7 +488,7 @@ func (s *KeeperTestSuite) TestAfterEpochEnd_FirstYearThirdening_RealParameters()
 	// epochProvisionsDelta = 0.178082191780821917 * 365 = 64.999999999999999705
 	expectedTotalProvisionedSupply := osmomath.NewDec(defaultReductionPeriodInEpochs).Mul(genesisEpochProvisionsDec).Add(sdk.DefaultPowerReduction.ToLegacyDec())
 	epochProvisionsDelta := genesisEpochProvisionsDec.Sub(truncatedEpochProvisions.ToLegacyDec()).Mul(osmomath.NewDec(defaultReductionPeriodInEpochs))
-	actualTotalProvisionedSupply := app.BankKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount.ToLegacyDec()
+	actualTotalProvisionedSupply := app.SupplyOffsetKeeper.GetSupplyWithOffset(ctx, sdk.DefaultBondDenom).Amount.ToLegacyDec()
 	s.Require().Equal(expectedTotalProvisionedSupply, actualTotalProvisionedSupply.Add(epochProvisionsDelta))
 
 	// This end of epoch should trigger thirdening. It will utilize the updated

@@ -110,6 +110,7 @@ import (
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 
 	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 
 	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
@@ -428,7 +429,7 @@ func NewOsmosisApp(
 
 		// Create keepers for the indexer service.
 		keepers := indexerdomain.Keepers{
-			BankKeeper:        app.BankKeeper,
+			BankKeeper:        app.SupplyOffsetKeeper,
 			PoolManagerKeeper: app.PoolManagerKeeper,
 		}
 
@@ -538,7 +539,10 @@ func NewOsmosisApp(
 
 	app.sm = module.NewSimulationManager(
 		auth.NewAppModule(appCodec, *app.AccountKeeper, authsims.RandomGenesisAccounts, app.GetSubspace(authtypes.ModuleName)),
-		bankmodule.NewAppModule(appCodec, app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+		bankoffset.NewAppModule(
+			bankmodule.NewAppModule(appCodec, app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+			app.SupplyOffsetKeeper,
+		),
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),
 		authzmodule.NewAppModule(appCodec, *app.AuthzKeeper, app.AccountKeeper, app.BankKeeper, app.interfaceRegistry),
 		gov.NewAppModule(appCodec, app.GovKeeper, app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
