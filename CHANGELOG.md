@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 * [#9903](https://github.com/osmosis-labs/osmosis/pull/9903) refactor(incentives): epoch reward sends use the upstream bank `InputOutputCoins` instead of `SendCoinsFromModuleToManyAccounts`, which only the osmosis-labs cosmos-sdk fork has. The module account is still debited once and every recipient is still checked against the blocked addresses before any coins move. The bank send restrictions now apply to these sends, a reward receiver without an account gets one, and each recipient's credit emits a `coin_received` event. Step towards unforking cosmos-sdk. State machine breaking.
+* [#9904](https://github.com/osmosis-labs/osmosis/pull/9904) fix(concentrated-liquidity): register the removed `CreateConcentratedLiquidityPoolsProposal` as a gov v1beta1 `Content` again, so historical proposals that hold it decode with upstream x/gov: `Query/Proposal` serves them and `Query/Proposals` no longer relies on the cosmos-sdk fork skipping them. The proposal still has no handler: its `ValidateBasic` fails, its proposal type is not registered and the concentrated liquidity gov handler rejects it, so direct submission is rejected and it can never be executed. A transaction that submits one now fails during execution, after fees are charged, instead of at decoding. State machine breaking.
 
 ## v33.0.0
 
