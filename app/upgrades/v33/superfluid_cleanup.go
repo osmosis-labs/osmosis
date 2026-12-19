@@ -122,7 +122,7 @@ func undelegateIntermediaryAccounts(ctx sdk.Context, keepers *keepers.AppKeepers
 		}
 		// Superfluid lowered the supply offset when it minted this OSMO, so total supply with offsets
 		// is unchanged by the burn.
-		keepers.BankKeeper.AddSupplyOffset(ctx, bondDenom, coins[0].Amount)
+		keepers.SupplyOffsetKeeper.AddSupplyOffset(ctx, bondDenom, coins[0].Amount)
 		burned = burned.Add(coins[0].Amount)
 	}
 	return undelegated, missingValidators, burned, nil

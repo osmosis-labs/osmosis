@@ -9,6 +9,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	commondomain "github.com/osmosis-labs/osmosis/v33/ingest/common/domain"
 	indexerdomain "github.com/osmosis-labs/osmosis/v33/ingest/indexer/domain"
 )
@@ -56,8 +57,8 @@ func (s *bankWriteListener) OnWrite(storeKey storetypes.StoreKey, key []byte, va
 	}
 
 	// If the cold start manager has ingested initial data and the key is not empty and the key is a supply offset key.
-	if len(key) > 0 && bytes.Equal(banktypes.SupplyOffsetKey, key[:1]) {
-		denom := string(key[len(banktypes.SupplyOffsetKey):])
+	if len(key) > 0 && bytes.Equal(bankoffset.SupplyOffsetKey, key[:1]) {
+		denom := string(key[len(bankoffset.SupplyOffsetKey):])
 		if !indexerdomain.ShouldFilterDenom(denom) {
 			if err := s.publishSupplyOffset(denom, value); err != nil {
 				return err

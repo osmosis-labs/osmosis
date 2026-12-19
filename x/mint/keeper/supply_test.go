@@ -35,7 +35,7 @@ func (s *KeeperTestSuite) TestGetMintedSupply() {
 	devVestingAddr := s.App.AccountKeeper.GetModuleAddress(types.DeveloperVestingModuleAcctName)
 	s.Require().NotNil(devVestingAddr)
 	devVestingBalance := s.App.BankKeeper.GetBalance(s.Ctx, devVestingAddr, denom).Amount
-	withOffset := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, denom).Amount
+	withOffset := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, denom).Amount
 
 	minted := s.App.MintKeeper.GetMintedSupply(s.Ctx)
 	s.Require().Equal(withOffset.Add(devVestingBalance), minted)
@@ -45,7 +45,7 @@ func (s *KeeperTestSuite) TestGetMintedSupply() {
 	syntheticAmt := osmomath.NewInt(3_000_000)
 	rawBefore := s.App.BankKeeper.GetSupply(s.Ctx, denom).Amount
 	s.MintCoins(sdk.NewCoins(sdk.NewCoin(denom, syntheticAmt)))
-	s.App.BankKeeper.AddSupplyOffset(s.Ctx, denom, syntheticAmt.Neg())
+	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, denom, syntheticAmt.Neg())
 
 	s.Require().Equal(rawBefore.Add(syntheticAmt), s.App.BankKeeper.GetSupply(s.Ctx, denom).Amount)
 	s.Require().Equal(minted, s.App.MintKeeper.GetMintedSupply(s.Ctx))

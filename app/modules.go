@@ -71,6 +71,7 @@ import (
 	smartaccount "github.com/osmosis-labs/osmosis/v33/x/smart-account"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/distrmodule"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
@@ -161,7 +162,10 @@ func appModules(
 		),
 		auth.NewAppModule(appCodec, *app.AccountKeeper, authsims.RandomGenesisAccounts, app.GetSubspace(authtypes.ModuleName)),
 		vesting.NewAppModule(*app.AccountKeeper, app.BankKeeper),
-		bank.NewAppModule(appCodec, *app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+		bankoffset.NewAppModule(
+			bank.NewAppModule(appCodec, *app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+			app.SupplyOffsetKeeper,
+		),
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),
 		gov.NewAppModule(appCodec, app.GovKeeper, *app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
 		mint.NewAppModule(appCodec, *app.MintKeeper),

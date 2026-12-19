@@ -63,7 +63,7 @@ func (s *KeeperTestSuite) setupDeveloperVestingModuleAccountTest(blockHeight int
 	s.Setup()
 	// Reset height to the desired value since test suite setup initialized
 	// it to 1.
-	bankKeeper := s.App.BankKeeper
+	bankKeeper := s.App.SupplyOffsetKeeper
 	accountKeeper := s.App.AccountKeeper
 
 	s.Ctx = s.Ctx.WithBlockHeader(tmproto.Header{Height: blockHeight})
@@ -199,7 +199,7 @@ func (s *KeeperTestSuite) TestDistributeMintedCoin() {
 
 			ctx := s.Ctx
 
-			bankKeeper := s.App.BankKeeper
+			bankKeeper := s.App.SupplyOffsetKeeper
 			accountKeeper := s.App.AccountKeeper
 
 			mintKeeper := s.App.MintKeeper

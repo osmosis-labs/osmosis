@@ -25,18 +25,16 @@ func CreateUpgradeHandler(
 		if err != nil {
 			return nil, err
 		}
-		bk := keepers.BankKeeper
+		sdkCtx := sdk.UnwrapSDKContext(ctx)
 
 		// Get the old offset from the old key: []byte{0x88}
-		offsetOld := bk.GetSupplyOffsetOld(ctx, OsmoToken)
+		offsetOld := GetSupplyOffsetOld(sdkCtx, keepers, OsmoToken)
 
 		// Add the old offset to the new key: collection.NewPrefix(88)
-		bk.AddSupplyOffset(ctx, OsmoToken, offsetOld)
+		keepers.SupplyOffsetKeeper.AddSupplyOffset(ctx, OsmoToken, offsetOld)
 
 		// Remove the old key: []byte{0x88}
-		bk.RemoveOldSupplyOffset(ctx, OsmoToken)
-
-		sdkCtx := sdk.UnwrapSDKContext(ctx)
+		OldSupplyOffsetStore(sdkCtx, keepers).Delete([]byte(OsmoToken))
 
 		err = InitializeConstitutionCollection(sdkCtx, *keepers.GovKeeper)
 		if err != nil {
