@@ -15,6 +15,7 @@ import (
 
 	transfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 	"github.com/iancoleman/orderedmap"
+	"github.com/stretchr/testify/assert"
 
 	packetforwardingtypes "github.com/cosmos/ibc-apps/middleware/packet-forward-middleware/v8/packetforward/types"
 
@@ -417,43 +418,20 @@ func (s *IntegrationTestSuite) SuperfluidVoting() {
 	// set delegator vote to no
 	chainABNode.VoteNoProposal(superfluidVotingWallet, propNumber)
 
-	s.Eventually(
-		func() bool {
-			propTally, err := chainABNode.QueryPropTally(propNumber)
-			if err != nil {
-				return false
-			}
-			if propTally.Abstain.Int64()+propTally.No.Int64()+propTally.NoWithVeto.Int64()+propTally.Yes.Int64() <= 0 {
-				return false
-			}
-			return true
-		},
-		govPropTimeout,
-		10*time.Millisecond,
-		"Osmosis node failed to retrieve prop tally",
-	)
-	propTally, err := chainABNode.QueryPropTally(propNumber)
-	s.Require().NoError(err)
-	noTotalFinal, err := strconv.Atoi(propTally.No.String())
-	s.NoError(err)
-
-	s.Eventually(
-		func() bool {
-			intAccountBalance, err := chainABNode.QueryIntermediaryAccount(fmt.Sprintf("gamm/pool/%d", poolId), chainABNode.OperatorAddress)
-			s.Require().NoError(err)
-			if err != nil {
-				return false
-			}
-			if noTotalFinal != intAccountBalance {
-				fmt.Printf("noTotalFinal %v does not match intAccountBalance %v", noTotalFinal, intAccountBalance)
-				return false
-			}
-			return true
-		},
-		1*time.Minute,
-		10*time.Millisecond,
-		"superfluid delegation vote overwrite not working as expected",
-	)
+	// The validators' yes votes can make the tally nonzero before the delegator's no vote is visible.
+	denom := fmt.Sprintf("gamm/pool/%d", poolId)
+	s.Require().EventuallyWithT(func(c *assert.CollectT) {
+		tally, err := chainABNode.QueryPropTally(propNumber)
+		if !assert.NoError(c, err) {
+			return
+		}
+		balance, err := chainABNode.QueryIntermediaryAccount(denom, chainABNode.OperatorAddress)
+		if !assert.NoError(c, err) {
+			return
+		}
+		assert.Positive(c, balance)
+		assert.Equal(c, strconv.Itoa(balance), tally.No.String())
+	}, govPropTimeout, 100*time.Millisecond, "superfluid delegation vote overwrite not working as expected")
 }
 
 func (s *IntegrationTestSuite) IBCTokenTransferRateLimiting() {

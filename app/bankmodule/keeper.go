@@ -222,7 +222,7 @@ func (k *Keeper) DelegateCoins(ctx context.Context, delegatorAddr, moduleAccAddr
 		return k.BaseKeeper.DelegateCoins(ctx, delegatorAddr, moduleAccAddr, amt)
 	}
 	return k.hooksAfterChecks(ctx,
-		func() bool { return k.delegationReachesHooks(ctx, delegatorAddr, moduleAccAddr, amt) },
+		func() bool { return k.delegationReachesHooks(ctx, moduleAccAddr, amt) },
 		delegatorAddr, moduleAccAddr, amt,
 		func() error { return k.BaseKeeper.DelegateCoins(ctx, delegatorAddr, moduleAccAddr, amt) },
 	)
@@ -235,23 +235,14 @@ func (k *Keeper) UndelegateCoins(ctx context.Context, moduleAccAddr, delegatorAd
 		return k.BaseKeeper.UndelegateCoins(ctx, moduleAccAddr, delegatorAddr, amt)
 	}
 	return k.hooksAfterChecks(ctx,
-		func() bool { return k.undelegationReachesHooks(ctx, moduleAccAddr, amt) },
+		func() bool { return k.delegationReachesHooks(ctx, moduleAccAddr, amt) },
 		moduleAccAddr, delegatorAddr, amt,
 		func() error { return k.BaseKeeper.UndelegateCoins(ctx, moduleAccAddr, delegatorAddr, amt) },
 	)
 }
 
-// delegationReachesHooks repeats the checks DelegateCoins does before the hooks, reading the same
-// accounts in the same order.
-func (k *Keeper) delegationReachesHooks(ctx context.Context, delegatorAddr, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
-	if k.ak.GetAccount(ctx, moduleAccAddr) == nil {
-		return false
-	}
-	return amt.IsValid()
-}
-
-// undelegationReachesHooks repeats the checks UndelegateCoins does before the hooks.
-func (k *Keeper) undelegationReachesHooks(ctx context.Context, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
+// delegationReachesHooks repeats the checks shared by DelegateCoins and UndelegateCoins before the hooks.
+func (k *Keeper) delegationReachesHooks(ctx context.Context, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
 	return k.ak.GetAccount(ctx, moduleAccAddr) != nil && amt.IsValid()
 }
 
