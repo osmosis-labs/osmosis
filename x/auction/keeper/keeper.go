@@ -3,9 +3,6 @@ package keeper
 import (
 	"fmt"
 
-	"cosmossdk.io/log"
-	"cosmossdk.io/math"
-
 	storetypes "cosmossdk.io/store/types"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -15,7 +12,6 @@ import (
 )
 
 type Keeper struct {
-	cdc      codec.BinaryCodec
 	storeKey storetypes.StoreKey
 
 	bankKeeper             types.BankKeeper
@@ -71,17 +67,11 @@ func NewKeeperWithRewardsAddressProvider(
 	}
 
 	return Keeper{
-		cdc:                    cdc,
 		storeKey:               storeKey,
 		bankKeeper:             bankKeeper,
 		rewardsAddressProvider: rewardsAddressProvider,
 		authority:              authority,
 	}
-}
-
-// Logger returns a auction module-specific logger.
-func (k Keeper) Logger(ctx sdk.Context) log.Logger {
-	return ctx.Logger().With("module", "x/"+types.ModuleName)
 }
 
 // GetAuthority returns the address that is capable of executing a MsgUpdateParams message.
@@ -132,16 +122,6 @@ func (k Keeper) GetMaxBundleSize(ctx sdk.Context) (uint32, error) {
 	return params.MaxBundleSize, nil
 }
 
-// GetEscrowAccount returns the auction module's escrow account.
-func (k Keeper) GetEscrowAccount(ctx sdk.Context) (sdk.AccAddress, error) {
-	params, err := k.GetParams(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return params.EscrowAccountAddress, nil
-}
-
 // GetReserveFee returns the reserve fee of the auction module.
 func (k Keeper) GetReserveFee(ctx sdk.Context) (sdk.Coin, error) {
 	params, err := k.GetParams(ctx)
@@ -160,16 +140,6 @@ func (k Keeper) GetMinBidIncrement(ctx sdk.Context) (sdk.Coin, error) {
 	}
 
 	return params.MinBidIncrement, nil
-}
-
-// GetProposerFee returns the proposer fee for the auction module.
-func (k Keeper) GetProposerFee(ctx sdk.Context) (math.LegacyDec, error) {
-	params, err := k.GetParams(ctx)
-	if err != nil {
-		return math.LegacyZeroDec(), err
-	}
-
-	return params.ProposerFee, nil
 }
 
 // FrontRunningProtectionEnabled returns true if front-running protection is enabled.

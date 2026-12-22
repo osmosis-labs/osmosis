@@ -36,9 +36,6 @@ const (
 	// TakerFeeStakingRewardsBuffer is the module account name for the staking rewards smoothing buffer.
 	// Taker fees destined for stakers accumulate here and are distributed gradually to smooth APR display.
 	TakerFeeStakingRewardsBuffer = "taker_fee_staking_rewards_buffer"
-
-	// QuerierRoute defines the module's query routing key
-	QuerierRoute = ModuleName
 )
 
 var (

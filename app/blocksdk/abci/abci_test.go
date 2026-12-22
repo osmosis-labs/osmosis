@@ -502,12 +502,9 @@ func (s *ProposalsTestSuite) TestPrepareProposalEdgeCases() {
 		)
 		s.Require().NoError(err)
 
-		proposalHandler := abci.New(
+		proposalHandler := abci.NewDefaultProposalHandler(
 			log.NewNopLogger(),
-			s.encodingConfig.TxConfig.TxDecoder(),
-			s.encodingConfig.TxConfig.TxEncoder(),
 			mempool,
-			true,
 		).PrepareProposalHandler()
 
 		maxTxBytes := s.ctx.ConsensusParams().Block.MaxBytes
@@ -550,12 +547,9 @@ func (s *ProposalsTestSuite) TestPrepareProposalEdgeCases() {
 		)
 		s.Require().NoError(err)
 
-		proposalHandler := abci.New(
+		proposalHandler := abci.NewDefaultProposalHandler(
 			log.NewNopLogger(),
-			s.encodingConfig.TxConfig.TxDecoder(),
-			s.encodingConfig.TxConfig.TxEncoder(),
 			mempool,
-			true,
 		).PrepareProposalHandler()
 
 		maxTxBytes := s.ctx.ConsensusParams().Block.MaxBytes
@@ -600,12 +594,9 @@ func (s *ProposalsTestSuite) TestPrepareProposalEdgeCases() {
 		)
 		s.Require().NoError(err)
 
-		proposalHandler := abci.New(
+		proposalHandler := abci.NewDefaultProposalHandler(
 			log.NewNopLogger(),
-			s.encodingConfig.TxConfig.TxDecoder(),
-			s.encodingConfig.TxConfig.TxEncoder(),
 			mempool,
-			true,
 		).PrepareProposalHandler()
 
 		maxTxBytes := s.ctx.ConsensusParams().Block.MaxBytes
@@ -650,12 +641,9 @@ func (s *ProposalsTestSuite) TestPrepareProposalEdgeCases() {
 		)
 		s.Require().NoError(err)
 
-		proposalHandler := abci.New(
+		proposalHandler := abci.NewDefaultProposalHandler(
 			log.NewNopLogger(),
-			s.encodingConfig.TxConfig.TxDecoder(),
-			s.encodingConfig.TxConfig.TxEncoder(),
 			mempool,
-			true,
 		).PrepareProposalHandler()
 
 		maxTxBytes := s.ctx.ConsensusParams().Block.MaxBytes

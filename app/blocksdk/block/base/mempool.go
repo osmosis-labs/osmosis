@@ -13,17 +13,10 @@ import (
 
 type (
 	// Mempool defines a mempool that orders transactions based on the
-	// txPriority. The mempool is a wrapper on top of the SDK's Priority Nonce mempool.
-	// It include's additional helper functions that allow users to determine if a
-	// transaction is already in the mempool and to compare the priority of two
-	// transactions.
+	// txPriority.
 	Mempool[C comparable] struct {
 		// index defines an index of transactions.
 		index MempoolInterface
-
-		// signerExtractor defines the signer extraction adapter that allows us to
-		// extract the signer from a transaction.
-		extractor signer_extraction.Adapter
 
 		// txPriority defines the transaction priority function. It is used to
 		// retrieve the priority of a given transaction and to compare the priority
@@ -43,7 +36,6 @@ func NewMempool[C comparable](txPriority TxPriority[C], extractor signer_extract
 			},
 			extractor,
 		),
-		extractor:  extractor,
 		txPriority: txPriority,
 	}
 }
@@ -52,7 +44,6 @@ func NewMempool[C comparable](txPriority TxPriority[C], extractor signer_extract
 func NewMempoolWithDefaultOrdering[C comparable](txPriority TxPriority[C], extractor signer_extraction.Adapter, maxTx int) *Mempool[C] {
 	return &Mempool[C]{
 		index:      NewDefaultMempool[C](maxTx, extractor),
-		extractor:  extractor,
 		txPriority: txPriority,
 	}
 }
@@ -96,51 +87,4 @@ func (cm *Mempool[C]) CountTx() int {
 // Contains returns true if the transaction is contained in the mempool.
 func (cm *Mempool[C]) Contains(tx sdk.Tx) bool {
 	return cm.index.Contains(tx)
-}
-
-// Compare determines the relative priority of two transactions belonging in the same lane.
-// There are two cases to consider:
-//  1. The transactions have the same signer. In this case, we compare the sequence numbers.
-//  2. The transactions have different signers. In this case, we compare the priorities of the
-//     transactions.
-//
-// Compare will return -1 if this transaction has a lower priority than the other transaction, 0 if
-// they have the same priority, and 1 if this transaction has a higher priority than the other transaction.
-func (cm *Mempool[C]) Compare(ctx sdk.Context, this sdk.Tx, other sdk.Tx) (int, error) {
-	signers, err := cm.extractor.GetSigners(this)
-	if err != nil {
-		return 0, err
-	}
-	if len(signers) == 0 {
-		return 0, fmt.Errorf("expected one signer for the first transaction")
-	}
-	// The priority nonce mempool uses the first tx signer so this is a safe operation.
-	thisSignerInfo := signers[0]
-
-	signers, err = cm.extractor.GetSigners(other)
-	if err != nil {
-		return 0, err
-	}
-	if len(signers) == 0 {
-		return 0, fmt.Errorf("expected one signer for the second transaction")
-	}
-	otherSignerInfo := signers[0]
-
-	// If the signers are the same, we compare the sequence numbers.
-	if thisSignerInfo.Signer.Equals(otherSignerInfo.Signer) {
-		switch {
-		case thisSignerInfo.Sequence < otherSignerInfo.Sequence:
-			return 1, nil
-		case thisSignerInfo.Sequence > otherSignerInfo.Sequence:
-			return -1, nil
-		default:
-			// This case should never happen but we add in the case for completeness.
-			return 0, fmt.Errorf("the two transactions have the same sequence number")
-		}
-	}
-
-	// Determine the priority and compare the priorities.
-	firstPriority := cm.txPriority.GetTxPriority(ctx, this)
-	secondPriority := cm.txPriority.GetTxPriority(ctx, other)
-	return cm.txPriority.Compare(firstPriority, secondPriority), nil
 }

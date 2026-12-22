@@ -16,7 +16,6 @@ proto-help:
 	@echo "  image-push  Push the protobuf Docker image"
 
 proto: proto-help
-proto-all: proto-format proto-gen
 
 PROTO_BUILDER_IMAGE=ghcr.io/cosmos/proto-builder:0.14.0
 protoImage=$(DOCKER) run --rm -v $(CURDIR):/workspace --workdir /workspace $(PROTO_BUILDER_IMAGE)
@@ -43,10 +42,10 @@ THIRD_PARTY_DIR=$(SWAGGER_DIR)/third_party
 # lets the committed output drift without any repo dependency change.
 # Refs are fetched and checked out rather than pulled: `git pull` cannot
 # fast-forward a fresh branch onto an annotated tag (COSMOS_PROTO_REF is one).
-SDK_PROTO_REPO=https://github.com/osmosis-labs/cosmos-sdk.git
-SDK_PROTO_REF=v0.50.14-v30-osmo
-IBC_PROTO_REF=v8.7.0
-WASMD_PROTO_REF=v0.53.3
+SDK_PROTO_REPO=https://github.com/cosmos/cosmos-sdk.git
+SDK_PROTO_REF=v0.50.15
+IBC_PROTO_REF=v8.8.0
+WASMD_PROTO_REF=v0.54.12
 ICQ_PROTO_REF=modules/async-icq/v8.0.0
 COSMOS_PROTO_REF=v1.0.0-beta.5
 GOGOPROTO_REF=v1.7.0

@@ -19,9 +19,7 @@ const (
 
 	StoreKey          = ModuleName
 	TransientStoreKey = "transient_" + ModuleName // this is silly we have to do this
-	RouterKey         = ModuleName
-
-	QuerierRoute = ModuleName
+	RouterKey = ModuleName
 	// Contract: Coin denoms cannot contain this character
 	KeySeparator = "|"
 )

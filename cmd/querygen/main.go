@@ -1,13 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
-
-	"github.com/pkg/errors"
 
 	"github.com/osmosis-labs/osmosis/v33/cmd/querygen/templates"
 )
@@ -19,7 +18,7 @@ var grpcTemplate template.Template
 func main() {
 	err := parseTemplates()
 	if err != nil {
-		fmt.Println(errors.Wrap(err, "error in template parsing"))
+		fmt.Println(fmt.Errorf("error in template parsing: %w", err))
 		return
 	}
 
@@ -27,7 +26,7 @@ func main() {
 	for _, path := range queryYMLs {
 		err := codegenQueryYml(path)
 		if err != nil {
-			fmt.Println(errors.Wrap(err, fmt.Sprintf("error in code generating %s ", path)))
+			fmt.Println(fmt.Errorf("error in code generating %s: %w", path, err))
 		}
 	}
 }

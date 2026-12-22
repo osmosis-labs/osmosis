@@ -74,7 +74,7 @@ func (suite *MempoolCapacityTestSuite) TestDefaultLaneStaledTransactions() {
 			txs[i] = suite.createTestTx(i + n*batchSize)
 		}
 
-		txBytes := make([][]byte, batchSize)
+		txBytes := make([][]byte, 0, batchSize)
 		for _, tx := range txs {
 			// force insert into mempool
 			_, _, err := suite.App.SimCheck(suite.encoding.TxEncoder(), tx)
@@ -121,7 +121,6 @@ func (suite *MempoolCapacityTestSuite) createTestTx(txIndex int) sdk.Tx {
 		[]uint64{account.GetSequence()},      // accSeqs
 		[]cryptotypes.PrivKey{suite.privKeys[accountIndex]}, // signers
 		[]cryptotypes.PrivKey{suite.privKeys[accountIndex]}, // signatures
-		[]uint64{}, // selectedAuthenticators (empty for regular tx)
 	)
 	suite.Require().NoError(err)
 
@@ -138,7 +137,6 @@ func GenTx(
 	chainID string,
 	accNums, accSeqs []uint64,
 	signers, signatures []cryptotypes.PrivKey,
-	selectedAuthenticators []uint64,
 ) (sdk.Tx, error) {
 	sigs := make([]signing.SignatureV2, len(signers))
 

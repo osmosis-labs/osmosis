@@ -29,59 +29,9 @@ type TxWithInfo struct {
 	Signers []signerextraction.SignerData
 }
 
-// NewTxInfo returns a new TxInfo instance.
-func NewTxInfo(
-	hash string,
-	size int64,
-	gasLimit uint64,
-	txBytes []byte,
-	priority any,
-	signers []signerextraction.SignerData,
-) TxWithInfo {
-	return TxWithInfo{
-		Hash:     hash,
-		Size:     size,
-		GasLimit: gasLimit,
-		TxBytes:  txBytes,
-		Priority: priority,
-		Signers:  signers,
-	}
-}
-
-// String implements the fmt.Stringer interface.
-func (t TxWithInfo) String() string {
-	return fmt.Sprintf("TxWithInfo{Hash: %s, Size: %d, GasLimit: %d, Priority: %s, Signers: %v}",
-		t.Hash, t.Size, t.GasLimit, t.Priority, t.Signers)
-}
-
-// GetTxHash returns the string hash representation of a transaction.
-func GetTxHash(encoder sdk.TxEncoder, tx sdk.Tx) (string, error) {
-	txBz, err := encoder(tx)
-	if err != nil {
-		return "", fmt.Errorf("failed to encode transaction: %w", err)
-	}
-
-	return TxHash(txBz), nil
-}
-
 // TxHash returns the string hash representation of the given transactions.
 func TxHash(txBytes []byte) string {
 	return strings.ToUpper(hex.EncodeToString(comettypes.Tx(txBytes).Hash()))
-}
-
-// GetDecodedTxs returns the decoded transactions from the given bytes.
-func GetDecodedTxs(txDecoder sdk.TxDecoder, txs [][]byte) ([]sdk.Tx, error) {
-	var decodedTxs []sdk.Tx
-	for _, txBz := range txs {
-		tx, err := txDecoder(txBz)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode transaction: %w", err)
-		}
-
-		decodedTxs = append(decodedTxs, tx)
-	}
-
-	return decodedTxs, nil
 }
 
 // GetEncodedTxs returns the encoded transactions from the given bytes.

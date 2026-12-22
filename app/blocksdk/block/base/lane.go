@@ -37,11 +37,6 @@ type BaseLane struct { //nolint
 	// prepareLaneHandler is the function that is called when a new proposal is being
 	// requested and the lane needs to submit transactions it wants to be included in the block.
 	prepareLaneHandler PrepareLaneHandler
-
-	// processLaneHandler is the function that is called when a new proposal is being
-	// verified and the lane needs to verify that the transactions included in the proposal
-	// are valid respecting the verification logic of the lane.
-	processLaneHandler ProcessLaneHandler
 }
 
 // NewBaseLane returns a new lane base. When creating this lane, the type
@@ -67,7 +62,6 @@ func NewBaseLane(
 
 	handler := NewDefaultProposalHandler(lane)
 	lane.prepareLaneHandler = handler.PrepareLaneHandler()
-	lane.processLaneHandler = handler.ProcessLaneHandler()
 
 	for _, option := range options {
 		option(lane)
@@ -103,10 +97,6 @@ func (l *BaseLane) ValidateBasic() error {
 		return fmt.Errorf("prepare lane handler cannot be nil")
 	}
 
-	if l.processLaneHandler == nil {
-		return fmt.Errorf("process lane handler cannot be nil")
-	}
-
 	return nil
 }
 
@@ -126,16 +116,6 @@ func (l *BaseLane) Name() string {
 // Logger returns the logger for the lane.
 func (l *BaseLane) Logger() log.Logger {
 	return l.cfg.Logger
-}
-
-// TxDecoder returns the tx decoder for the lane.
-func (l *BaseLane) TxDecoder() sdk.TxDecoder {
-	return l.cfg.TxDecoder
-}
-
-// TxEncoder returns the tx encoder for the lane.
-func (l *BaseLane) TxEncoder() sdk.TxEncoder {
-	return l.cfg.TxEncoder
 }
 
 // GetMaxBlockSpace returns the maximum amount of block space that the lane is

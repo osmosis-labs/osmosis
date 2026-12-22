@@ -288,30 +288,18 @@ containers are removed before running the tests again: `docker containers rm -f 
 
 Additionally, Docker networks do not get auto-removed. Therefore, you can manually remove them by running `docker network prune`.
 
-## Working with the SDK
+## Working with dependencies
 
 ### Updating dependencies for builds
 
-Vendor is a folder that go automatically makes if you run go mod vendor, which contains the source code for all of your dependencies. Its often helpful for local debugging. In order to update it...
+Vendor is a folder that Go can populate if you run `go mod vendor`, which contains the source code for all of your dependencies. It can be helpful for local debugging.
 
-Commit & push to the Cosmos-SDK fork in a new branch (see above steps for more details), and then you can grab the commit hash to do:
-
-```sh
-go get github.com/osmosis-labs/cosmos-sdk@{my commit hash}
-```
-
-You get something like:
+To update a dependency version (e.g., upstream `github.com/cosmos/cosmos-sdk`), run:
 
 ```sh
-go get: github.com/osmosis-labs/cosmos-sdk@v0.33.2 updating to
-github.com/osmosis-labs/cosmos-sdk@v0.42.10-0.20210829064313-2c87644925da: parsing go.mod:
-module declares its path as: github.com/cosmos/cosmos-sdk
-but was required as: github.com/osmosis-labs/cosmos-sdk
+go get github.com/cosmos/cosmos-sdk@{version}
+go mod tidy
 ```
-
-Then you can copy paste the `v0.42.10-0.20210829064313-2c87644925da` part and replace the corresponding section of go.mod
-
-Then do `go mod vendor`, and you're set.
 
 ### Changing things in vendor for local builds / local testing
 

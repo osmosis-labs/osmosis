@@ -1,7 +1,6 @@
 package testutils
 
 import (
-	"fmt"
 	"math/rand"
 	"testing"
 
@@ -173,79 +172,6 @@ func CreateRandomTxBz(txCfg client.TxConfig, account Account, nonce, numberMsgs,
 	return txCfg.TxEncoder()(tx)
 }
 
-func CreateTxWithSigners(txCfg client.TxConfig, nonce, timeout uint64, signers []Account) (authsigning.Tx, error) {
-	msgs := []sdk.Msg{}
-	for _, signer := range signers {
-		msg := CreateRandomMsgs(signer.Address, 1)
-		msgs = append(msgs, msg...)
-	}
-
-	txBuilder := txCfg.NewTxBuilder()
-	if err := txBuilder.SetMsgs(msgs...); err != nil {
-		return nil, err
-	}
-
-	sigV2 := signing.SignatureV2{
-		PubKey: signers[0].PrivKey.PubKey(),
-		Data: &signing.SingleSignatureData{
-			SignMode:  signing.SignMode_SIGN_MODE_DIRECT,
-			Signature: nil,
-		},
-		Sequence: nonce,
-	}
-
-	if err := txBuilder.SetSignatures(sigV2); err != nil {
-		return nil, err
-	}
-
-	txBuilder.SetTimeoutHeight(timeout)
-
-	return txBuilder.GetTx(), nil
-}
-
-func CreateRandomTxMultipleSigners(txCfg client.TxConfig, accounts []Account, nonce, numberMsgs, timeout uint64, gasLimit uint64, fees ...sdk.Coin) (authsigning.Tx, error) {
-	if len(accounts) == 0 {
-		return nil, fmt.Errorf("no accounts provided")
-	}
-
-	msgs := make([]sdk.Msg, numberMsgs)
-	for i := 0; i < int(numberMsgs); i++ {
-		msgs[i] = &banktypes.MsgSend{
-			FromAddress: accounts[0].Address.String(),
-			ToAddress:   accounts[0].Address.String(),
-		}
-	}
-
-	txBuilder := txCfg.NewTxBuilder()
-	if err := txBuilder.SetMsgs(msgs...); err != nil {
-		return nil, err
-	}
-
-	sigs := make([]signing.SignatureV2, len(accounts))
-	for i, acc := range accounts {
-		sigs[i] = signing.SignatureV2{
-			PubKey: acc.PrivKey.PubKey(),
-			Data: &signing.SingleSignatureData{
-				SignMode:  signing.SignMode_SIGN_MODE_DIRECT,
-				Signature: nil,
-			},
-			Sequence: nonce,
-		}
-	}
-
-	if err := txBuilder.SetSignatures(sigs...); err != nil {
-		return nil, err
-	}
-
-	txBuilder.SetTimeoutHeight(timeout)
-
-	txBuilder.SetFeeAmount(fees)
-
-	txBuilder.SetGasLimit(gasLimit)
-
-	return txBuilder.GetTx(), nil
-}
-
 func CreateAuctionTx(txCfg client.TxConfig, bidder Account, bid sdk.Coin, nonce, timeout uint64, signers []Account, gasLimit uint64) (sdk.Tx, []sdk.Tx, error) {
 	bidMsg := &auctiontypes.MsgAuctionBid{
 		Bidder:       bidder.Address.String(),
@@ -386,20 +312,6 @@ func CreateAuctionTxWithSigners(txCfg client.TxConfig, bidder Account, bid sdk.C
 	txBuilder.SetTimeoutHeight(timeout)
 
 	return txBuilder.GetTx(), nil
-}
-
-func CreateAuctionTxWithSignerBz(txCfg client.TxConfig, bidder Account, bid sdk.Coin, nonce, timeout uint64, signers []Account) ([]byte, error) {
-	bidTx, err := CreateAuctionTxWithSigners(txCfg, bidder, bid, nonce, timeout, signers)
-	if err != nil {
-		return nil, err
-	}
-
-	bz, err := txCfg.TxEncoder()(bidTx)
-	if err != nil {
-		return nil, err
-	}
-
-	return bz, nil
 }
 
 func CreateRandomMsgs(acc sdk.AccAddress, numberMsgs int) []sdk.Msg {

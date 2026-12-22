@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -607,8 +606,6 @@ func NewOsmosisApp(
 	// prepare proposal
 	proposalHandler := blocksdkabci.NewDefaultProposalHandler(
 		app.Logger(),
-		txConfig.TxDecoder(),
-		txConfig.TxEncoder(),
 		lanedMempool,
 	)
 
@@ -1216,13 +1213,6 @@ func (app *OsmosisApp) RegisterNodeService(clientCtx client.Context, cfg config.
 // SimulationManager implements the SimulationApp interface
 func (app *OsmosisApp) SimulationManager() *module.SimulationManager {
 	return app.sm
-}
-
-// ChainID gets chainID from private fields of BaseApp
-// Should be removed once SDK 0.50.x will be adopted
-func (app *OsmosisApp) ChainID() string {
-	field := reflect.ValueOf(app.BaseApp).Elem().FieldByName("chainID")
-	return field.String()
 }
 
 // configure store loader that checks if version == upgradeHeight and applies store upgrades

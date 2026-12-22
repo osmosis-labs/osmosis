@@ -12,9 +12,7 @@ const (
 	// we don't use a `-` as RouterKey must be alphanumeric
 	ModuleName = "downtimedetector"
 	StoreKey   = ModuleName
-	RouterKey  = ModuleName
-
-	QuerierRoute = ModuleName
+	RouterKey = ModuleName
 )
 
 var (

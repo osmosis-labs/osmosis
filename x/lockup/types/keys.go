@@ -10,9 +10,6 @@ var (
 	// RouterKey is the message route for slashing.
 	RouterKey = ModuleName
 
-	// QuerierRoute defines the module's query routing key.
-	QuerierRoute = ModuleName
-
 	// KeyLastLockID defines key to store lock ID used by last.
 	KeyLastLockID = []byte{0x01}
 

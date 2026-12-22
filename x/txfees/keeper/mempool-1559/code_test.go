@@ -7,7 +7,7 @@ import (
 	"cosmossdk.io/log"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"gotest.tools/assert"
+	"gotest.tools/v3/assert"
 
 	osmomath "github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/noapptest"

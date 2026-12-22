@@ -18,7 +18,7 @@ created denom. Once a denom is created, the original creator is given
   of the asset.
 
 ## Bank hooks (`TrackBeforeSend`, `BlockBeforeSend`)
-In our fork of [cosmos-sdk](https://github.com/osmosis-labs/cosmos-sdk), we have added two hooks: TrackBeforeSend and BlockBeforeSend.
+Osmosis wraps the upstream `cosmos-sdk` `x/bank` keeper in `app/bankmodule` to add two hooks: `TrackBeforeSend` and `BlockBeforeSend`.
 
 The APIs for TrackBeforeSend and BlockBeforeSend are as follows:
 
@@ -45,7 +45,7 @@ func (k BaseSendKeeper) SendCoins(ctx sdk.Context, fromAddr sdk.AccAddress, toAd
 ```
 Note that for Module to Module send, the BlockBeforeSend hooks are not triggered, as we do not want to block module-to-module sends in any case.
 
-Please see [PR421](https://github.com/osmosis-labs/cosmos-sdk/pull/421) for more implementation details.
+See `app/bankmodule/` for the in-tree bank keeper wrapper implementation.
 
 
 ### Token factory integration with Bank Hooks

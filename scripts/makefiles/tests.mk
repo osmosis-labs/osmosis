@@ -22,7 +22,6 @@ test-help:
 	@echo "  e2e-ci-scheduled   Run e2e CI scheduled tests"
 	@echo "  e2e-debug          Run e2e debug tests"
 	@echo "  e2e-short          Run e2e short tests"
-	@echo "  mutation           Run mutation tests"
 	@echo "  race               Run race tests"
 	@echo "  sim-app            Run sim app tests"
 	@echo "  sim-bench          Run sim benchmark tests"
@@ -32,7 +31,7 @@ test-help:
 
 test: test-help
 
-test-all: test-race test-covertest-unit test-build
+test-all: test-race test-cover test-unit test-build
 
 test-unit:
 	@VERSION=$(VERSION) SKIP_WASM_WSL_TESTS=$(SKIP_WASM_WSL_TESTS) go test -mod=readonly -tags='ledger test_ledger_mock norace recoverylock_test' $(PACKAGES_UNIT)
@@ -88,9 +87,6 @@ test-e2e-debug: e2e-setup
 # Does not use Go cache.
 test-e2e-short: e2e-setup
 	@VERSION=$(VERSION) OSMOSIS_E2E=True OSMOSIS_E2E_DEBUG_LOG=True OSMOSIS_E2E_SKIP_UPGRADE=True OSMOSIS_E2E_SKIP_IBC=True OSMOSIS_E2E_SKIP_STATE_SYNC=True OSMOSIS_E2E_SKIP_CLEANUP=True go test -mod=readonly -timeout=25m -v $(PACKAGES_E2E) -count=1
-
-test-mutation:
-	@bash scripts/mutation-test.sh $(MODULES)
 
 test-benchmark:
 	@go test -mod=readonly -bench=. $(PACKAGES_UNIT)

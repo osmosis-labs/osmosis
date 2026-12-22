@@ -1,7 +1,6 @@
 package checktx
 
 import (
-	"context"
 	"fmt"
 
 	cometabci "github.com/cometbft/cometbft/abci/types"
@@ -47,7 +46,6 @@ type MEVCheckTxHandler struct {
 type MEVLaneI interface {
 	block.Lane
 	mevlane.Factory
-	GetTopAuctionTx(ctx context.Context) sdk.Tx
 }
 
 // BaseApp is an interface that allows us to call baseapp's CheckTx method

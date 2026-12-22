@@ -117,9 +117,6 @@ func (am AppModule) IsAppModule() {}
 // IsOnePerModuleType is a marker function just indicates that this is a one-per-module type.
 func (am AppModule) IsOnePerModuleType() {}
 
-// Deprecated: use RegisterServices
-func (AppModule) QuerierRoute() string { return types.RouterKey }
-
 // RegisterServices registers a gRPC query service to respond to the module-specific gRPC queries
 func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQuerier(am.keeper))
