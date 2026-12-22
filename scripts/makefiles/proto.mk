@@ -48,7 +48,6 @@ SDK_PROTO_REF=v0.50.14-v30-osmo
 IBC_PROTO_REF=v8.7.0
 WASMD_PROTO_REF=v0.53.3
 ICQ_PROTO_REF=modules/async-icq/v8.0.0
-BLOCK_SDK_PROTO_REF=v2.1.9-mempool
 COSMOS_PROTO_REF=v1.0.0-beta.5
 GOGOPROTO_REF=v1.7.0
 ICS23_REF=go/v0.11.0
@@ -102,18 +101,6 @@ proto-download-deps:
 	rm -f ./modules/async-icq/proto/buf.* && \
 	mv ./modules/async-icq/proto/* ..
 	rm -rf "$(THIRD_PARTY_DIR)/icq_tmp"
-
-	mkdir -p "$(THIRD_PARTY_DIR)/block_sdk_tmp" && \
-	cd "$(THIRD_PARTY_DIR)/block_sdk_tmp" && \
-	git init && \
-	git remote add origin "https://github.com/osmosis-labs/block-sdk.git" && \
-	git config core.sparseCheckout true && \
-	printf "proto\n" > .git/info/sparse-checkout && \
-	git fetch --depth 1 origin "$(BLOCK_SDK_PROTO_REF)" && \
-	git checkout FETCH_HEAD && \
-	rm -f ./proto/buf.* && \
-	mv ./proto/* ..
-	rm -rf "$(THIRD_PARTY_DIR)/block_sdk_tmp"
 
 	mkdir -p "$(THIRD_PARTY_DIR)/cosmos_proto_tmp" && \
 	cd "$(THIRD_PARTY_DIR)/cosmos_proto_tmp" && \
