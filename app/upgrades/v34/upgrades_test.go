@@ -1,6 +1,7 @@
 package v34_test
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 
 	"cosmossdk.io/core/appmodule"
 	"cosmossdk.io/core/header"
+	"cosmossdk.io/log"
 	"cosmossdk.io/x/upgrade"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
@@ -34,7 +36,7 @@ func (s *UpgradeTestSuite) SetupTest() {
 	s.preModule = upgrade.NewAppModule(s.App.UpgradeKeeper, addresscodec.NewBech32Codec("osmo"))
 }
 
-// TestStoreUpgrades checks that v34 deletes the superfluid store and that the app no longer mounts it.
+// TestStoreUpgrades checks that v34 marks the superfluid store for deletion and that the app no longer mounts it.
 func (s *UpgradeTestSuite) TestStoreUpgrades() {
 	s.Require().Equal("superfluid", v34.SuperfluidStoreKey)
 	s.Require().Empty(v34.Upgrade.StoreUpgrades.Added)
@@ -75,8 +77,13 @@ func (s *UpgradeTestSuite) TestRunMigrations() {
 	configurator := module.NewConfigurator(s.App.AppCodec(), s.App.MsgServiceRouter(), s.App.GRPCQueryRouter())
 	handler := v34.CreateUpgradeHandler(&mm, configurator, nil, &s.App.AppKeepers)
 
-	migrations, err := handler(s.Ctx, upgradetypes.Plan{Name: v34.UpgradeName, Height: v34UpgradeHeight}, fromVM)
+	var logs bytes.Buffer
+	ctx := s.Ctx.WithLogger(log.NewLogger(&logs))
+	migrations, err := handler(ctx, upgradetypes.Plan{Name: v34.UpgradeName, Height: v34UpgradeHeight}, fromVM)
 	s.Require().NoError(err)
+	s.Require().Contains(logs.String(), "Starting module migrations")
+	s.Require().Contains(logs.String(), "Module migrations completed")
+	s.Require().Contains(logs.String(), "duration")
 	s.Require().NotContains(migrations, v34.SuperfluidStoreKey)
 	s.Require().Equal(mm.GetVersionMap(), migrations)
 }
