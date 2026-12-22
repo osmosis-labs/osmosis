@@ -292,7 +292,7 @@ Additionally, Docker networks do not get auto-removed. Therefore, you can manual
 
 ### Updating dependencies for builds
 
-Vendor is a folder that Go can populate if you run `go mod vendor`, which contains the source code for all of your dependencies. It can be helpful for local debugging.
+Vendor is a folder that Go can populate if you run `go work vendor` (or `GOWORK=off go mod vendor`), which contains the source code for all of your dependencies. It can be helpful for local debugging.
 
 To update a dependency version (e.g., upstream `github.com/cosmos/cosmos-sdk`), run:
 

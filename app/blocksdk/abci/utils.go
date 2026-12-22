@@ -27,7 +27,7 @@ func ChainPrepareLanes(chain []block.Lane) block.PrepareLanesHandler {
 
 		// We utilize a recover to handle any panics or errors that occur during the preparation
 		// of a lane's transactions. This defer will first check if there was a panic or error
-		// thrown from the lane's preparation logic. If there was, we log the error, skip the lane,
+		// thrown from the lane's preparation logic. If there was, we skip the lane
 		// and call the next lane in the chain to prepare the proposal.
 		defer func() {
 			if rec := recover(); rec != nil || err != nil {

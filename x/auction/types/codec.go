@@ -4,18 +4,11 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/codec/legacy"
 	"github.com/cosmos/cosmos-sdk/codec/types"
-	cryptocodec "github.com/cosmos/cosmos-sdk/crypto/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/msgservice"
 )
 
 var ModuleCdc = codec.NewLegacyAmino()
-
-func init() {
-	RegisterLegacyAminoCodec(ModuleCdc)
-	cryptocodec.RegisterCrypto(ModuleCdc)
-	sdk.RegisterLegacyAminoCodec(ModuleCdc)
-}
 
 // RegisterLegacyAminoCodec registers the necessary x/auction interfaces and
 // concrete types on the provided LegacyAmino codec. These types are used for

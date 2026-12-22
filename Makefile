@@ -241,4 +241,4 @@ release-test:
 .PHONY: all build-linux install format lint \
 	go-mod-cache draw-deps clean build build-contract-tests-hooks \
 	test test-all test-build test-cover test-unit test-race benchmark \
-	release release-dry-run release-snapshot update-deps
+	release release-dry-run release-snapshot
