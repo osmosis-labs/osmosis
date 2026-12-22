@@ -2,6 +2,7 @@ package v34
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -9,36 +10,58 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/keepers"
 	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
 )
 
-// CreateUpgradeHandler runs migrations for the remaining modules. The returned
-// version map excludes superfluid because it is no longer in the module manager.
+// CreateUpgradeHandler returns the v34 upgrade handler, the first to run on upstream cosmos-sdk
+// instead of the osmosis-labs fork. After the module migrations it resets the x/slashing liveness
+// tracking, whose state layout differs between the fork and upstream (see resetSlashingLiveness).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
-	_ upgrades.BaseAppParamManager,
-	_ *keepers.AppKeepers,
+	bpm upgrades.BaseAppParamManager,
+	keepers *keepers.AppKeepers,
 ) upgradetypes.UpgradeHandler {
 	return func(ctx context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
-		logger := sdk.UnwrapSDKContext(ctx).Logger().With("upgrade", plan.Name, "height", plan.Height)
-		targetVM := mm.GetVersionMap()
-		for _, name := range slices.Sorted(maps.Keys(targetVM)) {
-			if from, exists := fromVM[name]; !exists || from != targetVM[name] {
-				logger.Info("Pending module migration", "module", name, "from", from, "to", targetVM[name])
+		sdkCtx := sdk.UnwrapSDKContext(ctx)
+		logger := sdkCtx.Logger().With("upgrade", plan.Name, "height", plan.Height)
+		logger.Info("v34 upgrade: starting module migrations")
+		toVM := mm.GetVersionMap()
+		for _, name := range slices.Sorted(maps.Keys(toVM)) {
+			if from, ok := fromVM[name]; !ok || from != toVM[name] {
+				logger.Info("v34 upgrade: planned module migration", "module_name", name, "from", from, "to", toVM[name])
 			}
 		}
 
-		logger.Info("Starting module migrations")
+		// Run migrations before applying any other state changes.
+		// NOTE: DO NOT PUT ANY STATE CHANGES BEFORE RunMigrations().
 		start := time.Now()
-		vm, err := mm.RunMigrations(ctx, configurator, fromVM)
+		migrations, err := mm.RunMigrations(ctx, configurator, fromVM)
 		if err != nil {
-			logger.Error("Module migrations failed", "duration", time.Since(start), "error", err)
+			logger.Error("v34 upgrade: module migrations failed", "elapsed", time.Since(start).String(), "error", err)
 			return nil, err
 		}
-		logger.Info("Module migrations completed", "duration", time.Since(start))
-		return vm, nil
+
+		logger.Info("v34 upgrade: module migrations complete", "elapsed", time.Since(start).String())
+
+		// Upstream x/slashing would otherwise run on the fork's counters with an empty bitmap and
+		// never decrement them, so downtime would be slashed too early. A failure halts the upgrade.
+		storeKey := keepers.GetKey(slashingtypes.StoreKey)
+		if storeKey == nil {
+			return nil, fmt.Errorf("v34 upgrade: no %s store key", slashingtypes.StoreKey)
+		}
+		reset, err := resetSlashingLiveness(sdkCtx, storeKey, keepers.SlashingKeeper)
+		if err != nil {
+			return nil, fmt.Errorf("v34 upgrade: resetting slashing liveness: %w", err)
+		}
+		logger.Info("v34 upgrade: slashing liveness reset",
+			"bitmap_keys_deleted", reset.deletedBitmapKeys,
+			"legacy_bitmap_keys_deleted", reset.deletedLegacyBitmapKeys,
+			"signing_infos_reset", reset.signingInfos)
+
+		return migrations, nil
 	}
 }

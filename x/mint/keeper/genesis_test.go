@@ -97,7 +97,7 @@ func (s *KeeperTestSuite) TestMintInitGenesis() {
 			s.setupDeveloperVestingModuleAccountTest(tc.ctxHeight, tc.isDeveloperModuleAccountCreated)
 			ctx := s.Ctx
 			accountKeeper := s.App.AccountKeeper
-			bankKeeper := s.App.BankKeeper
+			bankKeeper := s.App.SupplyOffsetKeeper
 			mintKeeper := s.App.MintKeeper
 
 			developerAccount := accountKeeper.GetModuleAddress(types.DeveloperVestingModuleAcctName)

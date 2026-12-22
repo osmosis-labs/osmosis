@@ -2,6 +2,8 @@ package keepers
 
 import (
 	"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze"
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock"
 	"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50"
 
@@ -119,8 +121,8 @@ import (
 	epochskeeper "github.com/osmosis-labs/osmosis/x/epochs/keeper"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 
-	auctionkeeper "github.com/skip-mev/block-sdk/v2/x/auction/keeper"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	auctionkeeper "github.com/osmosis-labs/osmosis/v33/x/auction/keeper"
+	auctiontypes "github.com/osmosis-labs/osmosis/v33/x/auction/types"
 
 	storetypes "cosmossdk.io/store/types"
 )
@@ -176,7 +178,8 @@ type AppKeepers struct {
 
 	// "Normal" keepers
 	AccountKeeper                *authkeeper.AccountKeeper
-	BankKeeper                   *bankkeeper.BaseKeeper
+	BankKeeper                   *bankmodule.Keeper
+	SupplyOffsetKeeper           *bankoffset.Keeper
 	RecoveryLock                 *sdk50.Lock
 	AttackerFreeze               *attackerfreeze.Freeze
 	AuthzKeeper                  *authzkeeper.Keeper
@@ -265,7 +268,10 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		bApp.Logger(),
 	)
-	appKeepers.BankKeeper = &bankKeeper
+	// The x/tokenfactory BeforeSend hooks are called by this wrapper (set in SetupHooks); upstream
+	// x/bank has no hooks.
+	appKeepers.BankKeeper = bankmodule.NewKeeper(bankKeeper, appKeepers.AccountKeeper)
+	appKeepers.SupplyOffsetKeeper = bankoffset.NewKeeper(appKeepers.BankKeeper, runtime.NewKVStoreService(appKeepers.keys[banktypes.StoreKey]))
 
 	// Recovery lock: built right after the bank keeper because the staking
 	// keeper and the message routers below need it. The distribution keeper is
@@ -586,7 +592,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.keys[minttypes.StoreKey],
 		appKeepers.GetSubspace(minttypes.ModuleName),
 		appKeepers.AccountKeeper,
-		appKeepers.BankKeeper,
+		appKeepers.SupplyOffsetKeeper,
 		appKeepers.DistrKeeper,
 		authtypes.FeeCollectorName,
 	)
@@ -898,11 +904,7 @@ func (appKeepers *AppKeepers) SetupHooks() {
 	// e.g. *app.StakingKeeper doesn't appear
 
 	// Recall that SetHooks is a mutative call.
-	appKeepers.BankKeeper.SetHooks(
-		banktypes.NewMultiBankHooks(
-			appKeepers.TokenFactoryKeeper.Hooks(),
-		),
-	)
+	appKeepers.BankKeeper.SetBeforeSendHooks(appKeepers.TokenFactoryKeeper.Hooks())
 
 	appKeepers.StakingKeeper.SetHooks(
 		stakingtypes.NewMultiStakingHooks(

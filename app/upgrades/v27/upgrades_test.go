@@ -11,6 +11,7 @@ import (
 	"cosmossdk.io/x/upgrade"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	"github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
@@ -76,15 +77,20 @@ func (s *UpgradeTestSuite) ExecuteGovModuleConstitutionTest() {
 }
 
 func (s *UpgradeTestSuite) PrepareSupplyOffsetTest() {
-	// Set some supply offsets
-	s.App.BankKeeper.AddSupplyOffset(s.Ctx, v27.OsmoToken, osmomath.NewInt(1000))
-	s.App.BankKeeper.AddSupplyOffsetOld(s.Ctx, v27.OsmoToken, osmomath.NewInt(-500))
+	// Set some supply offsets, seeding the legacy 0x88 || denom key directly in the bank store.
+	s.App.SupplyOffsetKeeper.AddSupplyOffset(s.Ctx, v27.OsmoToken, osmomath.NewInt(1000))
+	oldOffset, err := osmomath.NewInt(-500).Marshal()
+	s.Require().NoError(err)
+	rawBankStore := s.Ctx.KVStore(s.App.AppKeepers.GetKey(banktypes.StoreKey))
+	rawBankStore.Set(append([]byte{0x88}, []byte(v27.OsmoToken)...), oldOffset)
 }
 
 func (s *UpgradeTestSuite) ExecuteSupplyOffsetTest() {
-	coin := s.App.BankKeeper.GetSupplyWithOffset(s.Ctx, v27.OsmoToken)
-	offset := s.App.BankKeeper.GetSupplyOffset(s.Ctx, v27.OsmoToken)
-	oldOffset := s.App.BankKeeper.GetSupplyOffsetOld(s.Ctx, v27.OsmoToken)
+	coin := s.App.SupplyOffsetKeeper.GetSupplyWithOffset(s.Ctx, v27.OsmoToken)
+	offset := s.App.SupplyOffsetKeeper.GetSupplyOffset(s.Ctx, v27.OsmoToken)
+	oldOffset := v27.GetSupplyOffsetOld(s.Ctx, &s.App.AppKeepers, v27.OsmoToken)
+	rawBankStore := s.Ctx.KVStore(s.App.AppKeepers.GetKey(banktypes.StoreKey))
+	s.Require().False(rawBankStore.Has(append([]byte{0x88}, []byte(v27.OsmoToken)...)))
 
 	s.Require().Equal("500uosmo", coin.String())
 	s.Require().Equal("500", offset.String())

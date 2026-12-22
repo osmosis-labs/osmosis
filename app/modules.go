@@ -47,7 +47,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
-	"github.com/cosmos/cosmos-sdk/x/bank"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	distr "github.com/cosmos/cosmos-sdk/x/distribution"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
@@ -64,13 +63,15 @@ import (
 	"github.com/cosmos/ibc-go/modules/capability"
 	capabilitytypes "github.com/cosmos/ibc-go/modules/capability/types"
 
-	"github.com/skip-mev/block-sdk/v2/x/auction"
-	auctiontypes "github.com/skip-mev/block-sdk/v2/x/auction/types"
+	"github.com/osmosis-labs/osmosis/v33/x/auction"
+	auctiontypes "github.com/osmosis-labs/osmosis/v33/x/auction/types"
 
 	"github.com/osmosis-labs/osmosis/osmoutils/partialord"
 	smartaccount "github.com/osmosis-labs/osmosis/v33/x/smart-account"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/distrmodule"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
@@ -158,7 +159,10 @@ func appModules(
 		),
 		auth.NewAppModule(appCodec, *app.AccountKeeper, authsims.RandomGenesisAccounts, app.GetSubspace(authtypes.ModuleName)),
 		vesting.NewAppModule(*app.AccountKeeper, app.BankKeeper),
-		bank.NewAppModule(appCodec, *app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+		bankoffset.NewAppModule(
+			bankmodule.NewAppModule(appCodec, app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+			app.SupplyOffsetKeeper,
+		),
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),
 		gov.NewAppModule(appCodec, app.GovKeeper, *app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
 		mint.NewAppModule(appCodec, *app.MintKeeper),

@@ -259,17 +259,23 @@ func (s *LockSuite) TestCoinRuleAndStakingGuard() {
 		"send to attacker":             s.send(s.L, s.X, coins("uosmo", 1)),
 		"send gamm shares to attacker": s.send(s.L, s.X, coins(shares.Denom, 1)),
 		"send to listed":               s.send(s.L, s.L2, coins("uosmo", 1)),
-		"multi-send split": &banktypes.MsgMultiSend{Inputs: []banktypes.Input{{Address: s.L.String(), Coins: coins("uosmo", 2)}},
-			Outputs: []banktypes.Output{{Address: s.R.String(), Coins: coins("uosmo", 1)}, {Address: s.X.String(), Coins: coins("uosmo", 1)}}},
+		"multi-send split": &banktypes.MsgMultiSend{
+			Inputs:  []banktypes.Input{{Address: s.L.String(), Coins: coins("uosmo", 2)}},
+			Outputs: []banktypes.Output{{Address: s.R.String(), Coins: coins("uosmo", 1)}, {Address: s.X.String(), Coins: coins("uosmo", 1)}},
+		},
 		"tokenfactory burnFrom by attacker admin":      tftypes.NewMsgBurnFrom(s.X.String(), sdk.NewCoin(tfDenom, math.NewInt(10)), s.L.String()),
 		"tokenfactory forceTransfer by attacker admin": tftypes.NewMsgForceTransfer(s.X.String(), sdk.NewCoin(tfDenom, math.NewInt(10)), s.L.String(), s.X.String()),
-		"swap": &poolmanagertypes.MsgSwapExactAmountIn{Sender: s.L.String(), Routes: []poolmanagertypes.SwapAmountInRoute{{PoolId: poolId, TokenOutDenom: "bar"}},
-			TokenIn: sdk.NewCoin("foo", math.NewInt(1000)), TokenOutMinAmount: math.OneInt()},
+		"swap": &poolmanagertypes.MsgSwapExactAmountIn{
+			Sender: s.L.String(), Routes: []poolmanagertypes.SwapAmountInRoute{{PoolId: poolId, TokenOutDenom: "bar"}},
+			TokenIn: sdk.NewCoin("foo", math.NewInt(1000)), TokenOutMinAmount: math.OneInt(),
+		},
 		"join pool":   &gammtypes.MsgJoinPool{Sender: s.L.String(), PoolId: poolId, ShareOutAmount: osmomath.NewInt(1_000_000_000_000), TokenInMaxs: nil},
 		"exit pool":   &gammtypes.MsgExitPool{Sender: s.L.String(), PoolId: poolId, ShareInAmount: shares.Amount.QuoRaw(8), TokenOutMins: nil},
 		"lock tokens": lockuptypes.NewMsgLockTokens(s.L, time.Hour, coins("uosmo", 1)),
-		"create CL position": &cltypes.MsgCreatePosition{PoolId: clPool.GetId(), Sender: s.L.String(), LowerTick: -100, UpperTick: 100,
-			TokensProvided: sdk.NewCoins(sdk.NewCoin("bar", math.NewInt(100)), sdk.NewCoin("foo", math.NewInt(100))), TokenMinAmount0: math.ZeroInt(), TokenMinAmount1: math.ZeroInt()},
+		"create CL position": &cltypes.MsgCreatePosition{
+			PoolId: clPool.GetId(), Sender: s.L.String(), LowerTick: -100, UpperTick: 100,
+			TokensProvided: sdk.NewCoins(sdk.NewCoin("bar", math.NewInt(100)), sdk.NewCoin("foo", math.NewInt(100))), TokenMinAmount0: math.ZeroInt(), TokenMinAmount1: math.ZeroInt(),
+		},
 		"delegate (staking guard)": &stakingtypes.MsgDelegate{DelegatorAddress: s.L.String(), ValidatorAddress: val.String(), Amount: sdk.NewCoin("stake", math.NewInt(1))},
 	}
 	names := make([]string, 0, len(blocked))
@@ -632,13 +638,14 @@ func (s *LockSuite) TestExpiryEdge() {
 
 // TestBypassCallSites pins, per file of every package linked into osmosisd,
 // how often the bank functions that move coins out of an account without the
-// send restriction (DelegateCoins, DelegateCoinsFromAccountToModule,
-// SendManyCoins) or send from a module to many accounts
-// (SendCoinsFromModuleToManyAccounts) are named, including method values,
-// comments and interface declarations. Any change fails the test and must be checked by
-// hand: the only call with a user address as source must stay x/staking
-// (guarded by StakingBank). Files are identified by import path, not checkout
-// path.
+// send restriction (DelegateCoins, DelegateCoinsFromAccountToModule) are
+// named, including method values, comments and interface declarations. Any
+// change fails the test and must be checked by hand: the only call with a user
+// address as source must stay x/staking (guarded by StakingBank). Files are
+// identified by import path, not checkout path. SendManyCoins and
+// SendCoinsFromModuleToManyAccounts, which also skipped the send restriction,
+// existed only in the osmosis-labs cosmos-sdk fork; they are still matched so
+// that any reintroduction fails the test.
 func TestBypassCallSites(t *testing.T) {
 	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	out, err := exec.Command(goBin, "list", "-tags", "recoverylock_test", "-deps", "-f", "{{.ImportPath}}|{{.Dir}}|{{join .GoFiles \",\"}}", "github.com/osmosis-labs/osmosis/v33/cmd/osmosisd").Output()
@@ -665,18 +672,18 @@ func TestBypassCallSites(t *testing.T) {
 	want := map[string]int{
 		"github.com/cosmos/cosmos-sdk/x/bank/keeper/keeper.go DelegateCoins":                                4,
 		"github.com/cosmos/cosmos-sdk/x/bank/keeper/keeper.go DelegateCoinsFromAccountToModule":             3,
-		"github.com/cosmos/cosmos-sdk/x/bank/keeper/keeper.go SendCoinsFromModuleToManyAccounts":            3,
-		"github.com/cosmos/cosmos-sdk/x/bank/keeper/keeper.go SendManyCoins":                                1,
-		"github.com/cosmos/cosmos-sdk/x/bank/keeper/send.go SendManyCoins":                                  3,
 		"github.com/cosmos/cosmos-sdk/x/staking/keeper/delegation.go DelegateCoinsFromAccountToModule":      1,
 		"github.com/cosmos/cosmos-sdk/x/staking/types/expected_keepers.go DelegateCoinsFromAccountToModule": 1,
 		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoins":            1,
 		// attacker freeze staking guard: same wrapper pattern as sdk50.StakingBank
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                               2,
-		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":            3,
-		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule":    3,
-		"github.com/osmosis-labs/osmosis/v33/x/incentives/keeper/distribute.go SendCoinsFromModuleToManyAccounts":      1,
-		"github.com/osmosis-labs/osmosis/v33/x/incentives/types/expected_keepers.go SendCoinsFromModuleToManyAccounts": 1,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoins":                            2,
+		"github.com/osmosis-labs/osmosis/v33/app/attackerfreeze/freeze.go DelegateCoinsFromAccountToModule":         3,
+		"github.com/osmosis-labs/osmosis/v33/app/recoverylock/sdk50/components.go DelegateCoinsFromAccountToModule": 3,
+		// bank keeper wrapper calling the x/tokenfactory BeforeSend hooks: each method runs
+		// the hooks and then the same cosmos-sdk bank method, so no new path skips the send
+		// restriction or the staking guards (which wrap this keeper).
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoins":                    8,
+		"github.com/osmosis-labs/osmosis/v33/app/bankmodule/keeper.go DelegateCoinsFromAccountToModule": 3,
 	}
 	for k, n := range got {
 		if want[k] != n {

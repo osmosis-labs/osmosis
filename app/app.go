@@ -19,17 +19,15 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.4.0"
 
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
-	"github.com/skip-mev/block-sdk/v2/block"
-	"github.com/skip-mev/block-sdk/v2/block/base"
+	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block"
+	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/base"
 
 	"cosmossdk.io/x/evidence"
 	"github.com/cosmos/cosmos-sdk/client/grpc/cmtservice"
 	"github.com/cosmos/cosmos-sdk/x/auth"
 	authsims "github.com/cosmos/cosmos-sdk/x/auth/simulation"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	authzmodule "github.com/cosmos/cosmos-sdk/x/authz/module"
-	"github.com/cosmos/cosmos-sdk/x/bank"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	distr "github.com/cosmos/cosmos-sdk/x/distribution"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
@@ -70,8 +68,6 @@ import (
 
 	storetypes "cosmossdk.io/store/types"
 
-	"github.com/osmosis-labs/osmosis/osmoutils"
-
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	nodeservice "github.com/cosmos/cosmos-sdk/client/grpc/node"
 
@@ -110,6 +106,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/ante"
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 
+	"github.com/osmosis-labs/osmosis/v33/app/bankmodule"
+	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
 
 	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
@@ -152,9 +150,9 @@ import (
 	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
 	"github.com/osmosis-labs/osmosis/v33/x/mint"
 
-	blocksdkabci "github.com/skip-mev/block-sdk/v2/abci"
-	"github.com/skip-mev/block-sdk/v2/abci/checktx"
-	"github.com/skip-mev/block-sdk/v2/block/utils"
+	blocksdkabci "github.com/osmosis-labs/osmosis/v33/app/blocksdk/abci"
+	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/abci/checktx"
+	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/utils"
 
 	govclient "github.com/cosmos/cosmos-sdk/x/gov/client"
 	paramsclient "github.com/cosmos/cosmos-sdk/x/params/client"
@@ -226,16 +224,6 @@ func init() {
 	DefaultNodeHome = filepath.Join(userHomeDir, ".osmosisd")
 }
 
-// initReusablePackageInjections injects data available within osmosis into the reusable packages.
-// This is done to ensure they can be built without depending on at compilation time and thus imported by other chains
-// This should always be called before any other function to avoid inconsistent data
-func initReusablePackageInjections() {
-	// Inject ClawbackVestingAccount account type into osmoutils
-	osmoutils.OsmoUtilsExtraAccountTypes = map[reflect.Type]struct{}{
-		reflect.TypeFor[*vestingtypes.ClawbackVestingAccount](): {},
-	}
-}
-
 // overrideWasmVariables overrides the wasm variables to:
 //   - allow for larger wasm files
 func overrideWasmVariables() {
@@ -275,7 +263,6 @@ func NewOsmosisApp(
 		}
 	}
 
-	initReusablePackageInjections() // This should run before anything else to make sure the variables are properly initialized
 	overrideWasmVariables()
 	encodingConfig := GetEncodingConfig()
 	appCodec := encodingConfig.Marshaler
@@ -428,7 +415,7 @@ func NewOsmosisApp(
 
 		// Create keepers for the indexer service.
 		keepers := indexerdomain.Keepers{
-			BankKeeper:        app.BankKeeper,
+			BankKeeper:        app.SupplyOffsetKeeper,
 			PoolManagerKeeper: app.PoolManagerKeeper,
 		}
 
@@ -535,7 +522,10 @@ func NewOsmosisApp(
 
 	app.sm = module.NewSimulationManager(
 		auth.NewAppModule(appCodec, *app.AccountKeeper, authsims.RandomGenesisAccounts, app.GetSubspace(authtypes.ModuleName)),
-		bank.NewAppModule(appCodec, *app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+		bankoffset.NewAppModule(
+			bankmodule.NewAppModule(appCodec, app.BankKeeper, app.AccountKeeper, app.GetSubspace(banktypes.ModuleName)),
+			app.SupplyOffsetKeeper,
+		),
 		capability.NewAppModule(appCodec, *app.CapabilityKeeper, false),
 		authzmodule.NewAppModule(appCodec, *app.AuthzKeeper, app.AccountKeeper, app.BankKeeper, app.interfaceRegistry),
 		gov.NewAppModule(appCodec, app.GovKeeper, app.AccountKeeper, app.BankKeeper, app.GetSubspace(govtypes.ModuleName)),
@@ -656,7 +646,6 @@ func NewOsmosisApp(
 	app.SetPreBlocker(app.PreBlocker)
 	app.SetBeginBlocker(app.BeginBlocker)
 	app.SetAnteHandler(anteHandler)
-	app.SetCircuitBreaker(staticMsgCircuitBreaker{disabled: disabledMsgs})
 	app.SetPostHandler(NewPostHandler(appCodec, app.ProtoRevKeeper, app.SmartAccountKeeper, app.AccountKeeper, encodingConfig.TxConfig.SignModeHandler()))
 	app.SetEndBlocker(app.EndBlocker)
 	app.SetPrecommiter(app.Precommitter)
