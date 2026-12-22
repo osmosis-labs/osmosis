@@ -27,7 +27,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth"
 	authsims "github.com/cosmos/cosmos-sdk/x/auth/simulation"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	authzmodule "github.com/cosmos/cosmos-sdk/x/authz/module"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	distr "github.com/cosmos/cosmos-sdk/x/distribution"
@@ -68,8 +67,6 @@ import (
 	"github.com/osmosis-labs/osmosis/osmomath"
 
 	storetypes "cosmossdk.io/store/types"
-
-	"github.com/osmosis-labs/osmosis/osmoutils"
 
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	nodeservice "github.com/cosmos/cosmos-sdk/client/grpc/node"
@@ -143,6 +140,7 @@ import (
 	v31 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v31"
 	v32 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v32"
 	v33 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v33"
+	v34 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v34"
 	v4 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v4"
 	v5 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v5"
 	v6 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v6"
@@ -185,7 +183,7 @@ var (
 
 	_ runtime.AppI = (*OsmosisApp)(nil)
 
-	Upgrades = []upgrades.Upgrade{v4.Upgrade, v5.Upgrade, v7.Upgrade, v9.Upgrade, v11.Upgrade, v12.Upgrade, v13.Upgrade, v14.Upgrade, v15.Upgrade, v16.Upgrade, v17.Upgrade, v18.Upgrade, v19.Upgrade, v20.Upgrade, v21.Upgrade, v22.Upgrade, v23.Upgrade, v24.Upgrade, v25.Upgrade, v26.Upgrade, v27.Upgrade, v28.Upgrade, v29.Upgrade, v30.Upgrade, v31.Upgrade, v32.Upgrade, v33.Upgrade}
+	Upgrades = []upgrades.Upgrade{v4.Upgrade, v5.Upgrade, v7.Upgrade, v9.Upgrade, v11.Upgrade, v12.Upgrade, v13.Upgrade, v14.Upgrade, v15.Upgrade, v16.Upgrade, v17.Upgrade, v18.Upgrade, v19.Upgrade, v20.Upgrade, v21.Upgrade, v22.Upgrade, v23.Upgrade, v24.Upgrade, v25.Upgrade, v26.Upgrade, v27.Upgrade, v28.Upgrade, v29.Upgrade, v30.Upgrade, v31.Upgrade, v32.Upgrade, v33.Upgrade, v34.Upgrade}
 	Forks    = []upgrades.Fork{v3.Fork, v6.Fork, v8.Fork, v10.Fork}
 
 	// rpcAddressConfigName is the name of the config key that holds the RPC address.
@@ -227,16 +225,6 @@ func init() {
 	DefaultNodeHome = filepath.Join(userHomeDir, ".osmosisd")
 }
 
-// initReusablePackageInjections injects data available within osmosis into the reusable packages.
-// This is done to ensure they can be built without depending on at compilation time and thus imported by other chains
-// This should always be called before any other function to avoid inconsistent data
-func initReusablePackageInjections() {
-	// Inject ClawbackVestingAccount account type into osmoutils
-	osmoutils.OsmoUtilsExtraAccountTypes = map[reflect.Type]struct{}{
-		reflect.TypeFor[*vestingtypes.ClawbackVestingAccount](): {},
-	}
-}
-
 // overrideWasmVariables overrides the wasm variables to:
 //   - allow for larger wasm files
 func overrideWasmVariables() {
@@ -276,7 +264,6 @@ func NewOsmosisApp(
 		}
 	}
 
-	initReusablePackageInjections() // This should run before anything else to make sure the variables are properly initialized
 	overrideWasmVariables()
 	encodingConfig := GetEncodingConfig()
 	appCodec := encodingConfig.Marshaler
@@ -663,7 +650,6 @@ func NewOsmosisApp(
 	app.SetPreBlocker(app.PreBlocker)
 	app.SetBeginBlocker(app.BeginBlocker)
 	app.SetAnteHandler(anteHandler)
-	app.SetCircuitBreaker(staticMsgCircuitBreaker{disabled: disabledMsgs})
 	app.SetPostHandler(NewPostHandler(appCodec, app.ProtoRevKeeper, app.SmartAccountKeeper, app.AccountKeeper, encodingConfig.TxConfig.SignModeHandler()))
 	app.SetEndBlocker(app.EndBlocker)
 	app.SetPrecommiter(app.Precommitter)

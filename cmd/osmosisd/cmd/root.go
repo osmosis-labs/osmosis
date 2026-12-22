@@ -694,6 +694,9 @@ func initAppConfig() (string, any) {
 		WasmConfig wasmtypes.NodeConfig `mapstructure:"wasm"`
 
 		VersionDBConfig VersionDBConfig `mapstructure:"versiondb"`
+
+		// IAVLFastNodeModuleWhitelist is a top-level app.toml key; see iavl_fastnode.go.
+		IAVLFastNodeModuleWhitelist []string `mapstructure:"iavl-fastnode-module-whitelist"`
 	}
 
 	DefaultOsmosisMempoolConfig := OsmosisMempoolConfig{
@@ -719,9 +722,9 @@ func initAppConfig() (string, any) {
 
 	wasmCfg := wasmtypes.DefaultNodeConfig()
 
-	OsmosisAppCfg := CustomAppConfig{Config: *srvCfg, OsmosisMempoolConfig: memCfg, SidecarQueryServerConfig: sqsCfg, IndexerConfig: indexCfg, WasmConfig: wasmCfg}
+	OsmosisAppCfg := CustomAppConfig{Config: *srvCfg, OsmosisMempoolConfig: memCfg, SidecarQueryServerConfig: sqsCfg, IndexerConfig: indexCfg, WasmConfig: wasmCfg, IAVLFastNodeModuleWhitelist: DefaultIAVLFastNodeModuleWhitelist()}
 
-	OsmosisAppTemplate := serverconfig.DefaultConfigTemplate + `
+	OsmosisAppTemplate := withIAVLFastNodeModuleWhitelist(serverconfig.DefaultConfigTemplate) + `
 ###############################################################################
 ###                      Osmosis Mempool Configuration                      ###
 ###############################################################################
@@ -924,6 +927,7 @@ func addModuleInitFlags(startCmd *cobra.Command) {
 		panic(err)
 	}
 	wasm.AddModuleInitFlags(startCmd)
+	addIAVLFastNodeModuleWhitelistFlag(startCmd)
 	startCmd.Flags().Bool(FlagRejectConfigDefaults, false, "Reject some select recommended default values from being automatically set in the config.toml and app.toml")
 }
 
@@ -1067,7 +1071,7 @@ func newApp(logger log.Logger, db cosmosdb.DB, traceStore io.Writer, appOpts ser
 		wasmOpts = append(wasmOpts, wasmkeeper.WithVMCacheMetrics(prometheus.DefaultRegisterer))
 	}
 
-	fastNodeModuleWhitelist := server.ParseModuleWhitelist(appOpts)
+	fastNodeModuleWhitelist := ParseModuleWhitelist(appOpts)
 
 	baseAppOptions := []func(*baseapp.BaseApp){
 		baseapp.SetPruning(pruningOpts),
@@ -1081,7 +1085,7 @@ func newApp(logger log.Logger, db cosmosdb.DB, traceStore io.Writer, appOpts ser
 		baseapp.SetSnapshot(snapshotStore, snapshotOptions),
 		baseapp.SetIAVLCacheSize(cast.ToInt(appOpts.Get(server.FlagIAVLCacheSize))),
 		baseapp.SetIAVLDisableFastNode(cast.ToBool(appOpts.Get(server.FlagDisableIAVLFastNode))),
-		baseapp.SetIAVLFastNodeModuleWhitelist(fastNodeModuleWhitelist),
+		SetIAVLFastNodeModuleWhitelist(fastNodeModuleWhitelist),
 		baseapp.SetChainID(chainID),
 	}
 

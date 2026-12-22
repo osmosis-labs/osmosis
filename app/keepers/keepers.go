@@ -272,8 +272,8 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		bApp.Logger(),
 	)
-	// The x/tokenfactory BeforeSend hooks are called by this wrapper (set in SetupHooks), not by
-	// the cosmos-sdk fork's bank hooks, which stay unset.
+	// The x/tokenfactory BeforeSend hooks are called by this wrapper (set in SetupHooks); upstream
+	// x/bank has no hooks.
 	appKeepers.BankKeeper = bankmodule.NewKeeper(bankKeeper, appKeepers.AccountKeeper)
 	appKeepers.SupplyOffsetKeeper = bankoffset.NewKeeper(appKeepers.BankKeeper, runtime.NewKVStoreService(appKeepers.keys[banktypes.StoreKey]))
 

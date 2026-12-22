@@ -1,41 +1,32 @@
 // Package bankmodule wraps the cosmos-sdk bank keeper and module to call the x/tokenfactory
 // BeforeSend hooks (BlockBeforeSend and TrackBeforeSend).
 //
-// The osmosis-labs cosmos-sdk fork calls these hooks inside x/bank (BankHooks, SetHooks,
-// SendCoinsWithoutBlockHook). Upstream x/bank has no hooks, and its send restrictions run after
-// the sender is debited and also for module to module sends, so they cannot replace the hooks
-// without a change in behaviour. Keeper calls the hooks itself, at the same points and in the same
-// order as the fork, and then calls the embedded keeper, whose own hooks are never set. The fork's
-// hook mechanism is left unused, so it can be dropped without a change in behaviour.
+// Upstream x/bank has no hooks, and its send restrictions run after the sender is debited and also
+// for module to module sends, so they cannot replace the hooks without a change in behaviour.
+// Keeper calls the hooks itself, at the same points and in the same order as the osmosis-labs
+// cosmos-sdk fork did before Osmosis moved to upstream cosmos-sdk, and then calls the embedded
+// keeper.
 //
-// Which hooks run, per entry point (as in the fork):
+// Which hooks run, per entry point:
 //
 //   - SendCoins, SendCoinsFromModuleToAccount, SendCoinsFromAccountToModule, DelegateCoins,
 //     UndelegateCoins and the module variants of the last two: BlockBeforeSend, then
 //     TrackBeforeSend.
 //   - InputOutputCoins: BlockBeforeSend, then TrackBeforeSend, for each output in turn.
-//   - SendCoinsFromModuleToManyAccounts / SendManyCoins: TrackBeforeSend, then BlockBeforeSend, for
-//     each recipient in turn.
 //   - SendCoinsFromModuleToModule: TrackBeforeSend only.
 //
 // The hooks always run before the sender is debited, so a hook contract that queries balances sees
 // the balances from before the send. A hook error aborts the send before anything is written.
-//
-// Delete the fork equivalence test in this package together with the fork dependency, along with
-// SendCoinsWithoutBlockHook, SendManyCoins, SendCoinsFromModuleToManyAccounts and the clawback
-// check in delegationReachesHooks, which only exist in the fork.
 package bankmodule
 
 import (
 	"context"
-	"fmt"
 
 	errorsmod "cosmossdk.io/errors"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	vestexported "github.com/cosmos/cosmos-sdk/x/auth/vesting/exported"
 	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 )
@@ -111,14 +102,6 @@ func (k *Keeper) SendCoins(ctx context.Context, fromAddr, toAddr sdk.AccAddress,
 		}
 	}
 	return k.BaseKeeper.SendCoins(ctx, fromAddr, toAddr, amt)
-}
-
-// SendCoinsWithoutBlockHook runs TrackBeforeSend only, then sends. Fork only.
-func (k *Keeper) SendCoinsWithoutBlockHook(ctx context.Context, fromAddr, toAddr sdk.AccAddress, amt sdk.Coins) error {
-	if k.hooks != nil {
-		k.hooks.TrackBeforeSend(ctx, fromAddr, toAddr, amt)
-	}
-	return k.BaseKeeper.SendCoinsWithoutBlockHook(ctx, fromAddr, toAddr, amt)
 }
 
 // InputOutputCoins runs BlockBeforeSend and TrackBeforeSend for each output, then sends. The
@@ -200,43 +183,6 @@ func (k *Keeper) SendCoinsFromModuleToModule(ctx context.Context, senderModule, 
 	return k.BaseKeeper.SendCoins(ctx, senderAddr, recipientAcc.GetAddress(), amt)
 }
 
-// SendCoinsFromModuleToManyAccounts sends from a module account to several accounts, running the
-// hooks as SendManyCoins does. Fork only.
-func (k *Keeper) SendCoinsFromModuleToManyAccounts(ctx context.Context, senderModule string, recipientAddrs []sdk.AccAddress, amts []sdk.Coins) error {
-	if k.hooks == nil {
-		return k.BaseKeeper.SendCoinsFromModuleToManyAccounts(ctx, senderModule, recipientAddrs, amts)
-	}
-	if len(recipientAddrs) != len(amts) {
-		panic(fmt.Errorf("addresses and amounts numbers does not match"))
-	}
-	senderAddr := k.ak.GetModuleAddress(senderModule)
-	if senderAddr == nil {
-		panic(errorsmod.Wrapf(sdkerrors.ErrUnknownAddress, "module account %s does not exist", senderModule))
-	}
-	for _, recipientAddr := range recipientAddrs {
-		if k.BlockedAddr(recipientAddr) {
-			return errorsmod.Wrapf(sdkerrors.ErrUnauthorized, "%s is not allowed to receive funds", recipientAddr)
-		}
-	}
-	return k.SendManyCoins(ctx, senderAddr, recipientAddrs, amts)
-}
-
-// SendManyCoins runs TrackBeforeSend and then BlockBeforeSend for each recipient, then sends. Fork
-// only.
-func (k *Keeper) SendManyCoins(ctx context.Context, fromAddr sdk.AccAddress, toAddrs []sdk.AccAddress, amts []sdk.Coins) error {
-	if k.hooks != nil && len(toAddrs) == len(amts) {
-		totalAmt := sdk.Coins{}
-		for i, amt := range amts {
-			k.hooks.TrackBeforeSend(ctx, fromAddr, toAddrs[i], amt)
-			if err := k.hooks.BlockBeforeSend(ctx, fromAddr, toAddrs[i], amt); err != nil {
-				return err
-			}
-			totalAmt = sdk.Coins.Add(totalAmt, amt...)
-		}
-	}
-	return k.BaseKeeper.SendManyCoins(ctx, fromAddr, toAddrs, amts)
-}
-
 // DelegateCoinsFromAccountToModule delegates to a module account, running the hooks as
 // DelegateCoins does.
 func (k *Keeper) DelegateCoinsFromAccountToModule(ctx context.Context, senderAddr sdk.AccAddress, recipientModule string, amt sdk.Coins) error {
@@ -276,7 +222,7 @@ func (k *Keeper) DelegateCoins(ctx context.Context, delegatorAddr, moduleAccAddr
 		return k.BaseKeeper.DelegateCoins(ctx, delegatorAddr, moduleAccAddr, amt)
 	}
 	return k.hooksAfterChecks(ctx,
-		func() bool { return k.delegationReachesHooks(ctx, delegatorAddr, moduleAccAddr, amt) },
+		func() bool { return k.delegationReachesHooks(ctx, moduleAccAddr, amt) },
 		delegatorAddr, moduleAccAddr, amt,
 		func() error { return k.BaseKeeper.DelegateCoins(ctx, delegatorAddr, moduleAccAddr, amt) },
 	)
@@ -289,27 +235,14 @@ func (k *Keeper) UndelegateCoins(ctx context.Context, moduleAccAddr, delegatorAd
 		return k.BaseKeeper.UndelegateCoins(ctx, moduleAccAddr, delegatorAddr, amt)
 	}
 	return k.hooksAfterChecks(ctx,
-		func() bool { return k.undelegationReachesHooks(ctx, moduleAccAddr, amt) },
+		func() bool { return k.delegationReachesHooks(ctx, moduleAccAddr, amt) },
 		moduleAccAddr, delegatorAddr, amt,
 		func() error { return k.BaseKeeper.UndelegateCoins(ctx, moduleAccAddr, delegatorAddr, amt) },
 	)
 }
 
-// delegationReachesHooks repeats the checks DelegateCoins does before the hooks, reading the same
-// accounts in the same order.
-func (k *Keeper) delegationReachesHooks(ctx context.Context, delegatorAddr, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
-	if k.ak.GetAccount(ctx, moduleAccAddr) == nil {
-		return false
-	}
-	// Fork only: delegation from clawback vesting accounts is refused.
-	if _, ok := k.ak.GetAccount(ctx, delegatorAddr).(vestexported.ClawbackVestingAccountI); ok {
-		return false
-	}
-	return amt.IsValid()
-}
-
-// undelegationReachesHooks repeats the checks UndelegateCoins does before the hooks.
-func (k *Keeper) undelegationReachesHooks(ctx context.Context, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
+// delegationReachesHooks repeats the checks shared by DelegateCoins and UndelegateCoins before the hooks.
+func (k *Keeper) delegationReachesHooks(ctx context.Context, moduleAccAddr sdk.AccAddress, amt sdk.Coins) bool {
 	return k.ak.GetAccount(ctx, moduleAccAddr) != nil && amt.IsValid()
 }
 
