@@ -118,20 +118,3 @@ func TestProposalsCannotBeSubmitted(t *testing.T) {
 		})
 	}
 }
-
-// TestNoMessagesRegistered checks that RegisterInterfaces registers no sdk.Msg: every x/superfluid
-// message was removed in v34.
-func TestNoMessagesRegistered(t *testing.T) {
-	registry := cdctypes.NewInterfaceRegistry()
-	types.RegisterInterfaces(registry)
-	for _, typeURL := range []string{
-		"/osmosis.superfluid.MsgSuperfluidDelegate",
-		"/osmosis.superfluid.MsgSuperfluidUndelegate",
-		"/osmosis.superfluid.MsgUnPoolWhitelistedPool",
-		"/osmosis.superfluid.MsgUnbondConvertAndStake",
-	} {
-		_, err := registry.Resolve(typeURL)
-		require.Error(t, err, typeURL)
-	}
-	require.Empty(t, registry.ListImplementations(sdk.MsgInterfaceProtoName))
-}

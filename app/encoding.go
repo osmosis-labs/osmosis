@@ -20,8 +20,7 @@ func MakeEncodingConfig() params.EncodingConfig {
 	std.RegisterLegacyAminoCodec(encodingConfig.Amino)
 	std.RegisterInterfaces(encodingConfig.InterfaceRegistry)
 	keepers.AppModuleBasics.RegisterInterfaces(encodingConfig.InterfaceRegistry)
-	// x/superfluid was removed in v34 and has no module basic, but historical x/gov proposals still
-	// hold its gov v1beta1 Content types, so they stay registered (decode-only).
+	// The removed module has no module basic to register historical transactions and proposals.
 	superfluidtypes.RegisterInterfaces(encodingConfig.InterfaceRegistry)
 	return encodingConfig
 }

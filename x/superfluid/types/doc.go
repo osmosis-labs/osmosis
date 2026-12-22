@@ -9,5 +9,6 @@
 // registered with x/gov and no gov route handles them, so a new proposal
 // holding one is rejected and can never be executed.
 //
-// The superfluid keeper, messages, queries, genesis, params and store are gone.
+// Historical transactions still decode through sdk.Msg registrations.
+// No superfluid message handler is installed, so these messages cannot execute.
 package types

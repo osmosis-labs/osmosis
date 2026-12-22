@@ -2,17 +2,27 @@ package types
 
 import (
 	cdctypes "github.com/cosmos/cosmos-sdk/codec/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	govtypesv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 )
 
-// RegisterInterfaces registers the decode-only superfluid gov v1beta1 Content
-// types, so historical x/gov proposals that hold them can still be unpacked by
-// x/gov queries and genesis export. Without this registration x/gov fails to
-// decode those proposals, and its Proposals query fails on them.
-//
-// Nothing else is registered: every x/superfluid message was removed in v34
-// and can no longer be decoded from a transaction.
+// RegisterInterfaces keeps historical transactions and proposals readable.
+// Leave the Msg service and execution handlers unregistered.
 func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
+	registry.RegisterImplementations(
+		(*sdk.Msg)(nil),
+		&MsgSuperfluidDelegate{},
+		&MsgSuperfluidUndelegate{},
+		&MsgLockAndSuperfluidDelegate{},
+		&MsgSuperfluidUnbondLock{},
+		&MsgSuperfluidUndelegateAndUnbondLock{},
+		&MsgUnPoolWhitelistedPool{},
+		&MsgUnlockAndMigrateSharesToFullRangeConcentratedPosition{},
+		&MsgCreateFullRangePositionAndSuperfluidDelegate{},
+		&MsgAddToConcentratedLiquiditySuperfluidPosition{},
+		&MsgUnbondConvertAndStake{},
+	)
+
 	registry.RegisterImplementations(
 		(*govtypesv1.Content)(nil),
 		&SetSuperfluidAssetsProposal{},

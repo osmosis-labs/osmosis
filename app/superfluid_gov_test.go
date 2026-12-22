@@ -4,8 +4,10 @@ import (
 	"testing"
 	"time"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/cosmos/cosmos-sdk/x/gov"
 	govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
@@ -13,6 +15,7 @@ import (
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/osmosis-labs/osmosis/v33/app"
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
 	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
@@ -63,10 +66,14 @@ func (s *SuperfluidGovTestSuite) storeHistoricalProposal(content govv1beta1.Cont
 	msg, err := govv1.NewLegacyContent(content, s.govAuthority())
 	s.Require().NoError(err)
 
+	return s.storePassedProposal(msg, content.GetTitle(), content.GetDescription())
+}
+
+func (s *SuperfluidGovTestSuite) storePassedProposal(msg sdk.Msg, title, description string) uint64 {
 	id, err := s.App.GovKeeper.ProposalID.Next(s.Ctx)
 	s.Require().NoError(err)
 	submitTime := s.Ctx.BlockTime().Add(-30 * 24 * time.Hour)
-	proposal, err := govv1.NewProposal([]sdk.Msg{msg}, id, submitTime, submitTime.Add(time.Hour), "", content.GetTitle(), content.GetDescription(), s.TestAccs[0], false)
+	proposal, err := govv1.NewProposal([]sdk.Msg{msg}, id, submitTime, submitTime.Add(time.Hour), "", title, description, s.TestAccs[0], false)
 	s.Require().NoError(err)
 	proposal.Status = govv1.StatusPassed
 
@@ -208,6 +215,57 @@ func (s *SuperfluidGovTestSuite) TestSuperfluidProposalsRejectedByGov() {
 			afterProposalID, err := s.App.GovKeeper.ProposalID.Peek(s.Ctx)
 			s.Require().NoError(err)
 			s.Require().Equal(nextProposalID, afterProposalID)
+		})
+	}
+}
+
+func (s *SuperfluidGovTestSuite) TestHistoricalDirectMessageProposal() {
+	s.Setup()
+	msg := &superfluidtypes.MsgSuperfluidUndelegate{Sender: s.govAuthority(), LockId: 42}
+	id := s.storePassedProposal(msg, "Undelegate", "Historical direct message")
+	resp, err := govkeeper.NewQueryServer(s.App.GovKeeper).Proposal(s.Ctx, &govv1.QueryProposalRequest{ProposalId: id})
+	s.Require().NoError(err)
+	s.Require().Equal(msg, resp.Proposal.Messages[0].GetCachedValue())
+	state, err := gov.ExportGenesis(s.Ctx, s.App.GovKeeper)
+	s.Require().NoError(err)
+	bz, err := s.App.AppCodec().MarshalJSON(state)
+	s.Require().NoError(err)
+	s.Require().Contains(string(bz), sdk.MsgTypeURL(msg))
+}
+
+func (s *SuperfluidGovTestSuite) TestHistoricalTransactions() {
+	s.Setup()
+	// Commit genesis so CheckTx sees the consensus block size used by the lanes.
+	s.Commit()
+	cfg := app.GetEncodingConfig().TxConfig
+	sender := s.TestAccs[0]
+	send := banktypes.NewMsgSend(sender, s.TestAccs[1], sdk.NewCoins(sdk.NewInt64Coin("uosmo", 1)))
+	for _, msg := range []sdk.Msg{
+		&superfluidtypes.MsgSuperfluidDelegate{Sender: sender.String()},
+		&superfluidtypes.MsgSuperfluidUndelegate{Sender: sender.String(), LockId: 42},
+		&superfluidtypes.MsgSuperfluidUnbondLock{Sender: sender.String()},
+		&superfluidtypes.MsgSuperfluidUndelegateAndUnbondLock{Sender: sender.String()},
+		&superfluidtypes.MsgLockAndSuperfluidDelegate{Sender: sender.String()},
+		&superfluidtypes.MsgCreateFullRangePositionAndSuperfluidDelegate{Sender: sender.String()},
+		&superfluidtypes.MsgUnPoolWhitelistedPool{Sender: sender.String()},
+		&superfluidtypes.MsgUnlockAndMigrateSharesToFullRangeConcentratedPosition{Sender: sender.String()},
+		&superfluidtypes.MsgAddToConcentratedLiquiditySuperfluidPosition{Sender: sender.String()},
+		&superfluidtypes.MsgUnbondConvertAndStake{Sender: sender.String()},
+	} {
+		s.Run(sdk.MsgTypeURL(msg), func() {
+			s.Require().Nil(s.App.MsgServiceRouter().Handler(msg))
+			builder := cfg.NewTxBuilder()
+			s.Require().NoError(builder.SetMsgs(send, msg))
+			bz, err := cfg.TxEncoder()(builder.GetTx())
+			s.Require().NoError(err)
+			decoded, err := cfg.TxDecoder()(bz)
+			s.Require().NoError(err)
+			s.Require().Equal(send, decoded.GetMsgs()[0])
+			s.Require().IsType(msg, decoded.GetMsgs()[1])
+			resp, err := s.App.CheckTx(&abci.RequestCheckTx{Tx: bz})
+			s.Require().NoError(err)
+			s.Require().NotZero(resp.Code)
+			s.Require().Contains(resp.Log, "no message handler found")
 		})
 	}
 }
