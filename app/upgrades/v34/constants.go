@@ -18,8 +18,8 @@ var Upgrade = upgrades.Upgrade{
 	CreateUpgradeHandler: CreateUpgradeHandler,
 	StoreUpgrades: store.StoreUpgrades{
 		Added: []string{},
-		// x/superfluid is removed. The v33 upgrade exited every superfluid position and deleted all
-		// superfluid state except the unpool whitelist (#9854), which goes with the store.
+		// v34 no longer mounts this store. Marking it deleted does not erase
+		// the remaining unpool whitelist from disk.
 		Deleted: []string{SuperfluidStoreKey},
 	},
 }

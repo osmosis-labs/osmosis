@@ -94,7 +94,7 @@ func CreateUpgradeHandler(
 		// state except the unpool whitelist (#9854): it instantly undelegated every intermediary
 		// account delegation and burned the OSMO, force unlocked every superfluid lock and cleared the
 		// superfluid store. That step used the superfluid keeper and was removed with x/superfluid in
-		// v34, whose upgrade deletes the superfluid store. See the v33.x release for the code.
+		// v34, which no longer mounts the superfluid store. See the v33.x release for the code.
 
 		// Clawback vesting account creation is disabled from v33. Accounts that have fully vested, that
 		// have nothing left to vest, or whose vesting schedule is invalid, are converted to base
