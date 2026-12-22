@@ -82445,9 +82445,9 @@ paths:
                 type: string
                 description: >-
                   EscrowAddressString is the string representation of the escrow
-                  address stored
+                  address
 
-                  in params.
+                  stored in params.
             description: >-
               QueryParamsResponse is the response type for the Query/Params RPC
               method.
@@ -124187,9 +124187,7 @@ definitions:
               proposer that proposed the block.
       escrow_address_string:
         type: string
-        description: >-
+        description: |-
           EscrowAddressString is the string representation of the escrow address
-          stored
-
-          in params.
+          stored in params.
     description: QueryParamsResponse is the response type for the Query/Params RPC method.
