@@ -5,7 +5,6 @@ import (
 
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block"
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/proposals"
-	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/lanes/terminator"
 )
 
 // ChainPrepareLanes chains together the proposal preparation logic from each lane into a
@@ -15,12 +14,9 @@ import (
 // lane in the chain will be called to prepare the proposal.
 func ChainPrepareLanes(chain []block.Lane) block.PrepareLanesHandler {
 	if len(chain) == 0 {
-		return nil
-	}
-
-	// Handle non-terminated decorators chain
-	if (chain[len(chain)-1] != terminator.Terminator{}) {
-		chain = append(chain, terminator.Terminator{})
+		return func(_ sdk.Context, partialProposal proposals.Proposal) (proposals.Proposal, error) {
+			return partialProposal, nil
+		}
 	}
 
 	return func(ctx sdk.Context, partialProposal proposals.Proposal) (finalProposal proposals.Proposal, err error) {
@@ -31,20 +27,15 @@ func ChainPrepareLanes(chain []block.Lane) block.PrepareLanesHandler {
 
 		// We utilize a recover to handle any panics or errors that occur during the preparation
 		// of a lane's transactions. This defer will first check if there was a panic or error
-		// thrown from the lane's preparation logic. If there was, we log the error, skip the lane,
-		// and call the next lane in the chain to the prepare the proposal.
+		// thrown from the lane's preparation logic. If there was, we skip the lane
+		// and call the next lane in the chain to prepare the proposal.
 		defer func() {
 			if rec := recover(); rec != nil || err != nil {
-				if len(chain) <= 2 {
-					// If there are only two lanes remaining, then the first lane in the chain
-					// is the lane that failed to prepare the partial proposal and the second lane in the
-					// chain is the terminator lane. We return the proposal as is.
+				if len(chain) <= 1 {
+					// If this was the last lane in the chain, return the proposal as is.
 					finalProposal, err = partialProposal, nil
 				} else {
-					// If there are more than two lanes remaining, then the first lane in the chain
-					// is the lane that failed to prepare the proposal but the second lane in the
-					// chain is not the terminator lane so there could potentially be more transactions
-					// added to the proposal
+					// Otherwise, skip the failed lane and continue with the remaining lanes.
 					finalProposal, err = ChainPrepareLanes(chain[1:])(ctx, partialProposal)
 				}
 			} else {
@@ -61,28 +52,5 @@ func ChainPrepareLanes(chain []block.Lane) block.PrepareLanesHandler {
 			partialProposal,
 			ChainPrepareLanes(chain[1:]),
 		)
-	}
-}
-
-// ChainProcessLanes chains together the proposal verification logic from each lane
-// into a single function. The first lane in the chain is the first lane to be verified and
-// the last lane in the chain is the last lane to be verified. Each lane will validate
-// the transactions that belong to the lane and pass any remaining transactions to the next
-// lane in the chain. If any of the lanes fail to verify the transactions, the proposal will
-// be rejected. If there are any remaining transactions after all lanes have been processed,
-// the proposal will be rejected.
-func ChainProcessLanes(chain []block.Lane) block.ProcessLanesHandler {
-	if len(chain) == 0 {
-		return nil
-	}
-
-	// Handle non-terminated decorators chain
-	if (chain[len(chain)-1] != terminator.Terminator{}) {
-		chain = append(chain, terminator.Terminator{})
-	}
-
-	return func(ctx sdk.Context, proposal proposals.Proposal, txs []sdk.Tx) (proposals.Proposal, error) {
-		lane := chain[0]
-		return lane.ProcessLane(ctx, proposal, txs, ChainProcessLanes(chain[1:]))
 	}
 }

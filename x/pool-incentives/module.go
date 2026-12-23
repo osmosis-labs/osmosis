@@ -117,9 +117,6 @@ func (am AppModule) IsOnePerModuleType() {}
 func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 }
 
-// QuerierRoute returns the pool-incentives module's querier route name.
-func (AppModule) QuerierRoute() string { return types.RouterKey }
-
 // InitGenesis performs genesis initialization for the pool-incentives module.
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, data json.RawMessage) {
 	var genesisState types.GenesisState

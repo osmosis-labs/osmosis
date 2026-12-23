@@ -12,9 +12,6 @@ var (
 	// RouterKey is the message route for slashing.
 	RouterKey = ModuleName
 
-	// QuerierRoute defines the module's query routing key.
-	QuerierRoute = ModuleName
-
 	// KeyPrefixTimestamp defines prefix key for timestamp iterator key.
 	KeyPrefixTimestamp = []byte{0x01}
 

@@ -25,9 +25,10 @@ Changes relative to the source tag are limited to:
   serialized on the wire or persisted in state.
 - Packages and helpers not reachable from Osmosis were pruned (free lane, block
   service, build-your-own lane, test app, integration tests, network test
-  suites, `block/ante.go`, `x/auction/rewards/fixed_provider.go`,
-  `PriorityNonceMempool.NextSenderTx`, `IsEmpty`, and the no-op
-  `RegisterRESTRoutes` on `x/auction`'s `AppModuleBasic`).
+  suites, `block/ante.go`, `lanes/terminator`, the `ProcessProposal`/`ProcessLane`/`Compare`
+  pipeline since Osmosis uses `baseapp.NoOpProcessProposal()`,
+  `x/auction/rewards/fixed_provider.go`, `PriorityNonceMempool.NextSenderTx`,
+  `IsEmpty`, and the no-op `RegisterRESTRoutes` on `x/auction`'s `AppModuleBasic`).
   `app/blocksdk/testutils` is retained only to support the ported unit tests.
 - The `x/auction` depinject wiring (`init` registration, `ProvideModule`,
   `Inputs`/`Outputs`) and its app config proto (`sdk.auction.module.v1`,
@@ -48,6 +49,6 @@ Path mapping:
 | `abci`, `abci/checktx`                          | `app/blocksdk/abci`, `.../abci/checktx`  |
 | `adapters/signer_extraction_adapter`            | `app/blocksdk/adapters/...`              |
 | `block`, `block/...`                            | `app/blocksdk/block`, `.../block/...`    |
-| `lanes/base`, `lanes/mev`, `lanes/terminator`   | `app/blocksdk/lanes/...`                 |
+| `lanes/base`, `lanes/mev`                       | `app/blocksdk/lanes/...`                 |
 | `testutils`                                     | `app/blocksdk/testutils`                 |
 | `x/auction/...`                                 | `x/auction/...`                          |

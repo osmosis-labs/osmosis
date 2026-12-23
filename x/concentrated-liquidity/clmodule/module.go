@@ -110,9 +110,6 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 }
 
-// QuerierRoute returns the gamm module's querier route name.
-func (AppModule) QuerierRoute() string { return types.RouterKey }
-
 // InitGenesis performs genesis initialization for the cl module.
 // no validator updates.
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) {

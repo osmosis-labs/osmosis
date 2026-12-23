@@ -92,8 +92,6 @@ func (am AppModule) IsOnePerModuleType() {}
 
 func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {}
 
-func (AppModule) QuerierRoute() string { return types.RouterKey }
-
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) {
 	var genesisState types.GenesisState
 

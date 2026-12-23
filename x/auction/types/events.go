@@ -4,8 +4,7 @@ package types
 const (
 	EventTypeAuctionBid = "auction_bid"
 
-	EventAttrBidder         = "bidder"
-	EventAttrBid            = "bid"
-	EventAttrProposerReward = "proposer_reward"
-	EventAttrBundledTxs     = "bundled_txs"
+	EventAttrBidder     = "bidder"
+	EventAttrBid        = "bid"
+	EventAttrBundledTxs = "bundled_txs"
 )

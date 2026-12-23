@@ -9,8 +9,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/msgservice"
 )
 
-var amino = codec.NewLegacyAmino()
-
 const (
 	// msgs
 	setHotRoutes             = "osmosis/MsgSetHotRoutes"
@@ -24,12 +22,6 @@ const (
 	setProtoRevEnabledProposal      = "osmosis/SetProtoRevEnabledProposal"
 	setProtoRevAdminAccountProposal = "osmosis/SetProtoRevAdminAccountProposal"
 )
-
-func init() {
-	RegisterCodec(amino)
-	sdk.RegisterLegacyAminoCodec(amino)
-	amino.Seal()
-}
 
 func RegisterCodec(cdc *codec.LegacyAmino) {
 	// msgs

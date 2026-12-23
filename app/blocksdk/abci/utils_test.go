@@ -117,7 +117,6 @@ func (s *ProposalsTestSuite) setUpPanicLane(name string, maxBlockSpace math.Lega
 		base.WithMatchHandler(base.DefaultMatchHandler()),
 		base.WithMempoolConfigs(cfg, base.DefaultTxPriority()),
 		base.WithPrepareLaneHandler(base.PanicPrepareLaneHandler()),
-		base.WithProcessLaneHandler(base.PanicProcessLaneHandler()),
 	}
 
 	lane, err := base.NewBaseLane(
@@ -134,12 +133,9 @@ func (s *ProposalsTestSuite) setUpProposalHandlers(lanes []block.Lane) *abci.Pro
 	mempool, err := block.NewLanedMempool(log.NewNopLogger(), lanes)
 	s.Require().NoError(err)
 
-	return abci.New(
+	return abci.NewDefaultProposalHandler(
 		log.NewNopLogger(),
-		s.encodingConfig.TxConfig.TxDecoder(),
-		s.encodingConfig.TxConfig.TxEncoder(),
 		mempool,
-		true,
 	)
 }
 

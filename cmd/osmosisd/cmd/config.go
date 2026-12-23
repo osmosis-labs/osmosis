@@ -50,22 +50,6 @@ func (c *OsmosisCustomClient) SetChainID(chainID string) {
 	c.ChainID = chainID
 }
 
-func (c *OsmosisCustomClient) SetKeyringBackend(keyringBackend string) {
-	c.KeyringBackend = keyringBackend
-}
-
-func (c *OsmosisCustomClient) SetOutput(output string) {
-	c.Output = output
-}
-
-func (c *OsmosisCustomClient) SetNode(node string) {
-	c.Node = node
-}
-
-func (c *OsmosisCustomClient) SetBroadcastMode(broadcastMode string) {
-	c.BroadcastMode = broadcastMode
-}
-
 func runConfigCmd(cmd *cobra.Command, args []string) error {
 	clientCtx := client.GetClientContextFromCmd(cmd)
 	configPath := filepath.Join(clientCtx.HomeDir, "config")

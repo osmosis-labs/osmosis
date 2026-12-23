@@ -13,8 +13,6 @@ const (
 	ModuleName = "downtimedetector"
 	StoreKey   = ModuleName
 	RouterKey  = ModuleName
-
-	QuerierRoute = ModuleName
 )
 
 var (

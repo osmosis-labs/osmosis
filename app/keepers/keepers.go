@@ -93,7 +93,6 @@ import (
 	smartaccountkeeper "github.com/osmosis-labs/osmosis/v33/x/smart-account/keeper"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
 
-	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
 	owasm "github.com/osmosis-labs/osmosis/v33/wasmbinding"
 	concentratedliquidity "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity"
 	concentratedliquiditytypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"

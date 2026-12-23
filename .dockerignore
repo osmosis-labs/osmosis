@@ -3,10 +3,7 @@ build/
 docs/
 networks/
 proto/
-tools/
 tests/localrelayer/
-tests/cl-genesis-positions
-tests/cl-go-client
 .github/
 .git/
 .vscode/

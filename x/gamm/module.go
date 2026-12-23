@@ -131,9 +131,6 @@ func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 	keeper.RegisterInvariants(ir, am.keeper, am.bk)
 }
 
-// QuerierRoute returns the gamm module's querier route name.
-func (AppModule) QuerierRoute() string { return types.RouterKey }
-
 // InitGenesis performs genesis initialization for the gamm module. It returns
 // no validator updates.
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) {

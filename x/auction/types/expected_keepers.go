@@ -19,7 +19,6 @@ type AccountKeeper interface {
 //go:generate mockery --name BankKeeper --output ./mocks --outpkg mocks --case underscore
 type BankKeeper interface {
 	SendCoins(ctx context.Context, fromAddr, toAddr sdk.AccAddress, amt sdk.Coins) error
-	GetBalance(ctx context.Context, addr sdk.AccAddress, denom string) sdk.Coin
 }
 
 // DistributionKeeper defines the expected API contract for the x/distribution

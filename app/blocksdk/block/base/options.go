@@ -27,20 +27,6 @@ func WithPrepareLaneHandler(prepareLaneHandler PrepareLaneHandler) LaneOption {
 	}
 }
 
-// WithProcessLaneHandler sets the process lane handler for the lane. This handler
-// is called when a new proposal is being verified and the lane needs to verify
-// that the transactions included in the proposal are valid respecting the verification
-// logic of the lane.
-func WithProcessLaneHandler(processLaneHandler ProcessLaneHandler) LaneOption {
-	return func(l *BaseLane) {
-		if processLaneHandler == nil {
-			panic("process lane handler cannot be nil")
-		}
-
-		l.processLaneHandler = processLaneHandler
-	}
-}
-
 // WithMatchHandler sets the match handler for the lane. This handler is called
 // when a new transaction is being submitted to the lane and the lane needs to
 // determine if the transaction should be processed by the lane.

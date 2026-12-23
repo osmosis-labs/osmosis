@@ -28,7 +28,7 @@ var (
 )
 
 // CreateLanes walks through the process of creating the lanes for the block sdk. In this function
-// we create three separate lanes - MEV, Free, and Default - and then return them.
+// we create two separate lanes - MEV and Default - and then return them.
 func CreateLanes(app *OsmosisApp, txConfig client.TxConfig) (*mevlane.MEVLane, *base.BaseLane) {
 	// Create the signer extractor. This is used to extract the expected signers from
 	// a transaction. Each lane can have a different signer extractor if needed.
@@ -67,8 +67,7 @@ func CreateLanes(app *OsmosisApp, txConfig client.TxConfig) (*mevlane.MEVLane, *
 	factory := mevlane.NewDefaultAuctionFactory(txConfig.TxDecoder(), signerAdapter)
 	mevMatchHandler := factory.MatchHandler()
 
-	// Create the final match handler for the default lane. I.e this will direct all txs that are
-	// not free nor mev to this lane
+	// Create the final match handler for the default lane. This directs all non-MEV txs to this lane.
 	defaultMatchHandler := base.DefaultMatchHandler()
 
 	// Create the lanes.

@@ -1,7 +1,6 @@
 package mev
 
 import (
-	"bytes"
 	"fmt"
 	"math/bits"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/proposals"
 )
 
-// Implements the MEV lane's PrepareLaneHandler and ProcessLaneHandler.
+// Implements the MEV lane's PrepareLaneHandler.
 type ProposalHandler struct {
 	lane    *base.BaseLane
 	factory Factory
@@ -86,89 +85,6 @@ func (h *ProposalHandler) PrepareLaneHandler() base.PrepareLaneHandler {
 		}
 
 		return txsToInclude, txsToRemove, nil
-	}
-}
-
-// ProcessLaneHandler will ensure that block proposals that include transactions from
-// the mev lane are valid. In particular, the invariant checks that we perform are:
-//  1. If the first transaction does not match the lane, no other MEV transactions
-//     should be included in the proposal.
-//  2. The bid transaction must be valid.
-//  3. The bundled transactions must be valid.
-//  4. The bundled transactions must match the transactions in the block proposal in the
-//     same order they were defined in the bid transaction.
-//  5. The bundled transactions must not be bid transactions.
-func (h *ProposalHandler) ProcessLaneHandler() base.ProcessLaneHandler {
-	return func(ctx sdk.Context, partialProposal []sdk.Tx) ([]sdk.Tx, []sdk.Tx, error) {
-		if len(partialProposal) == 0 {
-			return nil, nil, nil
-		}
-
-		bidTx := partialProposal[0]
-		if !h.lane.Match(ctx, bidTx) {
-			// If the transaction does not belong to this lane, we return the remaining transactions
-			// iff there are no matches in the remaining transactions after this index.
-			if len(partialProposal) > 1 {
-				if err := h.lane.VerifyNoMatches(ctx, partialProposal[1:]); err != nil {
-					return nil, nil, fmt.Errorf("failed to verify no matches: %w", err)
-				}
-			}
-
-			return nil, partialProposal, nil
-		}
-
-		bidInfo, err := h.factory.GetAuctionBidInfo(bidTx)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to get bid info from auction bid tx for lane %s: %w", h.lane.Name(), err)
-		}
-
-		if bidInfo == nil {
-			return nil, nil, fmt.Errorf("bid info is nil")
-		}
-
-		// Check that all bundled transactions were included.
-		bundleSize := len(bidInfo.Transactions) + 1
-		if bundleSize > len(partialProposal) {
-			return nil, nil, fmt.Errorf(
-				"expected %d transactions in lane %s but got %d",
-				bundleSize,
-				h.lane.Name(),
-				len(partialProposal),
-			)
-		}
-
-		// Ensure the transactions in the proposal match the bundled transactions in the bid transaction.
-		bundle := partialProposal[1:bundleSize]
-		for index, bundledTxBz := range bidInfo.Transactions {
-			bundledTx, err := h.factory.WrapBundleTransaction(bundledTxBz)
-			if err != nil {
-				return nil, nil, fmt.Errorf("invalid bid tx; failed to decode bundled tx: %w", err)
-			}
-
-			expectedTxBz, err := h.lane.TxEncoder()(bundledTx)
-			if err != nil {
-				return nil, nil, fmt.Errorf("invalid bid tx; failed to encode bundled tx: %w", err)
-			}
-
-			actualTxBz, err := h.lane.TxEncoder()(bundle[index])
-			if err != nil {
-				return nil, nil, fmt.Errorf("invalid bid tx; failed to encode tx: %w", err)
-			}
-
-			// Verify that the bundled transaction matches the transaction in the block proposal.
-			if !bytes.Equal(actualTxBz, expectedTxBz) {
-				return nil, nil, fmt.Errorf("invalid bid tx; bundled tx does not match tx in block proposal")
-			}
-		}
-
-		// Verify the top-level bid transaction.
-		//
-		// TODO: There is duplicate work being done in VerifyBidTx and here.
-		if err := h.VerifyBidTx(ctx, bidTx, bundle); err != nil {
-			return nil, nil, fmt.Errorf("invalid bid tx; failed to verify bid tx: %w", err)
-		}
-
-		return partialProposal[:bundleSize], partialProposal[bundleSize:], nil
 	}
 }
 

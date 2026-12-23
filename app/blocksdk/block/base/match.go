@@ -1,8 +1,6 @@
 package base
 
 import (
-	"fmt"
-
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -12,17 +10,6 @@ func DefaultMatchHandler() MatchHandler {
 	return func(_ sdk.Context, _ sdk.Tx) bool {
 		return true
 	}
-}
-
-// VerifyNoMatches returns an error if any of the transactions match the lane.
-func (l *BaseLane) VerifyNoMatches(ctx sdk.Context, txs []sdk.Tx) error {
-	for _, tx := range txs {
-		if l.Match(ctx, tx) {
-			return fmt.Errorf("transaction belongs to lane when it should not")
-		}
-	}
-
-	return nil
 }
 
 // NewMatchHandler returns a match handler that matches transactions

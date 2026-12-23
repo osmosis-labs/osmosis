@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/cosmos/go-bip39"
-	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 
 	tmcfg "github.com/cometbft/cometbft/config"
@@ -183,7 +183,7 @@ func InitCmd(mbm module.BasicManager, defaultNodeHome string) *cobra.Command {
 
 				appState, err := json.MarshalIndent(mbm.DefaultGenesis(cdc), "", " ")
 				if err != nil {
-					return errors.Wrap(err, "Failed to marshall default genesis state")
+					return fmt.Errorf("failed to marshal default genesis state: %w", err)
 				}
 
 				if _, err := os.Stat(genFilePath); err != nil {
@@ -206,7 +206,7 @@ func InitCmd(mbm module.BasicManager, defaultNodeHome string) *cobra.Command {
 				genDoc.Consensus.Validators = nil
 				genDoc.AppState = appState
 				if err = genutil.ExportGenesisFile(&genDoc, genFilePath); err != nil {
-					return errors.Wrap(err, "Failed to export genesis file")
+					return fmt.Errorf("failed to export genesis file: %w", err)
 				}
 
 				toPrint = newPrintInfo(config.Moniker, chainID, nodeID, "", genDoc.AppState)
@@ -216,7 +216,7 @@ func InitCmd(mbm module.BasicManager, defaultNodeHome string) *cobra.Command {
 			tmcfg.WriteConfigFile(filepath.Join(config.RootDir, "config", "config.toml"), config)
 			err = writeConfigToFile(filepath.Join(config.RootDir, "config", "client.toml"), nil)
 			if err != nil {
-				return errors.Wrap(err, "Failed to write client.toml file")
+				return fmt.Errorf("failed to write client.toml file: %w", err)
 			}
 
 			// Create .env file if FlagSetEnv is true
@@ -224,7 +224,7 @@ func InitCmd(mbm module.BasicManager, defaultNodeHome string) *cobra.Command {
 			if createEnv {
 				err = CreateEnvFile(cmd)
 				if err != nil {
-					return errors.Wrapf(err, "Failed to create environment file")
+					return fmt.Errorf("failed to create environment file: %w", err)
 				}
 			}
 			return displayInfo(toPrint)
@@ -301,7 +301,7 @@ func downloadGenesis(config *tmcfg.Config) error {
 	// Create a new GET request
 	req, err := http.NewRequest("GET", genesisURL, nil)
 	if err != nil {
-		return errors.Wrap(err, "failed to create HTTP request for genesis file")
+		return fmt.Errorf("failed to create HTTP request for genesis file: %w", err)
 	}
 
 	// Send the request
@@ -309,25 +309,25 @@ func downloadGenesis(config *tmcfg.Config) error {
 	fmt.Println("If the download is not successful in 30 seconds, we will gracefully continue and the default genesis file will be used")
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.Wrap(err, "failed to download genesis file")
+		return fmt.Errorf("failed to download genesis file: %w", err)
 	}
 	defer resp.Body.Close()
 
 	// Check if the HTTP request was successful
 	if resp.StatusCode != http.StatusOK {
-		return errors.Errorf("failed to download genesis file: HTTP status %d", resp.StatusCode)
+		return fmt.Errorf("failed to download genesis file: HTTP status %d", resp.StatusCode)
 	}
 
 	// Read the response body
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return errors.Wrap(err, "failed to read genesis file response body")
+		return fmt.Errorf("failed to read genesis file response body: %w", err)
 	}
 
 	// Write the body to the destination genesis file
 	err = os.WriteFile(genFilePath, body, 0o644)
 	if err != nil {
-		return errors.Wrap(err, "failed to write genesis file to destination")
+		return fmt.Errorf("failed to write genesis file to destination: %w", err)
 	}
 
 	return nil
