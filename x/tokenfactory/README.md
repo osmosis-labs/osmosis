@@ -23,26 +23,14 @@ Osmosis wraps the upstream `cosmos-sdk` `x/bank` keeper in `app/bankmodule` to a
 The APIs for TrackBeforeSend and BlockBeforeSend are as follows:
 
 ```go
-TrackBeforeSend(ctx sdk.Context, from, to sdk.AccAddress, amount sdk.Coins) 
-BlockBeforeSend(ctx sdk.Context, from, to sdk.AccAddress, amount sdk.Coins) error 
+TrackBeforeSend(ctx context.Context, from, to sdk.AccAddress, amount sdk.Coins) 
+BlockBeforeSend(ctx context.Context, from, to sdk.AccAddress, amount sdk.Coins) error 
 ```
 
 Note that both hooks take the same arguments, but BlockBeforeSend returns and triggers an error, while TrackBeforeSend does not. That is, any error triggered by the BlockBeforeSend hook implementation would cancel the state transition and, consequently, the send itself, while any error omitted from TrackBeforeSend would be gracefully silenced.
 
-TrackBeforeSend and BlockBeforeSend are both triggered before any send action occurs, specifically before we call sendCoins, the internal API for transferring coins.
+Both hooks are triggered before the coins are transferred. `Keeper.SendCoins` in `app/bankmodule` calls `BlockBeforeSend` first and returns its error if it fails, then calls `TrackBeforeSend`, and then calls `SendCoins` on the upstream `BaseKeeper`.
 
-```go
-func (k BaseSendKeeper) SendCoins(ctx sdk.Context, fromAddr sdk.AccAddress, toAddr sdk.AccAddress, amt sdk.Coins) error {
-	// BlockBeforeSend hook should always be called before the TrackBeforeSend hook.
-	err := k.BlockBeforeSend(ctx, fromAddr, toAddr, amt)
-	if err != nil {
-		return err
-	}
-
-	return k.sendCoins(ctx, fromAddr, toAddr, amt)
-}
-
-```
 Note that for Module to Module send, the BlockBeforeSend hooks are not triggered, as we do not want to block module-to-module sends in any case.
 
 See `app/bankmodule/` for the in-tree bank keeper wrapper implementation.
