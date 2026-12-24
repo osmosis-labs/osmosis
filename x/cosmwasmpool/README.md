@@ -442,13 +442,26 @@ osmosisd q wasm params
 code_upload_access:
   address: ""
   addresses:
-  - osmo1cd4nn8yzdrrsfqsmmvaafq8r03xn38qgqt8fzh
-  - osmo1wl59k23zngj34l7d42y9yltask7rjlnxgccawc7ltrknp6n52fps94qsjd
-  - osmo19vxp8vq8qm368dr026qxh8v82satwaf79y235lfv6wmgpwxx8dtskedaku
   - osmo1e0x2hnhhwyek7eq3kcxu2x6pt77wdnwz0lutz9fespdr9utq963qr0y5p5
-  - osmo14n3a65fnqz9jve85l23al6m3pjugf0atvrfqh5
-  - osmo15wna5dwylkuzvljsudyn6zfsd4zl0rkg5ge888mzk4vtnjpp0z5q4e9w58
   - osmo1r02tlyyaqs6tmrfa4jf37t7ewuxr57qp8ghzly
+  - osmo1ae2z8svz9nvklt94mvrskr7kdwy0qrlrsehe6f
+  - osmo1dpaaxgw4859qhew094s87l0he8tfea3lv30jfc
+  - osmo1raa4kyx5ypz75qqk3566c6slx2mw3qzsu6rymw
+  - osmo1559zgk3mxm00qtr0zu2x5n4rh5vw704q4mp2tn
+  - osmo1rxjakgd8yhks2j7hc7pt6a22z3zd64grexpyf7
+  - osmo1988s5h45qwkaqch8km4ceagw2e08vdw28mwk4n
+  - osmo1pm5dt804wuphswfgwkscxvchgezuvjxdlv7x23
+  - osmo173vt7uu92ycn4vtj5fk3n9mw7rrtdd9nhf8m5ump53uxj3q9czss4qc8km
+  - osmo1ezgx7dhm2zag0lplje68j47cx9e8nft44k9f07r7qp7m7uc5u8ysn482ps
+  - osmo1s3jmva59c52a49szypwm990pfp6vua2rndptckeevgn5l2evgq8qccgwxn
+  - osmo1cpjfjp8ax7h54qe09g0zxjxtwpdt546my9a5xg
+  - osmo1805uk7zjne6rkrge955a3e7cg76f3lx72ndzppn9dxeypwgkqlvqt2fzr5
+  - osmo1rwz6xu2nsz9k9cnsnawgz493gqp4kfgk77qvd4
+  - osmo19pmppgpqnjkvjp6mx8q2dpuy382g4hhx4sc4xy
+  - osmo1ny43tlr432nxg2vkfqzsdlledqjdn8ffw4p8dfefm75fat26st5s6x957f
+  - osmo10c4yqddv6w7sphruvhxs5v0es8r9fcj5ed3yx7
+  - osmo1f37v0rdvrred27tlqqcpkrqpzfv6ddr2pz60ll
+  - osmo12zqrwrgp4ntqswk8rn9dcv2ykwqa3ml2tz4utr
   permission: AnyOfAddresses
 instantiate_default_permission: Everybody
 ```
