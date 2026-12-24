@@ -28,7 +28,6 @@ import (
 	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 	poolmanagerqueryproto "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client/queryproto"
 	smartaccounttypes "github.com/osmosis-labs/osmosis/v33/x/smart-account/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 	twapquerytypes "github.com/osmosis-labs/osmosis/v33/x/twap/client/queryproto"
 	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
@@ -134,12 +133,6 @@ func init() {
 
 	// pool-incentives
 	setWhitelistedQuery("/osmosis.poolincentives.v1beta1.Query/GaugeIds", &poolincentivestypes.QueryGaugeIdsResponse{})
-
-	// superfluid
-	setWhitelistedQuery("/osmosis.superfluid.Query/Params", &superfluidtypes.QueryParamsResponse{})
-	setWhitelistedQuery("/osmosis.superfluid.Query/AssetType", &superfluidtypes.AssetTypeResponse{})
-	setWhitelistedQuery("/osmosis.superfluid.Query/AllAssets", &superfluidtypes.AllAssetsResponse{})
-	setWhitelistedQuery("/osmosis.superfluid.Query/AssetMultiplier", &superfluidtypes.AssetMultiplierResponse{})
 
 	// smartaccount
 	setWhitelistedQuery("/osmosis.smartaccount.v1beta1.Query/GetAuthenticator", &smartaccounttypes.GetAuthenticatorResponse{})

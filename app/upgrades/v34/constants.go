@@ -15,11 +15,17 @@ const UpgradeName = "v34"
 // arrays of cosmos-sdk v0.47 and earlier.
 var LegacyMissedBlockBitmapKeyPrefix = []byte{0x10}
 
+// SuperfluidStoreKey is the store key of the removed x/superfluid module. It is spelled out rather
+// than imported so that the upgrade does not depend on the removed module.
+const SuperfluidStoreKey = "superfluid"
+
 var Upgrade = upgrades.Upgrade{
 	UpgradeName:          UpgradeName,
 	CreateUpgradeHandler: CreateUpgradeHandler,
 	StoreUpgrades: store.StoreUpgrades{
-		Added:   []string{},
-		Deleted: []string{},
+		Added: []string{},
+		// v34 no longer mounts this store. Marking it deleted does not erase
+		// the remaining unpool whitelist from disk.
+		Deleted: []string{SuperfluidStoreKey},
 	},
 }

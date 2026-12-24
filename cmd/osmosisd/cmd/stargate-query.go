@@ -32,7 +32,6 @@ import (
 	minttypes "github.com/osmosis-labs/osmosis/v33/x/mint/types"
 	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 	poolmanagerqueryproto "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client/queryproto"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	twapquerytypes "github.com/osmosis-labs/osmosis/v33/x/twap/client/queryproto"
 	txfeestypes "github.com/osmosis-labs/osmosis/v33/x/txfees/types"
 	epochtypes "github.com/osmosis-labs/osmosis/x/epochs/types"
@@ -362,23 +361,6 @@ func GetStructAndFill(queryPath, module, structName string, structArguments ...s
 			return v, nil
 		case ParamRequest:
 			v := &poolincentivestypes.QueryParamsRequest{}
-			return v, nil
-		}
-	case "superfluid":
-		switch structName {
-		case ParamRequest:
-			v := &superfluidtypes.QueryParamsRequest{}
-			return v, nil
-		case "AssetTypeRequest":
-			v := &superfluidtypes.AssetTypeRequest{}
-			v.Denom = structArguments[0]
-			return v, nil
-		case "AllAssetsRequest":
-			v := &superfluidtypes.AllAssetsRequest{}
-			return v, nil
-		case "AssetMultiplierRequest":
-			v := &superfluidtypes.AssetMultiplierRequest{}
-			v.Denom = structArguments[0]
 			return v, nil
 		}
 	case "poolmanager":

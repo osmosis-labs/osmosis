@@ -19,7 +19,6 @@ import (
 	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
 	gammmigration "github.com/osmosis-labs/osmosis/v33/x/gamm/types/migration"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/keepers"
 	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
@@ -104,13 +103,8 @@ func CreateUpgradeHandler(
 			poolLinks = append(poolLinks, clPoolCreationInfo.migrationLink)
 			fullRangeCoinsUsed = fullRangeCoinsUsed.Add(coinsUsed...)
 
-			if assetPair.Superfluid {
-				ctx.Logger().Info(fmt.Sprintf("gammPoolId %d is superfluid enabled, enabling %s as a superfluid asset", assetPair.LinkedClassicPool, clPoolCreationInfo.denom))
-				err := authorizeSuperfluid(ctx, keepers, clPoolCreationInfo.denom)
-				if err != nil {
-					return nil, err
-				}
-			}
+			// N.B.: This upgrade also authorized the new CL pool as a superfluid asset when the linked
+			// balancer pool was superfluid enabled. That step was removed with x/superfluid in v34.
 
 			err = manuallySetTWAPRecords(ctx, keepers, clPoolCreationInfo.id)
 			if err != nil {
@@ -227,15 +221,6 @@ func createCLPoolWithCommunityPoolPosition(ctx sdk.Context, keepers *keepers.App
 		denom:         clPoolDenom,
 		migrationLink: poolLink,
 	}, coinsUsed, nil
-}
-
-// authorizeSuperfluid authorizes superfluid for the provided CL pool.
-func authorizeSuperfluid(ctx sdk.Context, keepers *keepers.AppKeepers, clPoolDenom string) (err error) {
-	superfluidAsset := superfluidtypes.SuperfluidAsset{
-		Denom:     clPoolDenom,
-		AssetType: superfluidtypes.SuperfluidAssetTypeConcentratedShare,
-	}
-	return keepers.SuperfluidKeeper.AddNewSuperfluidAsset(ctx, superfluidAsset)
 }
 
 // manuallySetTWAPRecords manually sets the TWAP records for a CL pool. This prevents a panic when the CL pool is first used.

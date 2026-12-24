@@ -12,7 +12,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/app/keepers"
 	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
 	lockupkeeper "github.com/osmosis-labs/osmosis/v33/x/lockup/keeper"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 func CreateUpgradeHandler(
@@ -51,15 +50,16 @@ func CreateUpgradeHandler(
 			lockupkeeper.BaselineDurations, lockupkeeper.HourDuration,
 		)
 
-		ctx.Logger().Info("Migration for superfluid staking")
-
-		superfluidAsset := superfluidtypes.SuperfluidAsset{
-			Denom:     "gamm/pool/1",
-			AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
-		}
-		if err := keepers.SuperfluidKeeper.AddNewSuperfluidAsset(ctx, superfluidAsset); err != nil {
-			return newVM, err
-		}
+		// N.B.: This is left for historic reasons.
+		// v7 also registered gamm/pool/1 as a superfluid asset. That step was removed with
+		// x/superfluid in v34.
+		// superfluidAsset := superfluidtypes.SuperfluidAsset{
+		// 	Denom:     "gamm/pool/1",
+		// 	AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
+		// }
+		// if err := keepers.SuperfluidKeeper.AddNewSuperfluidAsset(ctx, superfluidAsset); err != nil {
+		// 	return newVM, err
+		// }
 
 		// N.B.: This is left for historic reasons.
 		// After the v7 upgrade, there was no need for this function anymore so it was removed.

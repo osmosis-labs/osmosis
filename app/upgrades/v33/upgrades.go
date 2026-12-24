@@ -29,7 +29,8 @@ import (
 //   - finishes the stale gauges on mainnet and sends their undistributed coins to the community pool
 //     (see pruneStaleGauges),
 //   - raises every validator's commission to MinCommissionRate (see raiseMinCommission),
-//   - exits every remaining superfluid position and deletes all superfluid state (see cleanupSuperfluid),
+//   - exited every remaining superfluid position and deleted all superfluid state (#9854; removed
+//     from this handler with x/superfluid in v34, see below),
 //   - migrates native WBTC held by user accounts and IBC transfer escrows to allBTC on mainnet (see
 //     MigrateWBTCToAllBTC).
 func CreateUpgradeHandler(
@@ -87,21 +88,12 @@ func CreateUpgradeHandler(
 			sdkCtx.Logger().Info("v33 upgrade: minimum commission raised", "min_commission_rate", MinCommissionRate.String(), "validators_modified", raised)
 		}
 
-		// A failure is logged and the cleanup is applied entirely or not at all: superfluid state is
-		// either fully removed or left as it was, never half cleaned.
-		cacheCtx, write = sdkCtx.CacheContext()
-		cleaned, err := cleanupSuperfluid(cacheCtx, keepers)
-		if err != nil {
-			sdkCtx.Logger().Error("v33 upgrade: superfluid cleanup skipped", "error", err)
-		} else {
-			write()
-			sdkCtx.Logger().Info("v33 upgrade: superfluid state removed",
-				"intermediary_accounts_undelegated", cleaned.undelegatedAccounts,
-				"delegations_skipped_missing_validator", cleaned.missingValidators,
-				"burned_uosmo", cleaned.burned.String(),
-				"locks_unlocked", cleaned.unlockedLocks,
-				"store_keys_deleted", cleaned.deletedKeys)
-		}
+		// N.B.: This is left for historic reasons.
+		// The v33 upgrade also exited every remaining superfluid position and deleted all superfluid
+		// state except the unpool whitelist (#9854): it instantly undelegated every intermediary
+		// account delegation and burned the OSMO, force unlocked every superfluid lock and cleared the
+		// superfluid store. That step used the superfluid keeper and was removed with x/superfluid in
+		// v34, which no longer mounts the superfluid store. See the v33.x release for the code.
 
 		cacheCtx, write = sdkCtx.CacheContext()
 		resetLocks, err := resetBlockedRewardReceivers(cacheCtx, keepers)

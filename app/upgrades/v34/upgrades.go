@@ -27,7 +27,7 @@ func CreateUpgradeHandler(
 ) upgradetypes.UpgradeHandler {
 	return func(ctx context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
-		logger := sdkCtx.Logger()
+		logger := sdkCtx.Logger().With("upgrade", plan.Name, "height", plan.Height)
 		logger.Info("v34 upgrade: starting module migrations")
 		toVM := mm.GetVersionMap()
 		for _, name := range slices.Sorted(maps.Keys(toVM)) {
@@ -41,6 +41,7 @@ func CreateUpgradeHandler(
 		start := time.Now()
 		migrations, err := mm.RunMigrations(ctx, configurator, fromVM)
 		if err != nil {
+			logger.Error("v34 upgrade: module migrations failed", "elapsed", time.Since(start).String(), "error", err)
 			return nil, err
 		}
 

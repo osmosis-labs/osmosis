@@ -15,7 +15,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/x/gamm/pool-models/balancer"
 	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
-	sftypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 )
 
 func (s *KeeperTestSuite) TestInitializePool() {
@@ -686,12 +685,6 @@ func (s *KeeperTestSuite) TestGetUserUnbondingPositions() {
 			s.Ctx = s.Ctx.WithBlockTime(defaultBlockTime)
 
 			clPool := s.PrepareConcentratedPoolWithCoinsAndFullRangePosition(defaultFunds[0].Denom, defaultFunds[1].Denom)
-			clLockupDenom := types.GetConcentratedLockupDenomFromPoolId(clPool.GetId())
-			err := s.App.SuperfluidKeeper.AddNewSuperfluidAsset(s.Ctx, sftypes.SuperfluidAsset{
-				Denom:     clLockupDenom,
-				AssetType: sftypes.SuperfluidAssetTypeConcentratedShare,
-			})
-			s.Require().NoError(err)
 
 			// Create 3 locked positions
 			for range 3 {

@@ -161,7 +161,6 @@ import (
 	gammclient "github.com/osmosis-labs/osmosis/v33/x/gamm/client"
 	incentivesclient "github.com/osmosis-labs/osmosis/v33/x/incentives/client"
 	poolmanagerclient "github.com/osmosis-labs/osmosis/v33/x/poolmanager/client"
-	superfluidclient "github.com/osmosis-labs/osmosis/v33/x/superfluid/client"
 	txfeesclient "github.com/osmosis-labs/osmosis/v33/x/txfees/client"
 )
 
@@ -503,9 +502,6 @@ func NewOsmosisApp(
 			"gov": gov.NewAppModuleBasic(
 				[]govclient.ProposalHandler{
 					paramsclient.ProposalHandler,
-					superfluidclient.SetSuperfluidAssetsProposalHandler,
-					superfluidclient.RemoveSuperfluidAssetsProposalHandler,
-					superfluidclient.UpdateUnpoolWhitelistProposalHandler,
 					gammclient.ReplaceMigrationRecordsProposalHandler,
 					gammclient.UpdateMigrationRecordsProposalHandler,
 					gammclient.CreateCLPoolAndLinkToCFMMProposalHandler,
