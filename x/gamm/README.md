@@ -295,10 +295,10 @@ osmosisd tx gamm join-pool --pool-id --max-amounts-in --share-amount-out --from 
 
 ::: details Example
 
-Join `pool 3` with a **maximum** of `.037753 AKT` and the corresponding amount of `OSMO` to get an **exact** share amount of `1.227549469722224220 gamm/pool/3` using `WALLET_NAME` on the osmosis mainnet:
+Join `pool 1` with a **maximum** of `.037753 AKT` and the corresponding amount of `OSMO` to get an **exact** share amount of `1.227549469722224220 gamm/pool/1` using `WALLET_NAME` on the osmosis mainnet:
 
 ```sh
-osmosisd tx gamm join-pool --pool-id 3 --max-amounts-in 37753ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --share-amount-out 1227549469722224220 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm join-pool --pool-id 1 --max-amounts-in 37753ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --share-amount-out 1227549469722224220 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -313,10 +313,10 @@ osmosisd tx gamm exit-pool --pool-id --min-amounts-out --share-amount-in --from 
 
 ::: details Example
 
-Exit `pool 3` with for **exactly** `1.136326462628731195 gamm/pool/3` in order to receive a **minimum** of `.033358 AKT` and the corresponding amount of `OSMO` using `WALLET_NAME` on the osmosis mainnet:
+Exit `pool 1` with for **exactly** `1.136326462628731195 gamm/pool/1` in order to receive a **minimum** of `.033358 AKT` and the corresponding amount of `OSMO` using `WALLET_NAME` on the osmosis mainnet:
 
 ```sh
-osmosisd tx gamm exit-pool --pool-id 3 --min-amounts-out 33358ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --share-amount-in 1136326462628731195 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm exit-pool --pool-id 1 --min-amounts-out 33358ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --share-amount-in 1136326462628731195 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -333,10 +333,10 @@ osmosisd tx gamm join-swap-extern-amount-in [token-in] [share-out-min-amount] --
 
 ::: details Example
 
-Join `pool 3` with **exactly** `.200000 AKT` (and `0 OSMO`) to get a **minimum** of `3.234812471272883046 gamm/pool/3` using `WALLET_NAME` on the osmosis mainnet:
+Join `pool 1` with **exactly** `.200000 AKT` (and `0 OSMO`) to get a **minimum** of `3.234812471272883046 gamm/pool/1` using `WALLET_NAME` on the osmosis mainnet:
 
 ```sh
-osmosisd tx gamm join-swap-extern-amount-in 200000ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 3234812471272883046 --pool-id 3 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm join-swap-extern-amount-in 200000ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 3234812471272883046 --pool-id 1 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -353,10 +353,10 @@ osmosisd tx gamm exit-swap-extern-amount-out [token-out] [share-in-max-amount] -
 
 ::: details Example
 
-Exit `pool 3` by removing a **maximum** of `3.408979387886193586 gamm/pool/3` and swap the `OSMO` portion of the LP share to receive 100% AKT in the **exact** amount of `0.199430 AKT`:
+Exit `pool 1` by removing a **maximum** of `3.408979387886193586 gamm/pool/1` and swap the `OSMO` portion of the LP share to receive 100% AKT in the **exact** amount of `0.199430 AKT`:
 
 ```sh
-osmosisd tx gamm exit-swap-extern-amount-out 199430ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 3408979387886193586 --pool-id 3 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm exit-swap-extern-amount-out 199430ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 3408979387886193586 --pool-id 1 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -371,10 +371,10 @@ osmosisd tx gamm join-swap-share-amount-out [token-in-denom] [share-out-amount] 
 
 ::: details Example
 
-Swap a **maximum** of `0.312466 OSMO` for the corresponding amount of `AKT`, then join `pool 3` and receive **exactly** `1.4481270389710236872 gamm/pool/3`:
+Swap a **maximum** of `0.312466 OSMO` for the corresponding amount of `AKT`, then join `pool 1` and receive **exactly** `1.4481270389710236872 gamm/pool/1`:
 
 ```sh
-osmosisd tx gamm join-swap-share-amount-out uosmo 14481270389710236872 312466 --pool-id 3 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm join-swap-share-amount-out uosmo 14481270389710236872 312466 --pool-id 1 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -389,10 +389,10 @@ osmosisd tx gamm exit-swap-share-amount-in [token-out-denom] [share-in-amount] [
 
 ::: details Example
 
-Exit `pool 3` by removing **exactly** `14.563185400026723131 gamm/pool/3` and swap the `AKT` portion of the LP share to receive 100% OSMO in the **minimum** amount of `.298548 OSMO`:
+Exit `pool 1` by removing **exactly** `14.563185400026723131 gamm/pool/1` and swap the `AKT` portion of the LP share to receive 100% OSMO in the **minimum** amount of `.298548 OSMO`:
 
 ```sh
-osmosisd tx gamm exit-swap-share-amount-in uosmo 14563185400026723131 298548 --pool-id 3 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm exit-swap-share-amount-in uosmo 14563185400026723131 298548 --pool-id 1 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -407,10 +407,10 @@ osmosisd tx gamm swap-exact-amount-in [token-in] [token-out-min-amount] --pool-i
 
 ::: details Example
 
-Swap **exactly** `.407239 AKT` through `pool 3` into a **minimum** of `.140530 OSMO` using `WALLET_NAME` on the osmosis mainnet:
+Swap **exactly** `.407239 AKT` through `pool 1` into a **minimum** of `.140530 OSMO` using `WALLET_NAME` on the osmosis mainnet:
 
 ```sh
-osmosisd tx gamm swap-exact-amount-in 407239ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 140530 --swap-route-pool-ids 3 --swap-route-denoms uosmo --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm swap-exact-amount-in 407239ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 140530 --swap-route-pool-ids 1 --swap-route-denoms uosmo --from WALLET_NAME --chain-id osmosis-1
 ```
 
 :::
@@ -425,10 +425,10 @@ osmosisd tx gamm swap-exact-amount-out [token-out] [token-out-max-amount] --swap
 
 ::: details Example
 
-Swap a **maximum** of `.407239 AKT` through `pool 3` into **exactly** `.140530 OSMO` using `WALLET_NAME` on the osmosis mainnet:
+Swap a **maximum** of `.407239 AKT` through `pool 1` into **exactly** `.140530 OSMO` using `WALLET_NAME` on the osmosis mainnet:
 
 ```sh
-osmosisd tx gamm swap-exact-amount-out 140530uosmo 407239 --swap-route-pool-ids 3 --swap-route-denoms ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --from WALLET_NAME --chain-id osmosis-1
+osmosisd tx gamm swap-exact-amount-out 140530uosmo 407239 --swap-route-pool-ids 1 --swap-route-denoms ibc/1480B8FD20AD5FCAE81EA87584D269547DD4D436843C1D20F15E00EB64743EF4 --from WALLET_NAME --chain-id osmosis-1
 ```
 
 [comment]: <> (Other resources Creating a liquidity bootstrapping pool and Creating a pool with a pool file)
