@@ -6,7 +6,7 @@ require (
 	cosmossdk.io/log v1.6.1
 	cosmossdk.io/math v1.5.3
 	cosmossdk.io/store v1.1.1
-	github.com/CosmWasm/wasmvm/v2 v2.2.11
+	github.com/CosmWasm/wasmvm/v2 v2.3.7
 	github.com/cometbft/cometbft v0.38.27
 	github.com/cosmos/cosmos-db v1.1.1
 	github.com/cosmos/cosmos-sdk v0.50.15
