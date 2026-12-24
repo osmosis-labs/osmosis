@@ -21,7 +21,7 @@ Arithmetic TWAP tends to overweight higher prices relative to lower ones.
 Therefore, we also support a geometric mean TWAP.
 
 The core functionality stays similar to the arithmetic mean TWAP. However, instead of computing the geometric mean TWAP naively as
-a [weighted geometric mean](https://en.wikipedia.org//wiki/Weighted_geometric_mean), we use the following property:
+a [weighted geometric mean](https://en.wikipedia.org/wiki/Weighted_geometric_mean), we use the following property:
 
 
 $$GeometricMean(P) = 2^{ArithmeticMean(log_{2}{P})}$$
