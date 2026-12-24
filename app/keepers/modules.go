@@ -38,7 +38,6 @@ import (
 
 	"github.com/osmosis-labs/osmosis/v33/x/auction"
 
-	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
 	clclient "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/client"
 	concentratedliquidity "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/clmodule"
 	cwpoolclient "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/client"

@@ -50,7 +50,6 @@ func NewMEVLane(
 	handler := NewProposalHandler(baseLane, factory)
 	baseLane.WithOptions(
 		base.WithPrepareLaneHandler(handler.PrepareLaneHandler()),
-		base.WithProcessLaneHandler(handler.ProcessLaneHandler()),
 	)
 
 	return &MEVLane{

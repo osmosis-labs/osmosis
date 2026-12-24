@@ -14,24 +14,6 @@ type BankKeeper struct {
 	mock.Mock
 }
 
-// GetBalance provides a mock function with given fields: ctx, addr, denom
-func (_m *BankKeeper) GetBalance(ctx context.Context, addr types.AccAddress, denom string) types.Coin {
-	ret := _m.Called(ctx, addr, denom)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBalance")
-	}
-
-	var r0 types.Coin
-	if rf, ok := ret.Get(0).(func(context.Context, types.AccAddress, string) types.Coin); ok {
-		r0 = rf(ctx, addr, denom)
-	} else {
-		r0 = ret.Get(0).(types.Coin)
-	}
-
-	return r0
-}
-
 // SendCoins provides a mock function with given fields: ctx, fromAddr, toAddr, amt
 func (_m *BankKeeper) SendCoins(ctx context.Context, fromAddr types.AccAddress, toAddr types.AccAddress, amt types.Coins) error {
 	ret := _m.Called(ctx, fromAddr, toAddr, amt)

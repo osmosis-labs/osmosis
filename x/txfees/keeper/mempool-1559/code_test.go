@@ -2,12 +2,13 @@ package mempool1559
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"cosmossdk.io/log"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"gotest.tools/assert"
+	"gotest.tools/v3/assert"
 
 	osmomath "github.com/osmosis-labs/osmosis/osmomath"
 	"github.com/osmosis-labs/osmosis/osmoutils/noapptest"
@@ -84,7 +85,7 @@ func TestUpdateBaseFeeNonPositiveTargetGas(t *testing.T) {
 
 func TestPersistAndLoad(t *testing.T) {
 	baseEipState := CurEipState.Clone()
-	baseEipState.BackupFilePath = os.TempDir() + "/eip1559_test.json"
+	baseEipState.BackupFilePath = filepath.Join(t.TempDir(), "eip1559_test.json")
 
 	// CurBaseFee lower than MinBaseFee should be set to MinBaseFee
 	eip := baseEipState.Clone()

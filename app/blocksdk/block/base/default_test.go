@@ -12,7 +12,6 @@ import (
 
 	signer_extraction "github.com/osmosis-labs/osmosis/v33/app/blocksdk/adapters/signer_extraction_adapter"
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/base"
-	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/utils"
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/testutils"
 )
 
@@ -221,11 +220,10 @@ func TestDefaultMempool_ContainsWithRedecodedTransactions(t *testing.T) {
 	require.NoError(t, err)
 
 	// Encode and decode to create a new object with same content
-	encodedTxs, err := utils.GetEncodedTxs(txConfig.TxEncoder(), []sdk.Tx{originalTx})
+	encodedTx, err := txConfig.TxEncoder()(originalTx)
 	require.NoError(t, err)
-	decodedTxs, err := utils.GetDecodedTxs(txConfig.TxDecoder(), encodedTxs)
+	redecodedTx, err := txConfig.TxDecoder()(encodedTx)
 	require.NoError(t, err)
-	redecodedTx := decodedTxs[0]
 
 	// Verify they are different objects but same content
 	require.False(t, originalTx == redecodedTx, "Should be different objects")

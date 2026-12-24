@@ -16,7 +16,6 @@ services:
       - ./scripts/uwethUusdcStablePool.json:/osmosis/uwethUusdcStablePool.json
       - ./scripts/nativeDenomThreeAssetPool.json:/osmosis/nativeDenomThreeAssetPool.json
       - ./scripts/setup.sh:/osmosis/setup.sh
-      - ../cl-genesis-positions:/osmosis/cl-genesis-positions
       - $HOME/.osmosisd-local/:/osmosis/.osmosisd/
     entrypoint:
       - /osmosis/setup.sh

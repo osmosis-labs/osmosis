@@ -1,15 +1,12 @@
 package base
 
 import (
-	"fmt"
-
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/blocksdk/block/proposals"
 )
 
-// DefaultProposalHandler returns a default implementation of the PrepareLaneHandler and
-// ProcessLaneHandler.
+// DefaultProposalHandler returns a default implementation of the PrepareLaneHandler.
 type DefaultProposalHandler struct {
 	lane *BaseLane
 }
@@ -144,49 +141,5 @@ func (h *DefaultProposalHandler) PrepareLaneHandler() PrepareLaneHandler {
 		}
 
 		return txsToInclude, txsToRemove, nil
-	}
-}
-
-// DefaultProcessLaneHandler returns a default implementation of the ProcessLaneHandler. It verifies
-// the following invariants:
-//  1. Transactions belonging to the lane must be contiguous from the beginning of the partial proposal.
-//  2. Transactions that do not belong to the lane must be contiguous from the end of the partial proposal.
-//  3. Transactions must be ordered respecting the priority defined by the lane (e.g. gas price).
-//  4. Transactions must be valid according to the verification logic of the lane.
-func (h *DefaultProposalHandler) ProcessLaneHandler() ProcessLaneHandler {
-	return func(ctx sdk.Context, partialProposal []sdk.Tx) ([]sdk.Tx, []sdk.Tx, error) {
-		if len(partialProposal) == 0 {
-			return nil, nil, nil
-		}
-
-		for index, tx := range partialProposal {
-			if !h.lane.Match(ctx, tx) {
-				// If the transaction does not belong to this lane, we return the remaining transactions
-				// iff there are no matches in the remaining transactions after this index.
-				if index+1 < len(partialProposal) {
-					if err := h.lane.VerifyNoMatches(ctx, partialProposal[index+1:]); err != nil {
-						return nil, nil, fmt.Errorf("failed to verify no matches: %w", err)
-					}
-				}
-
-				return partialProposal[:index], partialProposal[index:], nil
-			}
-
-			// If the transactions do not respect the priority defined by the mempool, we consider the proposal
-			// to be invalid
-			if index > 0 {
-				if v, err := h.lane.Compare(ctx, partialProposal[index-1], tx); v == -1 || err != nil {
-					return nil, nil, fmt.Errorf("transaction at index %d has a higher priority than %d", index, index-1)
-				}
-			}
-
-			if err := h.lane.VerifyTx(ctx, tx, false); err != nil {
-				return nil, nil, fmt.Errorf("failed to verify tx: %w", err)
-			}
-		}
-
-		// This means we have processed all transactions in the partial proposal i.e.
-		// all of the transactions belong to this lane. There are no remaining transactions.
-		return partialProposal, nil, nil
 	}
 }

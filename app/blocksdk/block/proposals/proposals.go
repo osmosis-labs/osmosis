@@ -3,7 +3,6 @@ package proposals
 import (
 	"cosmossdk.io/log"
 	"cosmossdk.io/math"
-	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
 type (
@@ -33,12 +32,6 @@ type (
 		Info ProposalInfo
 	}
 )
-
-// NewProposalWithContext returns a new empty proposal.
-func NewProposalWithContext(ctx sdk.Context, logger log.Logger) Proposal {
-	maxBlockSize, maxGasLimit := GetBlockLimits(ctx)
-	return NewProposal(logger, maxBlockSize, maxGasLimit)
-}
 
 // NewProposal returns a new empty proposal. Any transactions added to the proposal
 // will be subject to the given max block size and max gas limit.

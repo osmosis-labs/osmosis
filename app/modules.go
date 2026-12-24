@@ -74,7 +74,6 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/app/bankoffset"
 	"github.com/osmosis-labs/osmosis/v33/app/distrmodule"
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
-	_ "github.com/osmosis-labs/osmosis/v33/client/docs/statik"
 	"github.com/osmosis-labs/osmosis/v33/simulation/simtypes"
 	concentratedliquidity "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/clmodule"
 	concentratedliquiditytypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"

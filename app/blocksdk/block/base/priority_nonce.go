@@ -15,7 +15,6 @@ package base
 import (
 	"context"
 	"fmt"
-	"math"
 
 	"github.com/huandu/skiplist"
 
@@ -44,14 +43,6 @@ type (
 	PriorityNonceMempoolConfig[C comparable] struct {
 		// TxPriority defines the transaction priority and comparator.
 		TxPriority TxPriority[C]
-
-		// OnRead is a callback to be called when a tx is read from the mempool.
-		OnRead func(tx sdk.Tx)
-
-		// TxReplacement is a callback to be called when duplicated transaction nonce
-		// detected during mempool insert. An application can define a transaction
-		// replacement rule based on tx priority or certain transaction fields.
-		TxReplacement func(op, np C, oTx, nTx sdk.Tx) bool
 
 		// MaxTx sets the maximum number of transactions allowed in the mempool with
 		// the semantics:
@@ -121,26 +112,6 @@ type (
 	}
 )
 
-// NewDefaultTxPriority returns a TxPriority comparator using ctx.Priority as
-// the defining transaction priority.
-func NewDefaultTxPriority() TxPriority[int64] {
-	return TxPriority[int64]{
-		GetTxPriority: func(goCtx context.Context, _ sdk.Tx) int64 {
-			return sdk.UnwrapSDKContext(goCtx).Priority()
-		},
-		Compare: func(a, b int64) int {
-			return skiplist.Int64.Compare(a, b)
-		},
-		MinValue: math.MinInt64,
-	}
-}
-
-func DefaultPriorityNonceMempoolConfig() PriorityNonceMempoolConfig[int64] {
-	return PriorityNonceMempoolConfig[int64]{
-		TxPriority: NewDefaultTxPriority(),
-	}
-}
-
 // skiplistComparable is a comparator for txKeys that first compares priority,
 // then weight, then sender, then nonce, uniquely identifying a transaction.
 //
@@ -188,11 +159,6 @@ func NewPriorityMempool[C comparable](cfg PriorityNonceMempoolConfig[C], extract
 	}
 
 	return mp
-}
-
-// DefaultPriorityMempool returns a priorityNonceMempool with no options.
-func DefaultPriorityMempool(extractor signer_extraction.DefaultAdapter) *PriorityNonceMempool[int64] {
-	return NewPriorityMempool(DefaultPriorityNonceMempoolConfig(), extractor)
 }
 
 // Insert attempts to insert a Tx into the app-side mempool in O(log n) time,
@@ -244,19 +210,6 @@ func (mp *PriorityNonceMempool[C]) Insert(ctx context.Context, tx sdk.Tx) error 
 	// changes.
 	sk := txMeta[C]{nonce: nonce, sender: sender}
 	if oldScore, txExists := mp.scores[sk]; txExists {
-		if mp.cfg.TxReplacement != nil {
-			oldTx := mustTx(senderIndex.Get(key).Value)
-			if !mp.cfg.TxReplacement(oldScore.priority, priority, oldTx, tx) {
-				return fmt.Errorf(
-					"tx doesn't fit the replacement rule, oldPriority: %v, newPriority: %v, oldTx: %v, newTx: %v",
-					oldScore.priority,
-					priority,
-					oldTx,
-					tx,
-				)
-			}
-		}
-
 		mp.priorityIndex.Remove(txMeta[C]{
 			nonce:    nonce,
 			sender:   sender,

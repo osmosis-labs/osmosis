@@ -44,8 +44,6 @@ func (app *OsmosisApp) BlockedAddrs() map[string]bool {
 		"0x19aa5fe80d33a56d56c78e82ea5e50e5d80b4dff",
 		"0xe7aa314c77f4233c18c6cc84384a9247c0cf367b",
 		"0x308ed4b7b49797e1a98d3818bff6fe5385410370",
-		"0x2f389ce8bd8ff92de3402ffce4691d17fc4f6535",
-		"0x19aa5fe80d33a56d56c78e82ea5e50e5d80b4dff",
 		"0x67d40EE1A85bf4a4Bb7Ffae16De985e8427B6b45",
 		"0x6f1ca141a28907f78ebaa64fb83a9088b02a8352",
 		"0x6acdfba02d390b97ac2b2d42a63e85293bcc160e",

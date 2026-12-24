@@ -11,8 +11,6 @@ const (
 	StoreKey = ModuleName
 
 	RouterKey = ModuleName
-
-	QuerierRoute = ModuleName
 )
 
 var (
