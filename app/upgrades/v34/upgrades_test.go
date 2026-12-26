@@ -16,12 +16,14 @@ import (
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/address"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/slashing"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
 	v34 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v34"
+	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
 
 const v34UpgradeHeight = int64(10)
@@ -224,4 +226,65 @@ func (s *UpgradeTestSuite) TestSlashingBeginBlockerAfterUpgrade() {
 	s.Require().NoError(err)
 	s.Require().Equal(stakingtypes.Bonded, val.GetStatus())
 	s.Require().False(val.IsJailed())
+}
+
+// setLegacyTokenFactoryModuleAccount stores the x/tokenfactory module account as on mainnet: with
+// account number 0, while the by-number index serves the user account that number belongs to. The
+// account is written straight to the store, as the keeper refuses a number that is already taken.
+func (s *UpgradeTestSuite) setLegacyTokenFactoryModuleAccount() {
+	ak := s.App.AccountKeeper
+	moduleAcc := ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName)
+	ak.RemoveAccount(s.Ctx, moduleAcc)
+	s.Require().NoError(moduleAcc.SetAccountNumber(0))
+	bz, err := s.App.AppCodec().MarshalInterface(moduleAcc)
+	s.Require().NoError(err)
+	key := append(append([]byte(nil), authtypes.AddressStoreKeyPrefix...), moduleAcc.GetAddress()...)
+	s.Ctx.KVStore(s.App.AppKeepers.GetKey(authtypes.StoreKey)).Set(key, bz)
+	s.Require().Zero(ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName).GetAccountNumber())
+}
+
+// TestTokenFactoryModuleAccountRenumbered checks that the upgrade moves the x/tokenfactory module
+// account off the account number it shares with a user account, and that afterwards the by-number
+// index serves both accounts.
+func (s *UpgradeTestSuite) TestTokenFactoryModuleAccountRenumbered() {
+	ak := s.App.AccountKeeper
+	s.setLegacyTokenFactoryModuleAccount()
+	moduleAccBefore := ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName)
+	userAddr, err := ak.Accounts.Indexes.Number.MatchExact(s.Ctx, 0)
+	s.Require().NoError(err)
+	s.Require().NotEqual(moduleAccBefore.GetAddress(), userAddr)
+	userAccBefore := ak.GetAccount(s.Ctx, userAddr)
+	wantNumber, err := ak.AccountNumber.Peek(s.Ctx)
+	s.Require().NoError(err)
+
+	s.runUpgrade()
+
+	moduleAcc := ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName)
+	s.Require().Equal(wantNumber, moduleAcc.GetAccountNumber())
+	s.Require().Equal(moduleAccBefore.GetAddress(), moduleAcc.GetAddress())
+	s.Require().Equal(moduleAccBefore.GetPermissions(), moduleAcc.GetPermissions())
+	indexed, err := ak.Accounts.Indexes.Number.MatchExact(s.Ctx, wantNumber)
+	s.Require().NoError(err)
+	s.Require().Equal(moduleAcc.GetAddress(), indexed)
+
+	s.Require().Equal(userAccBefore, ak.GetAccount(s.Ctx, userAddr))
+	indexed, err = ak.Accounts.Indexes.Number.MatchExact(s.Ctx, 0)
+	s.Require().NoError(err)
+	s.Require().Equal(userAddr, indexed)
+}
+
+// TestTokenFactoryModuleAccountKept checks that the upgrade keeps the number of an x/tokenfactory
+// module account that does not share it, as on chains started after the creation was fixed.
+func (s *UpgradeTestSuite) TestTokenFactoryModuleAccountKept() {
+	ak := s.App.AccountKeeper
+	before := ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName)
+	nextNumber, err := ak.AccountNumber.Peek(s.Ctx)
+	s.Require().NoError(err)
+
+	s.runUpgrade()
+
+	s.Require().Equal(before, ak.GetModuleAccount(s.Ctx, tokenfactorytypes.ModuleName))
+	nextNumberAfter, err := ak.AccountNumber.Peek(s.Ctx)
+	s.Require().NoError(err)
+	s.Require().Equal(nextNumber, nextNumberAfter)
 }
