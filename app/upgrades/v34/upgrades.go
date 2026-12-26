@@ -18,7 +18,9 @@ import (
 
 // CreateUpgradeHandler returns the v34 upgrade handler, the first to run on upstream cosmos-sdk
 // instead of the osmosis-labs fork. After the module migrations it resets the x/slashing liveness
-// tracking, whose state layout differs between the fork and upstream (see resetSlashingLiveness).
+// tracking, whose state layout differs between the fork and upstream (see resetSlashingLiveness),
+// and gives the x/tokenfactory module account its own account number (see
+// renumberTokenFactoryModuleAccount).
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
@@ -60,6 +62,12 @@ func CreateUpgradeHandler(
 			"bitmap_keys_deleted", reset.deletedBitmapKeys,
 			"legacy_bitmap_keys_deleted", reset.deletedLegacyBitmapKeys,
 			"signing_infos_reset", reset.signingInfos)
+
+		renumbered, err := renumberTokenFactoryModuleAccount(sdkCtx, keepers.AccountKeeper)
+		if err != nil {
+			return nil, fmt.Errorf("v34 upgrade: renumbering the tokenfactory module account: %w", err)
+		}
+		logger.Info("v34 upgrade: tokenfactory module account number checked", "renumbered", renumbered)
 
 		return migrations, nil
 	}
