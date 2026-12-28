@@ -14,7 +14,7 @@ require (
 	github.com/cosmos/iavl v1.2.8
 	github.com/cosmos/ibc-go/v8 v8.8.0
 	github.com/osmosis-labs/osmosis/osmomath v0.0.20
-	github.com/spf13/cast v1.10.0
+	github.com/spf13/cast v1.11.0
 	github.com/spf13/cobra v1.10.1
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
