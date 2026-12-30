@@ -1,7 +1,7 @@
-// Command wbtc-holder-scan lists every holder of native WBTC on an Osmosis node's state, read
-// directly from the node's application database. It exists because the bank denom index on
-// osmosis-1 is incomplete (it was never backfilled, see #6923), so the DenomOwners query and the
-// v33 upgrade's index-based holder list both miss accounts.
+// Command wbtc-holder-scan lists every holder of a native or IBC denom on an Osmosis node's state,
+// read directly from the node's application database. It exists because the bank denom index on
+// osmosis-1 is incomplete (it was never backfilled, see #6923), so the DenomOwners query and
+// index-based holder lists both miss accounts.
 //
 // The command only reads state. Run it against a STOPPED node, or better, a copy of one: opening
 // the application database and wasm cache takes their locks.
@@ -68,8 +68,8 @@ func run() error {
 	chainID := flag.String("chain-id", "osmosis-1", "chain ID set on the read context")
 	cfg := Config{}
 	flag.StringVar(&cfg.Denom, "denom", defaultDenom, "denom to scan")
-	flag.StringVar(&cfg.Issuer, "issuer", defaultIssuer, "WBTC controller contract (merchants and custodian)")
-	flag.StringVar(&cfg.Transmuter, "transmuter", defaultTransmuter, "allBTC alloy transmuter contract")
+	flag.StringVar(&cfg.Issuer, "issuer", defaultIssuer, "controller contract (merchants and custodian); pass \"\" to skip (e.g. for IBC vouchers like Noble USDC)")
+	flag.StringVar(&cfg.Transmuter, "transmuter", defaultTransmuter, "alloy transmuter contract")
 	flag.Parse()
 	if *home == "" {
 		return errors.New("--home is required")

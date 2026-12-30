@@ -101,6 +101,39 @@ func (s *ScanTestSuite) userWithPubKey() sdk.AccAddress {
 	return addr
 }
 
+func (s *ScanTestSuite) TestScanEmptyIssuerSkipsControllerQuery() {
+	const (
+		usdcDenom      = "ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4"
+		usdcTransmuter = "osmo147h5x9pcj7lm0cttlaefx6sqq5vdfnmwfcqxkmjd7exqm9gc7grqhr75m0"
+	)
+	user := s.userWithPubKey()
+	transmuterAddr := sdk.MustAccAddressFromBech32(usdcTransmuter)
+	s.FundAcc(user, sdk.NewCoins(sdk.NewInt64Coin(usdcDenom, 2_500)))
+	s.FundAcc(transmuterAddr, sdk.NewCoins(sdk.NewInt64Coin(usdcDenom, 10_000)))
+
+	r, err := Scan(s.Ctx, &s.App.AppKeepers, Config{
+		Denom:      usdcDenom,
+		Issuer:     "",
+		Transmuter: usdcTransmuter,
+	}, io.Discard)
+	s.Require().NoError(err)
+	s.Require().True(r.SupplyMatches)
+	s.Require().Empty(r.Merchants)
+	s.Require().Empty(r.Custodian)
+	s.Require().Equal(2, r.Holders)
+	s.Require().Equal(1, r.WouldMigrate.Accounts)
+	s.Require().Equal(osmomath.NewInt(2_500), r.WouldMigrate.Amount)
+
+	byAddr := map[string]Holder{}
+	for _, h := range r.holders {
+		byAddr[h.Address] = h
+	}
+	s.Require().Equal("user_pubkey", byAddr[user.String()].Category)
+	s.Require().True(byAddr[user.String()].WouldMigrate)
+	s.Require().Equal("allbtc_transmuter", byAddr[usdcTransmuter].Category)
+	s.Require().False(byAddr[usdcTransmuter].WouldMigrate)
+}
+
 func (s *ScanTestSuite) TestCategoryClassifiesCLPool() {
 	h := Holder{AccountType: "*types.BaseAccount", Tags: []string{"cl_pool:123"}}
 	s.Require().Equal("cl_pool", category(h))
