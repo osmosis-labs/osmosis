@@ -9,12 +9,13 @@ import (
 // CollectHolders exposes collectHolders so tests can check which holders the migration visits.
 var CollectHolders = collectHolders
 
-// ParseAddresses, MainnetNobleUSDCMigration, and the Noble USDC lists expose internal helpers for tests.
+// ParseAddresses, MainnetNobleUSDCMigration, MainnetNobleUSDCPoolMigration, and the Noble USDC lists expose internal helpers for tests.
 var (
-	ParseAddresses              = parseAddresses
-	MainnetNobleUSDCMigration   = mainnetNobleUSDCMigration
-	NobleUSDCUnindexedHolders   = nobleUSDCUnindexedHolders
-	NobleUSDCNeverSignedHolders = nobleUSDCNeverSignedHolders
+	ParseAddresses                = parseAddresses
+	MainnetNobleUSDCMigration     = mainnetNobleUSDCMigration
+	MainnetNobleUSDCPoolMigration = mainnetNobleUSDCPoolMigration
+	NobleUSDCUnindexedHolders     = nobleUSDCUnindexedHolders
+	NobleUSDCNeverSignedHolders   = nobleUSDCNeverSignedHolders
 )
 
 // SetNobleUSDCMigrationBuilderForTest overrides the mainnet Noble USDC migration builder and returns
