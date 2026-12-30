@@ -323,6 +323,7 @@ func NewOsmosisApp(
 		wasmConfig,
 		wasmOpts,
 		app.BlockedAddrs(),
+		RemovedModuleAccounts,
 		ibcWasmConfig,
 	)
 

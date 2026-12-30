@@ -26,6 +26,8 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/app/apptesting"
 	"github.com/osmosis-labs/osmosis/v33/app/keepers"
 	v34 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v34"
+	incentives "github.com/osmosis-labs/osmosis/v33/x/incentives/types"
+	lockup "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 )
 
 const v34UpgradeHeight = int64(10)
@@ -48,6 +50,10 @@ func (s *UpgradeTestSuite) SetupTest() {
 }
 
 func (s *UpgradeTestSuite) runUpgrade() {
+	s.Require().NoError(s.tryUpgrade())
+}
+
+func (s *UpgradeTestSuite) tryUpgrade() error {
 	s.Ctx = s.Ctx.WithBlockHeight(v34UpgradeHeight - 1)
 	plan := upgradetypes.Plan{Name: v34.UpgradeName, Height: v34UpgradeHeight}
 	s.Require().NoError(s.App.UpgradeKeeper.ScheduleUpgrade(s.Ctx, plan))
@@ -55,10 +61,8 @@ func (s *UpgradeTestSuite) runUpgrade() {
 	s.Require().NoError(err)
 
 	s.Ctx = s.Ctx.WithHeaderInfo(header.Info{Height: v34UpgradeHeight, Time: s.Ctx.BlockTime().Add(time.Second)}).WithBlockHeight(v34UpgradeHeight)
-	s.Require().NotPanics(func() {
-		_, err := s.preModule.PreBlock(s.Ctx)
-		s.Require().NoError(err)
-	})
+	_, err = s.preModule.PreBlock(s.Ctx)
+	return err
 }
 
 func (s *UpgradeTestSuite) slashingStore() storetypes.KVStore {
@@ -290,4 +294,89 @@ func (s *UpgradeTestSuite) storeSuperfluidVersion() module.VersionMap {
 	vm[v34.SuperfluidStoreKey] = 1
 	s.Require().NoError(s.App.UpgradeKeeper.SetModuleVersionMap(s.Ctx, vm))
 	return vm
+}
+
+func (s *UpgradeTestSuite) seedSyntheticLock(denom string, unlocking bool) {
+	coins := sdk.NewCoins(sdk.NewInt64Coin("gamm/pool/1", 100))
+	s.FundAcc(s.TestAccs[0], coins)
+	duration := 14 * 24 * time.Hour
+	lock, err := s.App.LockupKeeper.CreateLock(s.Ctx, s.TestAccs[0], coins, duration)
+	s.Require().NoError(err)
+	s.Require().NoError(s.App.LockupKeeper.CreateSyntheticLockup(s.Ctx, lock.ID, denom, duration, unlocking))
+}
+
+func (s *UpgradeTestSuite) TestUnlockingSyntheticLockAllowsUpgrade() {
+	s.storeSuperfluidVersion()
+	s.seedSyntheticLock("gamm/pool/1/superunbonding/validator", true)
+	s.runUpgrade()
+}
+
+func (s *UpgradeTestSuite) TestBondedSyntheticLockStopsUpgrade() {
+	s.storeSuperfluidVersion()
+	s.seedSyntheticLock("gamm/pool/1/superbonding/validator", false)
+	s.Require().ErrorContains(s.tryUpgrade(), "bonded synthetic lock")
+	done, err := s.App.UpgradeKeeper.GetDoneHeight(s.Ctx, v34.UpgradeName)
+	s.Require().NoError(err)
+	s.Require().Zero(done)
+}
+
+// Seed legacy gauges directly because v34 rejects their creation.
+func (s *UpgradeTestSuite) legacyGauge(denom string, perpetual bool, start time.Time, deposits, paid sdk.Coins) incentives.Gauge {
+	k := s.App.IncentivesKeeper
+	id := k.GetLastGaugeID(s.Ctx) + 1
+	target := lockup.QueryCondition{LockQueryType: lockup.ByDuration, Denom: denom, Duration: time.Hour}
+	g := incentives.NewGauge(id, perpetual, target, deposits, start, 1, 0, paid)
+	s.Require().NoError(k.SetGaugeWithRefKey(s.Ctx, &g))
+	k.SetLastGaugeID(s.Ctx, id)
+	return g
+}
+
+func (s *UpgradeTestSuite) TestSweepPerpetualSyntheticGauges() {
+	s.storeSuperfluidVersion()
+	k := s.App.IncentivesKeeper
+	now := s.Ctx.BlockTime()
+	deposits := sdk.NewCoins(sdk.NewInt64Coin("uosmo", 100))
+	paid := sdk.NewCoins(sdk.NewInt64Coin("uosmo", 40))
+	other := sdk.NewCoins(sdk.NewInt64Coin("uatom", 7))
+	const denom = "gamm/pool/1/superbonding/validator"
+	active := s.legacyGauge(denom, true, now, deposits, paid)
+	upcoming := s.legacyGauge("gamm/pool/1/superunbonding/validator", true, now.Add(time.Hour), other, nil)
+	native := s.legacyGauge("gamm/pool/1", true, now, deposits, nil)
+	finite := s.legacyGauge(denom, false, now, deposits, nil)
+	expected := deposits.Sub(paid...).Add(other...)
+	s.FundModuleAcc(incentives.ModuleName, expected.Add(deposits...).Add(deposits...))
+	before, err := s.App.DistrKeeper.FeePool.Get(s.Ctx)
+	s.Require().NoError(err)
+	s.runUpgrade()
+	s.Require().Equal(deposits.Add(deposits...), k.GetModuleToDistributeCoins(s.Ctx))
+	after, err := s.App.DistrKeeper.FeePool.Get(s.Ctx)
+	s.Require().NoError(err)
+	s.Require().Equal(before.CommunityPool.Add(sdk.NewDecCoinsFromCoins(expected...)...), after.CommunityPool)
+	for _, g := range []incentives.Gauge{active, upcoming, native, finite} {
+		stored, err := k.GetGaugeByID(s.Ctx, g.Id)
+		s.Require().NoError(err)
+		s.Require().Equal(g.Coins, stored.Coins)
+		if g.Id == active.Id || g.Id == upcoming.Id {
+			s.Require().Equal(g.Coins, stored.DistributedCoins)
+		} else {
+			s.Require().Empty(stored.DistributedCoins)
+		}
+	}
+	again, err := k.SweepPerpetualSyntheticGauges(s.Ctx)
+	s.Require().NoError(err)
+	s.Require().Empty(again)
+	s.FundAcc(s.TestAccs[0], deposits)
+	_, err = k.CreateGauge(s.Ctx, true, s.TestAccs[0], deposits, active.DistributeTo, now, 1, 0)
+	s.Require().ErrorContains(err, "cannot create a perpetual synthetic gauge")
+	s.Require().ErrorContains(k.AddToGaugeRewards(s.Ctx, s.TestAccs[0], deposits, active.Id), "cannot add rewards to perpetual synthetic gauge")
+}
+
+func (s *UpgradeTestSuite) TestSweepFailurePreservesGauge() {
+	k := s.App.IncentivesKeeper
+	g := s.legacyGauge("gamm/pool/1/superbonding/validator", true, s.Ctx.BlockTime(), sdk.NewCoins(sdk.NewInt64Coin("unfunded", 10)), nil)
+	_, err := k.SweepPerpetualSyntheticGauges(s.Ctx)
+	s.Require().Error(err)
+	stored, err := k.GetGaugeByID(s.Ctx, g.Id)
+	s.Require().NoError(err)
+	s.Require().Empty(stored.DistributedCoins)
 }

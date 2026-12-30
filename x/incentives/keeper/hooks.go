@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/osmosis-labs/osmosis/v33/x/incentives/types"
-	lockuptypes "github.com/osmosis-labs/osmosis/v33/x/lockup/types"
 	epochstypes "github.com/osmosis-labs/osmosis/x/epochs/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -46,12 +45,11 @@ func (k Keeper) AfterEpochEnd(ctx sdk.Context, epochIdentifier string, epochNumb
 		gauges = k.GetActiveGauges(ctx)
 		// only distribute to active gauges that are for native denoms
 		// or non-perpetual and for synthetic denoms.
-		// We distribute to perpetual synthetic denoms elsewhere in superfluid.
+		// The v34 upgrade sweeps retired perpetual synthetic gauges.
 		// Perpetual gauges with nothing worth distributing are skipped.
 		distrGauges := []types.Gauge{}
 		for _, gauge := range gauges {
-			isSynthetic := lockuptypes.IsSyntheticDenom(gauge.DistributeTo.Denom)
-			if !(isSynthetic && gauge.IsPerpetual) && !isIdlePerpetualGauge(gauge) {
+			if !gauge.IsPerpetualSynthetic() && !isIdlePerpetualGauge(gauge) {
 				distrGauges = append(distrGauges, gauge)
 			}
 		}

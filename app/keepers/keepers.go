@@ -245,6 +245,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 	wasmConfig wasmtypes.NodeConfig,
 	wasmOpts []wasmkeeper.Option,
 	blockedAddress map[string]bool,
+	removedModuleAccounts []string,
 	ibcWasmConfig ibcwasmtypes.WasmConfig,
 ) {
 	legacyAmino := encodingConfig.Amino
@@ -614,6 +615,7 @@ func (appKeepers *AppKeepers) InitNormalKeepers(
 		appKeepers.AccountKeeper,
 		appKeepers.BankKeeper,
 		appKeepers.DistrKeeper,
+		removedModuleAccounts...,
 	)
 	appKeepers.TokenFactoryKeeper = &tokenFactoryKeeper
 

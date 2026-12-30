@@ -86,3 +86,8 @@ func (gauge Gauge) IsLinkedToPool(poolID uint64) bool {
 	_, foundSuffix := strings.CutSuffix(gauge.DistributeTo.Denom, fmt.Sprintf("/%s", strconv.FormatUint(poolID, 10)))
 	return foundSuffix
 }
+
+// IsPerpetualSynthetic identifies gauges formerly paid by the superfluid epoch hook.
+func (gauge Gauge) IsPerpetualSynthetic() bool {
+	return gauge.IsPerpetual && lockuptypes.IsSyntheticDenom(gauge.DistributeTo.Denom)
+}

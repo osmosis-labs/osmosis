@@ -1,8 +1,6 @@
 package keeper
 
 import (
-	"sort"
-
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -80,25 +78,11 @@ func (k Keeper) forceTransfer(ctx sdk.Context, amount sdk.Coin, fromAddr string,
 		return err
 	}
 
-	sortedPermAddrs := make([]string, 0, len(k.permAddrs))
-	for moduleName := range k.permAddrs {
-		sortedPermAddrs = append(sortedPermAddrs, moduleName)
+	if k.IsModuleAcc(ctx, fromSdkAddr) {
+		return status.Errorf(codes.Internal, "send from module acc not available")
 	}
-	sort.Strings(sortedPermAddrs)
-
-	for _, moduleName := range sortedPermAddrs {
-		account := k.accountKeeper.GetModuleAccount(ctx, moduleName)
-		if account == nil {
-			return status.Errorf(codes.NotFound, "account %s not found", moduleName)
-		}
-
-		if account.GetAddress().Equals(fromSdkAddr) {
-			return status.Errorf(codes.Internal, "send from module acc not available")
-		}
-
-		if account.GetAddress().Equals(toSdkAddr) {
-			return status.Errorf(codes.Internal, "send to module acc not available")
-		}
+	if k.IsModuleAcc(ctx, toSdkAddr) {
+		return status.Errorf(codes.Internal, "send to module acc not available")
 	}
 
 	return k.bankKeeper.SendCoins(ctx, fromSdkAddr, toSdkAddr, sdk.NewCoins(amount))

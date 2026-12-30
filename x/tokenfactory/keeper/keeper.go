@@ -19,7 +19,6 @@ import (
 type (
 	Keeper struct {
 		storeKey    storetypes.StoreKey
-		permAddrs   map[string]authtypes.PermissionsForAddress
 		permAddrMap map[string]bool
 
 		paramSpace paramtypes.Subspace
@@ -40,23 +39,24 @@ func NewKeeper(
 	accountKeeper types.AccountKeeper,
 	bankKeeper types.BankKeeper,
 	communityPoolKeeper types.CommunityPoolKeeper,
+	removedModuleAccounts ...string,
 ) Keeper {
 	if !paramSpace.HasKeyTable() {
 		paramSpace = paramSpace.WithKeyTable(types.ParamKeyTable())
 	}
 
-	permAddrs := make(map[string]authtypes.PermissionsForAddress)
+	// Retired accounts remain restricted without granting them module permissions.
 	permAddrMap := make(map[string]bool)
-	for name, perms := range maccPerms {
-		permsForAddr := authtypes.NewPermissionsForAddress(name, perms)
-		permAddrs[name] = permsForAddr
-		permAddrMap[permsForAddr.GetAddress().String()] = true
+	for name := range maccPerms {
+		permAddrMap[authtypes.NewModuleAddress(name).String()] = true
+	}
+	for _, name := range removedModuleAccounts {
+		permAddrMap[authtypes.NewModuleAddress(name).String()] = true
 	}
 
 	return Keeper{
 		storeKey:            storeKey,
 		paramSpace:          paramSpace,
-		permAddrs:           permAddrs,
 		permAddrMap:         permAddrMap,
 		accountKeeper:       accountKeeper,
 		bankKeeper:          bankKeeper,

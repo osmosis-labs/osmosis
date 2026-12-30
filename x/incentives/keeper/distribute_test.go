@@ -965,7 +965,12 @@ func (s *KeeperTestSuite) TestSyntheticDistribute() {
 		s.Require().NoError(err)
 
 		// setup gauges and the synthetic locks defined in the above tests, then distribute to them
-		gauges := s.SetupGauges(tc.gauges, defaultLPSyntheticDenom)
+		// Only finite synthetic gauges can still be created. Pay the full reward in one epoch.
+		for _, desc := range tc.gauges {
+			target := lockuptypes.QueryCondition{LockQueryType: lockuptypes.ByDuration, Denom: desc.lockDenom, Duration: desc.lockDuration}
+			s.FundAcc(s.TestAccs[0], sdk.NewCoins(sdk.NewInt64Coin(desc.lockDenom, 200)))
+			s.CreateGauge(false, s.TestAccs[0], desc.rewardAmount, target, s.Ctx.BlockTime(), 1)
+		}
 		addrs := s.SetupUserSyntheticLocks(tc.users)
 
 		// if test requires it, set up a pool with the baseDenom and the underlying reward denom
@@ -974,7 +979,8 @@ func (s *KeeperTestSuite) TestSyntheticDistribute() {
 			s.App.ProtoRevKeeper.SetPoolForDenomPair(s.Ctx, baseDenom, nonBaseDenom, poolID)
 		}
 
-		_, err = s.App.IncentivesKeeper.Distribute(s.Ctx, gauges)
+		k := s.App.IncentivesKeeper
+		err = k.AfterEpochEnd(s.Ctx, k.GetParams(s.Ctx).DistrEpochIdentifier, 1)
 		s.Require().NoError(err)
 		// check expected rewards against actual rewards received
 		for i, addr := range addrs {
