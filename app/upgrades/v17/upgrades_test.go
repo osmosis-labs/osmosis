@@ -1,7 +1,6 @@
 package v17_test
 
 import (
-	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -25,7 +24,6 @@ import (
 	v17 "github.com/osmosis-labs/osmosis/v33/app/upgrades/v17"
 	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	"github.com/osmosis-labs/osmosis/v33/x/twap/types"
 )
 
@@ -135,16 +133,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 
 					// Add the amount of osmo that will be used to the expectedCoinsUsedInUpgradeHandler.
 					expectedCoinsUsedInUpgradeHandler = expectedCoinsUsedInUpgradeHandler.Add(osmoIn)
-
-					// Enable the GAMM pool for superfluid if the record says so.
-					if assetPair.Superfluid {
-						poolShareDenom := fmt.Sprintf("gamm/pool/%d", assetPair.LinkedClassicPool)
-						superfluidAsset := superfluidtypes.SuperfluidAsset{
-							Denom:     poolShareDenom,
-							AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
-						}
-						s.App.SuperfluidKeeper.SetSuperfluidAsset(s.Ctx, superfluidAsset)
-					}
 
 					// Update the lastPoolID to the current pool ID.
 					lastPoolID = poolID
@@ -298,15 +286,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 					s.Require().Equal(assetPair.LinkedClassicPool, link.BalancerPoolId)
 					s.Require().Equal(concentratedPool.GetId(), link.ClPoolId)
 
-					// Validate the sfs status
-					clPoolDenom := cltypes.GetConcentratedLockupDenomFromPoolId(concentratedPool.GetId())
-					_, err = s.App.SuperfluidKeeper.GetSuperfluidAsset(s.Ctx, clPoolDenom)
-					if assetPair.Superfluid {
-						s.Require().NoError(err)
-					} else {
-						s.Require().Error(err)
-					}
-
 					lastPoolID++
 				}
 
@@ -344,7 +323,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 					poolID := assetPair.LinkedClassicPool
 
 					// For testnet, we create a CL pool for ANY balancer pool.
-					// The only thing we use the assetPair list here for to select some pools to enable superfluid for.
 					for lastPoolID+1 < poolID {
 						poolCoins := sdk.NewCoins(sdk.NewCoin(assetPair.BaseAsset, osmomath.NewInt(10000000000)), sdk.NewCoin(assetPair.QuoteAsset, osmomath.NewInt(10000000000)))
 						s.PrepareBalancerPoolWithCoins(poolCoins...)
@@ -356,16 +334,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 						expectedCoinsUsedInUpgradeHandler = expectedCoinsUsedInUpgradeHandler.Add(osmoIn)
 
 						lastPoolID++
-					}
-
-					// Enable the GAMM pool for superfluid if the asset pair is marked as superfluid.
-					if assetPair.Superfluid {
-						poolShareDenom := fmt.Sprintf("gamm/pool/%d", assetPair.LinkedClassicPool)
-						superfluidAsset := superfluidtypes.SuperfluidAsset{
-							Denom:     poolShareDenom,
-							AssetType: superfluidtypes.SuperfluidAssetTypeLPShare,
-						}
-						s.App.SuperfluidKeeper.SetSuperfluidAsset(s.Ctx, superfluidAsset)
 					}
 				}
 
@@ -413,7 +381,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 				feePoolCommunityPoolPost := feePool.CommunityPool
 
 				indexOffset := int(0)
-				assetListIndex := int(0)
 
 				// For testnet, we run through all gamm pools (not just the asset list)
 				for i, pool := range gammPoolsPreUpgrade {
@@ -467,22 +434,6 @@ func (s *UpgradeTestSuite) TestUpgrade() {
 					link := migrationInfo.BalancerToConcentratedPoolLinks[i-indexOffset]
 					s.Require().Equal(gammPoolId, link.BalancerPoolId)
 					s.Require().Equal(concentratedPool.GetId(), link.ClPoolId)
-
-					// Validate the sfs status.
-					// If the poolId matches a poolId on that asset list that had superfluid enabled, this pool should also be superfluid enabled.
-					// Otherwise, it should not be superfluid enabled.
-					assetListPoolId := v17.AssetPairsForTestsOnly[assetListIndex].LinkedClassicPool
-					clPoolDenom := cltypes.GetConcentratedLockupDenomFromPoolId(concentratedPool.GetId())
-					_, err = s.App.SuperfluidKeeper.GetSuperfluidAsset(s.Ctx, clPoolDenom)
-					if assetListPoolId == gammPoolId {
-						s.Require().NoError(err)
-						assetListIndex++
-						for assetListIndex < len(v17.AssetPairsForTestsOnly)-1 && v17.AssetPairsForTestsOnly[assetListIndex].Superfluid == false {
-							assetListIndex++
-						}
-					} else {
-						s.Require().Error(err)
-					}
 
 					lastPoolID++
 				}

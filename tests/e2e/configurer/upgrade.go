@@ -171,7 +171,6 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 		defer wg.Done()
 		preUpgradePoolId[0] = chainANode.CreateBalancerPool("pool1A.json", initialization.ValidatorWalletName)
 		poolShareDenom[0] = fmt.Sprintf("gamm/pool/%d", preUpgradePoolId[0])
-		chainANode.EnableSuperfluidAsset(chainA, poolShareDenom[0], true)
 	}()
 
 	go func() {
@@ -185,7 +184,6 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 		defer wg.Done()
 		preUpgradePoolId[1] = chainBNode.CreateBalancerPool("pool1B.json", initialization.ValidatorWalletName)
 		poolShareDenom[1] = fmt.Sprintf("gamm/pool/%d", preUpgradePoolId[1])
-		chainBNode.EnableSuperfluidAsset(chainB, poolShareDenom[1], true)
 	}()
 
 	go func() {
@@ -200,12 +198,11 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 	config.PreUpgradeStableSwapPoolId = preUpgradeStableSwapPoolId
 
 	var (
-		lockupWallet           = make([]string, 2)
-		lockupWalletSuperfluid = make([]string, 2)
-		stableswapWallet       = make([]string, 2)
+		lockupWallet     = make([]string, 2)
+		stableswapWallet = make([]string, 2)
 	)
 
-	wg.Add(6)
+	wg.Add(4)
 
 	amountToFund := "10000000000000000000"
 	// Chain A
@@ -213,13 +210,6 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 		defer wg.Done()
 		// Setup wallets and send tokens to wallets (only chainA)
 		lockupWallet[0] = chainANode.CreateWalletAndFund(config.LockupWallet[0], []string{
-			amountToFund + poolShareDenom[0],
-		}, chainA)
-	}()
-
-	go func() {
-		defer wg.Done()
-		lockupWalletSuperfluid[0] = chainANode.CreateWalletAndFund(config.LockupWalletSuperfluid[0], []string{
 			amountToFund + poolShareDenom[0],
 		}, chainA)
 	}()
@@ -242,13 +232,6 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 
 	go func() {
 		defer wg.Done()
-		lockupWalletSuperfluid[1] = chainBNode.CreateWalletAndFund(config.LockupWalletSuperfluid[1], []string{
-			amountToFund + poolShareDenom[1],
-		}, chainB)
-	}()
-
-	go func() {
-		defer wg.Done()
 		stableswapWallet[1] = chainBNode.CreateWalletAndFund(config.StableswapWallet[1], []string{
 			"100000stake",
 		}, chainB)
@@ -257,7 +240,6 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 	wg.Wait()
 
 	config.LockupWallet = lockupWallet
-	config.LockupWalletSuperfluid = lockupWalletSuperfluid
 	config.StableswapWallet = stableswapWallet
 
 	wg.Add(6)
@@ -281,8 +263,8 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 
 	go func() {
 		defer wg.Done()
-		uc.t.Logf("Lock and add to existing lock for both regular and superfluid lockups on chainA")
-		chainANode.LockAndAddToExistingLock(chainA, osmomath.NewInt(1000000000000000000), poolShareDenom[0], config.LockupWallet[0], config.LockupWalletSuperfluid[0])
+		uc.t.Logf("Lock and add to existing lock on chainA")
+		chainANode.LockAndAddToExistingLock(osmomath.NewInt(1000000000000000000), poolShareDenom[0], config.LockupWallet[0])
 	}()
 
 	// Chain B
@@ -302,8 +284,8 @@ func (uc *UpgradeConfigurer) CreatePreUpgradeState() error {
 
 	go func() {
 		defer wg.Done()
-		uc.t.Logf("Lock and add to existing lock for both regular and superfluid lockups on chainB")
-		chainBNode.LockAndAddToExistingLock(chainB, osmomath.NewInt(1000000000000000000), poolShareDenom[1], config.LockupWallet[1], config.LockupWalletSuperfluid[1])
+		uc.t.Logf("Lock and add to existing lock on chainB")
+		chainBNode.LockAndAddToExistingLock(osmomath.NewInt(1000000000000000000), poolShareDenom[1], config.LockupWallet[1])
 	}()
 
 	wg.Wait()

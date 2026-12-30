@@ -19,6 +19,9 @@ func RunForkLogic(ctx sdk.Context, appKeepers *keepers.AppKeepers) {
 		ctx.Logger().Info("I am upgrading to v8")
 	}
 	ctx.Logger().Info("Applying Osmosis v8 upgrade. Allowing direct unpooling for whitelisted pools")
-	ctx.Logger().Info("Registering state change for whitelisted pools for unpooling ")
-	RegisterWhitelistedDirectUnbondPools(ctx, appKeepers.SuperfluidKeeper, appKeepers.GAMMKeeper)
+
+	// N.B.: This is left for historic reasons.
+	// v8 registered the UST pools of proposal 226 (560, 562, 567, 578, 592, 610, 612, 615, 642, 679,
+	// 580 and 635) in the x/superfluid unpool whitelist. That step was removed with x/superfluid in v34.
+	// RegisterWhitelistedDirectUnbondPools(ctx, appKeepers.SuperfluidKeeper, appKeepers.GAMMKeeper)
 }

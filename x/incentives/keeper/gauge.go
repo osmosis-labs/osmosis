@@ -9,6 +9,7 @@ import (
 	"time"
 
 	errorsmod "cosmossdk.io/errors"
+	storetypes "cosmossdk.io/store/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 
 	db "github.com/cosmos/cosmos-db"
@@ -126,6 +127,9 @@ func (k Keeper) SetGaugeWithRefKey(ctx sdk.Context, gauge *types.Gauge) error {
 //
 // On success, returns the gauge ID.
 func (k Keeper) CreateGauge(ctx sdk.Context, isPerpetual bool, owner sdk.AccAddress, coins sdk.Coins, distrTo lockuptypes.QueryCondition, startTime time.Time, numEpochsPaidOver uint64, poolId uint64) (uint64, error) {
+	if isPerpetual && lockuptypes.IsSyntheticDenom(distrTo.Denom) {
+		return 0, fmt.Errorf("cannot create a perpetual synthetic gauge")
+	}
 	if numEpochsPaidOver == types.PerpetualNumEpochsPaidOver && !isPerpetual {
 		return 0, types.ErrZeroNumEpochsPaidOver
 	}
@@ -433,6 +437,9 @@ func (k Keeper) addCoinsToGauge(ctx sdk.Context, coins sdk.Coins, gaugeID uint64
 	if err != nil {
 		return err
 	}
+	if gauge.IsPerpetualSynthetic() {
+		return fmt.Errorf("cannot add rewards to perpetual synthetic gauge %d", gaugeID)
+	}
 	if gauge.IsFinishedGauge(ctx.BlockTime()) {
 		return types.UnexpectedFinishedGaugeError{GaugeId: gaugeID}
 	}
@@ -606,4 +613,50 @@ func emitForceFinishGaugeEvent(ctx sdk.Context, gaugeID uint64, receiver string,
 		sdk.NewAttribute(types.AttributeReceiver, receiver),
 		sdk.NewAttribute(types.AttributeAmount, amount.String()),
 	))
+}
+
+// SweepPerpetualSyntheticGauges retires the unpaid rewards at v34. Keep gauge IDs,
+// indexes and historical deposits intact. A second sweep has nothing left to send.
+func (k Keeper) SweepPerpetualSyntheticGauges(ctx sdk.Context) (sdk.Coins, error) {
+	cacheCtx, write := ctx.CacheContext()
+	total, err := k.markSyntheticRewardsDistributed(ctx, cacheCtx)
+	if err != nil {
+		return nil, err
+	}
+	if !total.IsZero() {
+		if err := k.ck.FundCommunityPool(cacheCtx, total, k.ak.GetModuleAddress(types.ModuleName)); err != nil {
+			return nil, err
+		}
+		write()
+	}
+	return total, nil
+}
+
+func (k Keeper) markSyntheticRewardsDistributed(ctx, cacheCtx sdk.Context) (sdk.Coins, error) {
+	total := sdk.Coins{}
+	// Read the primary records from the parent store and stage updates in the cache.
+	iter := storetypes.KVStorePrefixIterator(ctx.KVStore(k.storeKey), types.KeyPrefixPeriodGauge)
+	defer iter.Close()
+	for ; iter.Valid(); iter.Next() {
+		var gauge types.Gauge
+		if err := proto.Unmarshal(iter.Value(), &gauge); err != nil {
+			return nil, err
+		}
+		if !gauge.IsPerpetualSynthetic() {
+			continue
+		}
+		remaining, negative := gauge.Coins.SafeSub(gauge.DistributedCoins...)
+		if negative {
+			return nil, fmt.Errorf("gauge %d has distributed more than its deposits", gauge.Id)
+		}
+		if remaining.IsZero() {
+			continue
+		}
+		total = total.Add(remaining...)
+		gauge.DistributedCoins = gauge.Coins
+		if err := k.setGauge(cacheCtx, &gauge); err != nil {
+			return nil, err
+		}
+	}
+	return total, nil
 }

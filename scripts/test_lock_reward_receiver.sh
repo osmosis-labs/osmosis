@@ -1,12 +1,8 @@
 #!/bin/bash
 
-# through this script, we are testing setting reward receiver for locks specifically through the following operations:
-# 1. superfluid stake 
-# 1-a) check that changing reward receiver changes the reward receiving address properly(staking rewards get distributed properly)
-# 1-b) check that changing reward receiver back to original address makes the reward be distributed to original address properly
-# 2. incentives
-# 1-a) check that changing reward receiver changes the reward receiving address properly(incentives rewards get distributed properly)
-# 2-b) check that changing reward receiver back to original address makes the reward be distributed to original address properly
+# through this script, we are testing setting reward receiver for locks through incentives:
+# a) check that changing reward receiver changes the reward receiving address properly(incentives rewards get distributed properly)
+# b) check that changing reward receiver back to original address makes the reward be distributed to original address properly
 
 
 rm -rf $HOME/.osmosisd/
@@ -49,9 +45,6 @@ update_genesis '.app_state["mint"]["params"]["epoch_identifier"]="min"'
 # update gamm genesis
 update_genesis '.app_state["gamm"]["params"]["pool_creation_fee"][0]["denom"]="stake"'
 
-# update superfluid genesis
-update_genesis '.app_state["superfluid"]["params"]["minimum_risk_factor"]="0.500000000000000000"'
-
 tmux new -s validator -d osmosisd start --home=$HOME/.osmosisd
 
 sleep 7
@@ -65,21 +58,6 @@ sleep 7
 
 # create a lock up with lock duration 360h
 osmosisd tx lockup lock-tokens 10000000000000000000gamm/pool/1 --duration=360h --from=validator --keyring-backend=test --chain-id=testing --broadcast-mode=block --yes --fees=10000stake
-sleep 7
-
-# register superfluid asset through governance
-osmosisd tx gov submit-proposal set-superfluid-assets-proposal --title="set superfluid assets" --description="set superfluid assets description" --superfluid-assets="gamm/pool/1" --deposit=10000000stake --from=validator --chain-id=testing --keyring-backend=test --broadcast-mode=block --yes --fees=10000stake
-sleep 7
-osmosisd tx gov deposit 1 10000000stake --from=validator --keyring-backend=test --chain-id=testing --broadcast-mode=block --yes --fees=10000stake 
-sleep 7
-osmosisd tx gov vote 1 yes --from=validator --keyring-backend=test --chain-id=testing --yes --fees=100000stake
-sleep 7
-
-# Command to extract operator_address
-operator_address=$(./osmosisd q staking validators | yq e '.validators[].operator_address' -)
-
-# Use the operator_address in the osmosisd command
-osmosisd tx superfluid delegate 1 ${operator_address} --from=validator --keyring-backend=test --chain-id=testing --broadcast-mode=block --yes --fees=10000stake
 sleep 7
 
 # add different account that would be set as lock reward receiver

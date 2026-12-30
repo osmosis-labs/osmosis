@@ -344,7 +344,7 @@ func (s *KeeperTestSuite) TestMsgEditLockup() {
 func (s *KeeperTestSuite) TestMsgForceUnlock() {
 	addr1 := sdk.AccAddress([]byte("addr1---------------"))
 	addr2 := sdk.AccAddress([]byte("addr2---------------"))
-	defaultPoolID, defaultLockID := uint64(1), uint64(1)
+	defaultLockID := uint64(1)
 	defaultLockAmount := osmomath.NewInt(1000000000)
 
 	tests := []struct {
@@ -362,23 +362,20 @@ func (s *KeeperTestSuite) TestMsgForceUnlock() {
 			true,
 		},
 		{
-			"force unlock superfluid delegated lock",
+			"force unlock lock with a bonded synthetic lock",
 			types.Params{ForceUnlockAllowedAddresses: []string{addr1.String()}},
 			func() {
-				err := s.SuperfluidDelegateToDefaultVal(addr1, defaultPoolID, defaultLockID)
+				err := s.App.LockupKeeper.CreateSyntheticLockup(s.Ctx, defaultLockID, "synthetic", time.Second, false)
 				s.Require().NoError(err)
 			},
 			defaultLockAmount,
 			false,
 		},
 		{
-			"superfluid undelegating lock",
+			"force unlock lock with an unlocking synthetic lock",
 			types.Params{ForceUnlockAllowedAddresses: []string{addr1.String()}},
 			func() {
-				err := s.SuperfluidDelegateToDefaultVal(addr1, defaultPoolID, defaultLockID)
-				s.Require().NoError(err)
-
-				err = s.App.SuperfluidKeeper.SuperfluidUndelegate(s.Ctx, addr1.String(), defaultLockID)
+				err := s.App.LockupKeeper.CreateSyntheticLockup(s.Ctx, defaultLockID, "synthetic", time.Second, true)
 				s.Require().NoError(err)
 			},
 			defaultLockAmount,
@@ -422,7 +419,7 @@ func (s *KeeperTestSuite) TestMsgForceUnlock() {
 			s.SetupTest()
 			s.App.LockupKeeper.SetParams(s.Ctx, test.forceUnlockAllowedAddress)
 
-			// prepare pool for superfluid staking cases
+			// prepare a pool to lock its shares
 			poolId := s.PrepareBalancerPoolWithCoins(sdk.NewCoin("stake", osmomath.NewInt(1000000000000)), sdk.NewCoin("foo", osmomath.NewInt(5000)))
 
 			// lock tokens

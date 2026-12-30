@@ -61,7 +61,7 @@ func (s *IntegrationTestSuite) SetupSuite() {
 	//   * Initialize configs and genesis for all them.
 	// 2. Start both networks.
 	// 3. Run IBC relayer between the two chains.
-	// 4. Execute various e2e tests, including IBC, upgrade, superfluid.
+	// 4. Execute various e2e tests, including IBC and upgrade.
 	if str := os.Getenv(skipUpgradeEnv); len(str) > 0 {
 		s.skipUpgrade, err = strconv.ParseBool(str)
 		s.Require().NoError(err)

@@ -14,7 +14,6 @@ import (
 	ibctransfertypes "github.com/cosmos/ibc-go/v8/modules/apps/transfer/types"
 
 	gammtypes "github.com/osmosis-labs/osmosis/v33/x/gamm/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 
 	"github.com/osmosis-labs/osmosis/v33/app/keepers"
 	"github.com/osmosis-labs/osmosis/v33/app/upgrades"
@@ -71,7 +70,8 @@ func CreateUpgradeHandler(
 				sdk.MsgTypeURL(&gammtypes.MsgExitSwapExternAmountOut{}),
 				sdk.MsgTypeURL(&gammtypes.MsgExitSwapShareAmountIn{}),
 				// Change: Added superfluid unbound
-				sdk.MsgTypeURL(&superfluidtypes.MsgSuperfluidUnbondLock{}),
+				// x/superfluid was removed in v34, so the type URL is spelled out.
+				"/osmosis.superfluid.MsgSuperfluidUnbondLock",
 			},
 		}
 		keepers.ICAHostKeeper.SetParams(ctx, hostParams)

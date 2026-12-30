@@ -27,7 +27,7 @@ func CreateUpgradeHandler(
 ) upgradetypes.UpgradeHandler {
 	return func(ctx context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
-		logger := sdkCtx.Logger()
+		logger := sdkCtx.Logger().With("upgrade", plan.Name, "height", plan.Height)
 		logger.Info("v34 upgrade: starting module migrations")
 		toVM := mm.GetVersionMap()
 		for _, name := range slices.Sorted(maps.Keys(toVM)) {
@@ -41,10 +41,23 @@ func CreateUpgradeHandler(
 		start := time.Now()
 		migrations, err := mm.RunMigrations(ctx, configurator, fromVM)
 		if err != nil {
+			logger.Error("v34 upgrade: module migrations failed", "elapsed", time.Since(start).String(), "error", err)
 			return nil, err
 		}
 
 		logger.Info("v34 upgrade: module migrations complete", "elapsed", time.Since(start).String())
+
+		// Bonded synthetic locks never expire and v34 has no undelegation handler.
+		for _, lock := range keepers.LockupKeeper.GetAllSyntheticLockups(sdkCtx) {
+			if !lock.IsUnlocking() {
+				return nil, fmt.Errorf("v34 upgrade: bonded synthetic lock %d (%s) must be unwound before removing superfluid", lock.UnderlyingLockId, lock.SynthDenom)
+			}
+		}
+		swept, err := keepers.IncentivesKeeper.SweepPerpetualSyntheticGauges(sdkCtx)
+		if err != nil {
+			return nil, fmt.Errorf("v34 upgrade: sweeping perpetual synthetic gauges: %w", err)
+		}
+		logger.Info("v34 upgrade: swept perpetual synthetic gauges to community pool", "amount", swept.String())
 
 		// Upstream x/slashing would otherwise run on the fork's counters with an empty bitmap and
 		// never decrement them, so downtime would be slashed too early. A failure halts the upgrade.

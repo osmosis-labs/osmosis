@@ -29,7 +29,6 @@ import (
 	poolincentivestypes "github.com/osmosis-labs/osmosis/v33/x/pool-incentives/types"
 	poolmanagertypes "github.com/osmosis-labs/osmosis/v33/x/poolmanager/types"
 	protorevtypes "github.com/osmosis-labs/osmosis/v33/x/protorev/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 	twaptypes "github.com/osmosis-labs/osmosis/v33/x/twap/types"
 
@@ -108,8 +107,7 @@ func CreateUpgradeHandler(
 			// osmosis modules
 			case protorevtypes.ModuleName:
 				keyTable = protorevtypes.ParamKeyTable() //nolint:staticcheck
-			case superfluidtypes.ModuleName:
-				keyTable = superfluidtypes.ParamKeyTable() //nolint:staticcheck
+			// superfluid was removed in v34 and no longer has a params subspace.
 			// downtime doesn't have params
 			case gammtypes.ModuleName:
 				keyTable = gammtypes.ParamKeyTable() //nolint:staticcheck

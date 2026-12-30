@@ -17,9 +17,7 @@ import (
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 
 	appparams "github.com/osmosis-labs/osmosis/v33/app/params"
-	cltypes "github.com/osmosis-labs/osmosis/v33/x/concentrated-liquidity/types"
 	cosmwasmpooltypes "github.com/osmosis-labs/osmosis/v33/x/cosmwasmpool/types"
-	superfluidtypes "github.com/osmosis-labs/osmosis/v33/x/superfluid/types"
 	tokenfactorykeeper "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/keeper"
 	tokenfactorytypes "github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 )
@@ -137,7 +135,6 @@ func CreateUpgradeHandler(
 			return nil, err
 		}
 		clPoolId := clPool.GetId()
-		clPoolDenom := cltypes.GetConcentratedLockupDenomFromPoolId(clPoolId)
 
 		// Create a position to initialize the balancerPool.
 
@@ -182,15 +179,17 @@ func CreateUpgradeHandler(
 			return nil, err
 		}
 
-		// Add the cl pool's full range denom as an authorized superfluid asset.
-		superfluidAsset := superfluidtypes.SuperfluidAsset{
-			Denom:     clPoolDenom,
-			AssetType: superfluidtypes.SuperfluidAssetTypeConcentratedShare,
-		}
-		err = keepers.SuperfluidKeeper.AddNewSuperfluidAsset(ctx, superfluidAsset)
-		if err != nil {
-			return nil, err
-		}
+		// N.B.: This is left for historic reasons.
+		// v16 also authorized the CL pool's full range denom as a superfluid asset. That step was
+		// removed with x/superfluid in v34.
+		// superfluidAsset := superfluidtypes.SuperfluidAsset{
+		// 	Denom:     cltypes.GetConcentratedLockupDenomFromPoolId(clPoolId),
+		// 	AssetType: superfluidtypes.SuperfluidAssetTypeConcentratedShare,
+		// }
+		// err = keepers.SuperfluidKeeper.AddNewSuperfluidAsset(ctx, superfluidAsset)
+		// if err != nil {
+		// 	return nil, err
+		// }
 
 		clPoolTwapRecords, err := keepers.TwapKeeper.GetAllMostRecentRecordsForPool(ctx, clPoolId)
 		if err != nil {

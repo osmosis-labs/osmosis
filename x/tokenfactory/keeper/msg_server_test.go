@@ -6,6 +6,7 @@ import (
 	"github.com/osmosis-labs/osmosis/v33/x/tokenfactory/types"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
@@ -288,4 +289,21 @@ func (s *KeeperTestSuite) TestSetDenomMetaDataMsg() {
 			s.AssertEventEmitted(ctx, types.TypeMsgSetDenomMetadata, tc.expectedMessageEvents)
 		})
 	}
+}
+
+func (s *KeeperTestSuite) TestRetiredModuleAccount() {
+	s.CreateDefaultDenom()
+	admin := s.TestAccs[0].String()
+	retired := authtypes.NewModuleAddress("superfluid").String()
+	coin := sdk.NewInt64Coin(s.defaultDenom, 10)
+	_, err := s.msgServer.Mint(s.Ctx, types.NewMsgMint(admin, coin))
+	s.Require().NoError(err)
+	_, err = s.msgServer.ForceTransfer(s.Ctx, types.NewMsgForceTransfer(admin, coin, admin, retired))
+	s.Require().ErrorContains(err, "send to module acc not available")
+	_, err = s.msgServer.ForceTransfer(s.Ctx, types.NewMsgForceTransfer(admin, coin, retired, admin))
+	s.Require().ErrorContains(err, "send from module acc not available")
+	_, err = s.msgServer.Mint(s.Ctx, types.NewMsgMintTo(admin, coin, retired))
+	s.Require().ErrorIs(err, types.ErrMintToModuleAccount)
+	_, err = s.msgServer.Burn(s.Ctx, types.NewMsgBurnFrom(admin, coin, retired))
+	s.Require().ErrorIs(err, types.ErrBurnFromModuleAccount)
 }
