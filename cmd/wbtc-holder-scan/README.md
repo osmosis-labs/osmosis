@@ -34,9 +34,24 @@ The tool only reads state. It never commits to the database.
    - `--db-backend` defaults to `app-db-backend` from `config/app.toml`, else `goleveldb`. Pass
      `pebbledb` if the node uses pebble and app.toml does not say so.
    - `--height` reads an older retained version. The default is the latest committed height.
+   - `--issuer` defaults to the WBTC controller contract. Pass `--issuer=""` for IBC vouchers that
+     have no controller contract (such as Noble USDC).
 
    The full balances store is scanned, so the run takes minutes. A progress line is printed every
    5M balance entries.
+
+### Scanning Noble USDC
+
+Noble USDC is an IBC voucher and has no issuer controller contract, so pass `--issuer=""`:
+
+```sh
+./wbtc-holder-scan \
+  --home /path/to/.osmosisd \
+  --out ./usdc-scan \
+  --denom ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4 \
+  --transmuter osmo147h5x9pcj7lm0cttlaefx6sqq5vdfnmwfcqxkmjd7exqm9gc7grqhr75m0 \
+  --issuer=""
+```
 
 4. Check the result. The last line printed must end in `supply_matches=true`, and the exit code
    must be 0. A non-zero exit means the holders did not sum to the total supply. Do not use the

@@ -225,7 +225,8 @@ func buildTags(ctx sdk.Context, k *keepers.AppKeepers, cfg Config) (map[string][
 		tag(cl.GetIncentivesAddress(), "cl_incentives:"+id)
 	}
 
-	// An empty issuer skips the merchant and custodian lookup; only tests do this.
+	// An empty issuer skips the merchant and custodian lookup (for IBC vouchers such as Noble USDC
+	// that have no controller contract, and for tests).
 	var merchants []string
 	var custodian string
 	if cfg.Issuer != "" {

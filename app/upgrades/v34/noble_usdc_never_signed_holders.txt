@@ -1,0 +1,5 @@
+# TODO(scan): generate this list with cmd/wbtc-holder-scan (--issuer="") from a mainnet export before merge.
+# Noble USDC holders on osmosis-1 that have never signed a transaction (no public key) and were
+# verified to be plain BaseAccounts owned by a key (not module, contract, pool, ICA host, or IBC escrow).
+# Denom: ibc/498A0751C798A0D9A389AA3691123DADA57DAA4FE165D5C75894505B876BA6E4
+# One address per line. This placeholder lists none.

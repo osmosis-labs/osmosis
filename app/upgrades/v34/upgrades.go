@@ -18,7 +18,8 @@ import (
 
 // CreateUpgradeHandler returns the v34 upgrade handler, the first to run on upstream cosmos-sdk
 // instead of the osmosis-labs fork. After the module migrations it resets the x/slashing liveness
-// tracking, whose state layout differs between the fork and upstream (see resetSlashingLiveness).
+// tracking, whose state layout differs between the fork and upstream (see resetSlashingLiveness),
+// and on osmosis-1 runs the best-effort Noble USDC to allUSDC holder migration.
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
@@ -60,6 +61,10 @@ func CreateUpgradeHandler(
 			"bitmap_keys_deleted", reset.deletedBitmapKeys,
 			"legacy_bitmap_keys_deleted", reset.deletedLegacyBitmapKeys,
 			"signing_infos_reset", reset.signingInfos)
+
+		if sdkCtx.ChainID() == MainnetChainID {
+			migrateNobleUSDCAndLog(sdkCtx, keepers)
+		}
 
 		return migrations, nil
 	}
